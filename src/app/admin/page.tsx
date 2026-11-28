@@ -25,6 +25,7 @@ import BikeModal from '@/components/admin/BikeModal';
 import LoanApprovalModal from '@/components/admin/LoanApprovalModal';
 import LoanRejectionModal from '@/components/admin/LoanRejectionModal';
 import ApplicationDetailDrawer from '@/components/admin/ApplicationDetailDrawer';
+import { adminFetch } from '@/lib/admin-fetch';
 
 export default function AdminDashboard() {
   const [activeTab, setActiveTab] = useState<AdminTab>('overview');
@@ -82,7 +83,7 @@ export default function AdminDashboard() {
   // Data Fetchers
   const fetchAdminStats = async () => {
     try {
-      const r = await fetch('/api/admin/stats');
+      const r = await adminFetch('/api/admin/stats');
       if (r.ok) {
         const d = await r.json();
         setAdminStats(d.data);
@@ -93,7 +94,7 @@ export default function AdminDashboard() {
   const fetchBikes = async () => {
     setLoadingBikes(true);
     try {
-      const r = await fetch('/api/admin/bikes');
+      const r = await adminFetch('/api/admin/bikes');
       if (r.ok) {
         const data = await r.json();
         setBikes(Array.isArray(data) ? data : []);
@@ -107,7 +108,7 @@ export default function AdminDashboard() {
 
   const fetchDelinquent = async () => {
     try {
-      const r = await fetch('/api/admin/loans/delinquent');
+      const r = await adminFetch('/api/admin/loans/delinquent');
       if (r.ok) {
         const d = await r.json();
         setDelinquentData(d.data || { totalAtRisk: 0, repayments: [] });
@@ -117,7 +118,7 @@ export default function AdminDashboard() {
 
   const fetchUserList = async () => {
     try {
-      const r = await fetch('/api/admin/users');
+      const r = await adminFetch('/api/admin/users');
       if (r.ok) {
         const d = await r.json();
         setUserList(d.data || []);
@@ -127,7 +128,7 @@ export default function AdminDashboard() {
 
   const fetchReconData = async () => {
     try {
-      const r = await fetch('/api/admin/reconciliation');
+      const r = await adminFetch('/api/admin/reconciliation');
       if (r.ok) {
         const d = await r.json();
         setReconData(d || { logs: [], settlements: [] });
@@ -139,7 +140,7 @@ export default function AdminDashboard() {
     try {
       // Load the full KYC queue so completed and rejected records remain
       // visible to compliance staff for audit and applicant history.
-      const r = await fetch('/api/admin/kyc');
+      const r = await adminFetch('/api/admin/kyc');
       if (r.ok) {
         const d = await r.json();
         setKycDocs(d.data || []);
@@ -149,7 +150,7 @@ export default function AdminDashboard() {
 
   const fetchAuditLogs = async () => {
     try {
-      const r = await fetch('/api/admin/audit-logs');
+      const r = await adminFetch('/api/admin/audit-logs');
       if (r.ok) {
         const d = await r.json();
         setAuditLogs(d.data || []);
@@ -159,7 +160,7 @@ export default function AdminDashboard() {
 
   const fetchConfig = async () => {
     try {
-      const r = await fetch('/api/admin/config');
+      const r = await adminFetch('/api/admin/config');
       if (r.ok) {
         const d = await r.json();
         setSystemConfig(d.data || {});
@@ -188,7 +189,7 @@ export default function AdminDashboard() {
         setConfirmDialog(null);
         setRecoveryExecuting(actionType);
         try {
-          const res = await fetch('/api/admin/recovery/execute', {
+          const res = await adminFetch('/api/admin/recovery/execute', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({
@@ -226,7 +227,7 @@ export default function AdminDashboard() {
       onConfirm: async () => {
         setConfirmDialog(null);
         try {
-          const res = await fetch(`/api/admin/bikes/${id}`, { method: 'DELETE' });
+          const res = await adminFetch(`/api/admin/bikes/${id}`, { method: 'DELETE' });
           if (res.ok) {
             showToast(`Retired ${targetBike?.name || 'E-Bike'} from inventory.`, 'success');
             fetchBikes();
@@ -242,7 +243,7 @@ export default function AdminDashboard() {
 
   // Initial Load
   useEffect(() => {
-    fetch('/api/auth/me')
+    adminFetch('/api/auth/me')
       .then(async (response) => {
         if (!response.ok) throw new Error('Unable to load authenticated administrator');
         return response.json();
@@ -254,8 +255,8 @@ export default function AdminDashboard() {
       .catch(() => reportLoadError('administrator profile'));
 
     Promise.all([
-      fetch('/api/loans').then((r) => r.json()),
-      fetch('/api/orders').then((r) => r.json()),
+      adminFetch('/api/loans').then((r) => r.json()),
+      adminFetch('/api/orders').then((r) => r.json()),
     ])
       .then(([l, o]) => {
         const loansArr = Array.isArray(l?.data) ? l.data : Array.isArray(l) ? l : [];

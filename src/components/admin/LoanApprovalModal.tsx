@@ -3,6 +3,7 @@
 import React, { useState } from 'react';
 import { X, CheckCircle2, ShieldCheck, Battery, Zap, AlertCircle, Loader2 } from 'lucide-react';
 import { formatNaira } from '@/lib/utils';
+import { adminFetch } from '@/lib/admin-fetch';
 
 interface LoanApprovalModalProps {
   isOpen: boolean;
@@ -86,7 +87,7 @@ export default function LoanApprovalModal({
         overrideBlockers,
       };
 
-      const res = await fetch(`/api/admin/loans/${loan.id}`, {
+      const res = await adminFetch(`/api/admin/loans/${loan.id}`, {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(payload),

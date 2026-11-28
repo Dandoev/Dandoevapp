@@ -50,6 +50,7 @@ import {
   getStatusColor,
 } from "@/lib/utils";
 import { getApprovalBlockers } from "@/lib/bnpl-workflow";
+import { adminFetch } from "@/lib/admin-fetch";
 
 export type TabKey = "cashflow" | "kyc" | "vehicle" | "mandate" | "documents";
 
@@ -99,7 +100,7 @@ export default function ApplicationDetailDrawer({
     setDetailLoading(true);
     setDetailError("");
     try {
-      const response = await fetch(`/api/admin/loans/${encodeURIComponent(loan.id)}`, {
+      const response = await adminFetch(`/api/admin/loans/${encodeURIComponent(loan.id)}`, {
         cache: "no-store",
       });
       const json = await response.json();
@@ -125,7 +126,7 @@ export default function ApplicationDetailDrawer({
   useEffect(() => {
     if (!loan?.userId && !loan?.user?.id) return;
     const userId = loan.userId || loan.user.id;
-    fetch(`/api/admin/credit-assessments?userId=${encodeURIComponent(userId)}`)
+    adminFetch(`/api/admin/credit-assessments?userId=${encodeURIComponent(userId)}`)
       .then((res) => (res.ok ? res.json() : null))
       .then((json) => setAssessment(json?.data?.[0] || null))
       .catch(() => setAssessment(null));
@@ -134,7 +135,7 @@ export default function ApplicationDetailDrawer({
   useEffect(() => {
     const userId = loan?.userId || loan?.user?.id;
     if (!userId) return;
-    fetch(`/api/admin/compliance-screening?userId=${encodeURIComponent(userId)}`, { cache: "no-store" })
+    adminFetch(`/api/admin/compliance-screening?userId=${encodeURIComponent(userId)}`, { cache: "no-store" })
       .then((res) => (res.ok ? res.json() : null))
       .then((json) => setComplianceChecks(json?.data || []))
       .catch(() => setComplianceChecks([]));
@@ -144,7 +145,7 @@ export default function ApplicationDetailDrawer({
     if (!loan?.id || loadingSensitive) return;
     setLoadingSensitive(true);
     try {
-      const response = await fetch(`/api/admin/loans/${loan.id}?reveal=1`);
+      const response = await adminFetch(`/api/admin/loans/${loan.id}?reveal=1`);
       const json = await response.json();
       if (!response.ok) throw new Error(json.error || "Unable to reveal sensitive data");
       setSensitiveData(json.data?.user || null);
@@ -170,7 +171,7 @@ export default function ApplicationDetailDrawer({
       return;
     setConfirmingIdentity(true);
     try {
-      const response = await fetch(`/api/admin/identity-verification/${userId}`, { method: "POST" });
+    const response = await adminFetch(`/api/admin/identity-verification/${userId}`, { method: "POST" });
       const json = await response.json();
       if (!response.ok) throw new Error(json.error || "Unable to confirm identity");
       setIdentityConfirmed(true);
@@ -1165,12 +1166,30 @@ export default function ApplicationDetailDrawer({
                                 ? "bg-emerald-100 text-emerald-800"
                                 : "bg-amber-100 text-amber-800"
                             }`}>
-                              {g.status === "accepted" || g.status === "verified" ? "✓ Verified" : "Invited"}
+                              {g.status === "accepted" || g.status === "verified"
+                                ? "✓ Form submitted"
+                                : g.status === "registered"
+                                  ? "Draft saved"
+                                  : "Invited"}
                             </span>
                           </div>
                           <div className="text-slate-600">Relationship: <strong>{g.relationship || "Guarantor"}</strong></div>
                           <div className="text-slate-600">Phone: <strong>{g.phone}</strong></div>
                           {g.email && <div className="text-slate-600">Email: {g.email}</div>}
+                          <div className="grid grid-cols-1 gap-1 border-t border-purple-100 pt-2 text-[11px]">
+                            {[
+                              ["Means of ID", g.idDocumentUrl],
+                              ["Proof of address", g.proofOfAddressUrl],
+                              ["Work ID", g.workIdUrl],
+                            ].map(([label, url]) => url ? (
+                              <a key={String(label)} href={String(url)} target="_blank" rel="noreferrer" className="font-bold text-indigo-700 hover:underline">
+                                View {label}
+                              </a>
+                            ) : (
+                              <span key={String(label)} className="text-slate-400">{label}: not uploaded</span>
+                            ))}
+                            <span className="text-slate-500">Submitted: {g.acceptedAt ? formatDate(g.acceptedAt) : "Not submitted"}</span>
+                          </div>
                         </div>
                       ))}
                     </div>
@@ -1208,14 +1227,14 @@ export default function ApplicationDetailDrawer({
               </button>
             )}
 
-            {currentLoan.status !== "approved" && currentLoan.status !== "active" && (
+            {currentLoan.status !== "rejected" && (
               <button
                 type="button"
                 onClick={() => onApproveClick(currentLoan)}
                 className="px-5 py-2.5 rounded-xl bg-[#0A1B46] hover:bg-[#162a63] text-white font-extrabold text-xs transition flex items-center gap-1.5 shadow-md shadow-slate-900/10 cursor-pointer"
               >
                 <CheckCircle2 className="w-4 h-4 text-[#26fedc]" />
-                Allocate Asset &amp; Approve
+                {currentLoan.status === "approved" || currentLoan.status === "active" ? "Assign Physical Asset" : "Allocate Asset &amp; Approve"}
               </button>
             )}
           </div>

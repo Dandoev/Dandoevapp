@@ -34,6 +34,8 @@ import FundWalletScreen from "./src/screens/FundWalletScreen";
 import NotificationsScreen from "./src/screens/NotificationsScreen";
 import ReportFaultScreen from "./src/screens/ReportFaultScreen";
 import BnplApplicationScreen from "./src/screens/BnplApplicationScreen";
+import CartScreen from "./src/screens/CartScreen";
+import { addToCart, clearCart, type MobileCartItem } from "./src/lib/cart";
 import BottomNavBar, { TabType } from "./src/components/BottomNavBar";
 import AppErrorBoundary from "./src/components/AppErrorBoundary";
 import { usePushNotifications } from "./src/lib/usePushNotifications";
@@ -65,7 +67,8 @@ export type ScreenType =
   | "FundWallet"
   | "Notifications"
   | "ReportFault"
-  | "BnplApplication";
+  | "BnplApplication"
+  | "Cart";
 
 function App() {
   const { width: viewportWidth, height: viewportHeight } =
@@ -83,6 +86,7 @@ function App() {
   const [token, setToken] = useState<string | null>(null);
   const [isSplashVisible, setIsSplashVisible] = useState(true);
   const [sessionRestoring, setSessionRestoring] = useState(true);
+  const [cartItems, setCartItems] = useState<MobileCartItem[]>([]);
 
   const handleNotificationTap = useCallback(() => {
     if (token && !token.startsWith("demo-")) {
@@ -329,12 +333,30 @@ function App() {
               product={selectedProduct}
               token={token}
               onBack={() => setCurrentScreen(prevScreenBeforeDetail)}
+              onAddToCart={async (product) => {
+                await addToCart(product);
+                setCurrentScreen("Cart");
+              }}
+              cartItems={cartItems}
+              onCartPurchaseComplete={() => { clearCart(); setCartItems([]); }}
               onApplyBNPL={(prod, _tenure) => {
                 setSelectedProduct(prod);
                 AsyncStorage.setItem(ACTIVE_BNPL_PRODUCT_KEY, prod.id).catch(() => {});
                 setBnplIdentity({ nin: "", bvn: "", phone: "" });
                 setBnplResumeStep(0);
                 setCurrentScreen("BnplApplication");
+              }}
+            />
+          )}
+
+          {currentScreen === "Cart" && (
+            <CartScreen
+              onBack={() => setCurrentTab("bikes")}
+              onCheckout={(items) => {
+                setCartItems(items);
+                setSelectedProduct(items[0]?.product || null);
+                setPrevScreenBeforeDetail("Cart");
+                setCurrentScreen("ProductDetail");
               }}
             />
           )}

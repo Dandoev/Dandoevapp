@@ -2,6 +2,7 @@
 
 import React, { useState } from 'react';
 import { X, AlertTriangle, Loader2 } from 'lucide-react';
+import { adminFetch } from '@/lib/admin-fetch';
 
 interface LoanRejectionModalProps {
   isOpen: boolean;
@@ -58,7 +59,7 @@ export default function LoanRejectionModal({
         adminNotes: `Application declined: ${finalReason}`,
       };
 
-      const res = await fetch(`/api/admin/loans/${loan.id}`, {
+      const res = await adminFetch(`/api/admin/loans/${loan.id}`, {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(payload),

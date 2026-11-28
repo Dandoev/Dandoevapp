@@ -85,6 +85,34 @@ export const PATCH = withRoles(
             { error: "Loan not found" },
             { status: 404 },
           );
+        // Operations may receive physical serials after credit approval. Make
+        // assignment a safe, repeatable action instead of rejecting approved
+        // applications with a generic state error.
+        if (data.action === "approve" && ["approved", "active"].includes(loan.status)) {
+          if (!data.bikeSerialNumber || !data.chassisNumber || !data.batteryNumber1) {
+            return NextResponse.json({ error: "Bike serial, chassis number, and primary battery serial are required for assignment" }, { status: 400 });
+          }
+          const assigned = await prisma.$transaction(async (tx) => {
+            const updated = await tx.loan.update({ where: { id }, data: {
+              bikeSerialNumber: data.bikeSerialNumber,
+              chassisNumber: data.chassisNumber,
+              batteryNumber1: data.batteryNumber1,
+              batteryNumber2: data.batteryNumber2,
+              chargerNumber: data.chargerNumber,
+              adminNotes: data.adminNotes || loan.adminNotes,
+            }});
+            await tx.auditLog.create({ data: {
+              userId: ctx.user.sub,
+              action: "BNPL_ASSET_ASSIGNED",
+              resource: "loan",
+              resourceId: id,
+              details: JSON.stringify({ bikeSerialNumber: data.bikeSerialNumber, chassisNumber: data.chassisNumber }),
+            }});
+            return updated;
+          });
+          return NextResponse.json({ success: true, message: "Physical bike assets assigned", data: assigned });
+        }
+
         if (!["pending", "under_review"].includes(loan.status))
           return NextResponse.json(
             { error: "Loan is not awaiting a decision" },

@@ -50,12 +50,16 @@ import {
 import { getProductAsset } from "../lib/bike-assets";
 import { MobileApi } from "../lib/api";
 import { APP_CONFIG } from "../lib/config";
+import type { MobileCartItem } from "../lib/cart";
 
 interface ProductDetailScreenProps {
   product?: DemoProduct;
   token: string | null;
   onBack: () => void;
   onApplyBNPL: (product: DemoProduct, tenureMonths: number) => void;
+  onAddToCart?: (product: DemoProduct) => void;
+  cartItems?: MobileCartItem[];
+  onCartPurchaseComplete?: () => void;
 }
 
 export default function ProductDetailScreen({
@@ -63,6 +67,9 @@ export default function ProductDetailScreen({
   token,
   onBack,
   onApplyBNPL,
+  onAddToCart,
+  cartItems,
+  onCartPurchaseComplete,
 }: ProductDetailScreenProps) {
   const [selectedTenure, setSelectedTenure] = useState<number>(12);
   const selectedCadence: "weekly" = "weekly";
@@ -152,11 +159,15 @@ export default function ProductDetailScreen({
       let order = pendingOrder;
       setPendingPayment(null);
       if (!payment) {
-        if (!order) {
+          if (!order) {
+            const orderItems = cartItems?.length
+              ? cartItems.map((item) => ({ bikeId: item.product.id, quantity: item.quantity }))
+              : undefined;
           const created = await MobileApi.createOrder(
             {
-              bikeId: product.type === "bike" ? product.id : undefined,
-              quantity: 1,
+              bikeId: orderItems ? undefined : product.type === "bike" ? product.id : undefined,
+              quantity: orderItems ? undefined : 1,
+              items: orderItems,
               paymentMethod: "bank_transfer",
               deliveryType,
               deliveryAddress:
@@ -167,7 +178,7 @@ export default function ProductDetailScreen({
                 deliveryType === "pickup" ? "Ikeja" : deliveryCity.trim(),
               deliveryState:
                 deliveryType === "pickup" ? "Lagos" : deliveryState.trim(),
-              deliveryPhone: deliveryPhone.trim(),
+                deliveryPhone: deliveryPhone.trim(),
               accessories:
                 [
                   ...(product.type !== "bike" ? [{ id: product.id, quantity: 1 }] : []),
@@ -267,6 +278,7 @@ export default function ProductDetailScreen({
       setPurchaseError(null);
       setPaymentNotice(null);
       setOutrightSuccess(true);
+      onCartPurchaseComplete?.();
     } catch (error) {
       // A failed Paystack initialization/session must never be retried with the
       // same single-use reference. The existing order remains reusable.
@@ -312,6 +324,7 @@ export default function ProductDetailScreen({
           deliveryPhone: deliveryPhone.trim(),
         });
         setOutrightSuccess(true);
+        onCartPurchaseComplete?.();
         setPendingPayment(null);
         setPendingOrder(null);
         setPaymentNotice(null);
@@ -1043,6 +1056,15 @@ export default function ProductDetailScreen({
             </TouchableOpacity>
           </View>
         ) : (
+          <View style={{ gap: 10 }}>
+          {onAddToCart && <TouchableOpacity
+            style={[styles.applyBtn, { backgroundColor: '#E8FDF8' }]}
+            onPress={() => onAddToCart(product)}
+            activeOpacity={0.85}
+          >
+            <ShoppingBag size={18} color="#087F75" />
+            <Text style={[styles.applyBtnText, { color: '#087F75' }]} numberOfLines={1}>Add to cart</Text>
+          </TouchableOpacity>}
           <TouchableOpacity
             style={styles.applyBtn}
             onPress={() => setShowOutrightModal(true)}
@@ -1053,6 +1075,7 @@ export default function ProductDetailScreen({
               Buy Outright Now (₦{breakdown.totalOutright.toLocaleString()})
             </Text>
           </TouchableOpacity>
+          </View>
         )}
       </View>
 

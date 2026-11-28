@@ -13,5 +13,9 @@ function run(cmd, args) {
   if (res.status !== 0) process.exit(res.status ?? 1);
 }
 
+// Keep the production schema in sync before Next.js bundles code that uses it.
+// Render provides DATABASE_URL during the build; without this step Prisma Client
+// can reference newly-added tables before they exist in the live database.
+run('npx', ['prisma', 'migrate', 'deploy']);
 run('npx', ['prisma', 'generate']);
 run('npx', ['next', 'build']);

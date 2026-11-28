@@ -263,7 +263,7 @@ export default function ApplicationsTab({
                         <span>Open full Cashflow &amp; KYC review</span>
                       </Button>
 
-                      {!isApproved && (
+                      {!isRejected && (
                         <Button
                           variant="success"
                           size="sm"
@@ -271,7 +271,7 @@ export default function ApplicationsTab({
                           className="text-xs gap-1 font-semibold"
                         >
                           <CheckCircle2 className="h-3.5 w-3.5" />
-                          <span>Allocate Asset &amp; Approve</span>
+                          <span>{isApproved ? 'Assign physical asset' : 'Allocate Asset &amp; Approve'}</span>
                         </Button>
                       )}
 

@@ -2,6 +2,7 @@
 
 import { useState, useEffect } from 'react';
 import { X, Loader2, Bike, CheckCircle2 } from 'lucide-react';
+import { adminFetch } from '@/lib/admin-fetch';
 
 interface BikeModalProps {
   bike?: any; // If present, we are editing
@@ -60,10 +61,14 @@ export default function BikeModal({ bike, onClose, onSave }: BikeModalProps) {
     try {
       const url = bike ? `/api/admin/bikes/${bike.id}` : '/api/admin/bikes';
       const method = bike ? 'PUT' : 'POST';
+      const accessToken = typeof window !== 'undefined' ? window.localStorage.getItem('token') : null;
 
-      const res = await fetch(url, {
+      const res = await adminFetch(url, {
         method,
-        headers: { 'Content-Type': 'application/json' },
+        headers: {
+          'Content-Type': 'application/json',
+          ...(accessToken ? { Authorization: `Bearer ${accessToken}` } : {}),
+        },
         body: JSON.stringify(payload),
       });
 

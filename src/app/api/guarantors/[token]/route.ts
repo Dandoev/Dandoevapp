@@ -71,9 +71,21 @@ export async function POST(req: NextRequest) {
         phone: parsed.data.phone, relationship: parsed.data.relationship, occupation: parsed.data.occupation || null,
         idDocumentUrl: parsed.data.idDocumentUrl, proofOfAddressUrl: parsed.data.proofOfAddressUrl, workIdUrl: parsed.data.workIdUrl || null,
         agreementAcceptedAt: new Date(), acceptedAt: new Date(),
-        status: 'registered', inviteDeliveryStatus: 'submitted', signatureUrl: `agreement://guarantor/${guarantor.id}`,
+        // `accepted` is the completed co-signing state. `registered` is only
+        // appropriate for an incomplete/draft guarantor profile, and caused
+        // the admin queue to keep showing submitted forms as invited.
+        status: 'accepted', inviteDeliveryStatus: 'submitted', signatureUrl: `agreement://guarantor/${guarantor.id}`,
       }});
-       const accepted = await tx.guarantor.count({ where: { loanId: guarantor.loanId, status: 'accepted', verifiedAt: { not: null }, agreementAcceptedAt: { not: null } } });
+      await tx.auditLog.create({
+        data: {
+          userId: guarantor.applicantUserId,
+          action: 'GUARANTOR_FORM_SUBMITTED',
+          resource: 'guarantor',
+          resourceId: guarantor.id,
+          details: JSON.stringify({ loanId: guarantor.loanId }),
+        },
+      });
+      const accepted = await tx.guarantor.count({ where: { loanId: guarantor.loanId, status: 'accepted', verifiedAt: { not: null }, agreementAcceptedAt: { not: null } } });
       await tx.loan.update({ where: { id: guarantor.loanId }, data: { guarantorsVerified: accepted >= 2 } });
     });
     return NextResponse.json({ success: true, message: 'Guarantor form submitted for DandoEv review' });

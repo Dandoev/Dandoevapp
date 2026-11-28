@@ -22,6 +22,7 @@ import {
   Building2,
   FileText,
 } from 'lucide-react';
+import { adminFetch } from '@/lib/admin-fetch';
 
 export default function AdminCompliancePage() {
   const [data, setData] = useState<any>(null);
@@ -32,7 +33,7 @@ export default function AdminCompliancePage() {
   const fetchComplianceData = async () => {
     setLoading(true);
     try {
-      const res = await fetch('/api/admin/compliance');
+      const res = await adminFetch('/api/admin/compliance');
       const json = await res.json();
       if (res.ok) {
         setData(json.data);
@@ -56,7 +57,7 @@ export default function AdminCompliancePage() {
   const openApplicant = async (userId: string) => {
     setApplicantLoading(true);
     try {
-      const res = await fetch(`/api/admin/compliance/applicant/${encodeURIComponent(userId)}`, { cache: 'no-store' });
+      const res = await adminFetch(`/api/admin/compliance/applicant/${encodeURIComponent(userId)}`, { cache: 'no-store' });
       const json = await res.json();
       if (!res.ok) throw new Error(json.error || 'Unable to load applicant');
       setSelectedApplicant(json.data);

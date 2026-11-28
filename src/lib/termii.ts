@@ -1,6 +1,7 @@
 import { normalizeNigerianPhone } from '@/lib/phone';
 
 const TERMII_SENDER_ID = process.env.TERMII_SENDER_ID || 'DandoEv';
+const TERMII_SMS_CHANNEL = process.env.TERMII_SMS_CHANNEL || 'dnd';
 
 function termiiPhoneNumber(to: string) {
   const normalized = normalizeNigerianPhone(to);
@@ -17,7 +18,7 @@ export async function sendSms(to: string, message: string) {
   if (!apiKey) throw new Error('Termii is not configured: TERMII_API_KEY is missing');
   const response = await fetch(`${termiiBaseUrl()}/api/sms/send`, {
     method: 'POST', headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ to: termiiPhoneNumber(to), from: TERMII_SENDER_ID, sms: message, type: 'plain', channel: 'generic', api_key: apiKey }),
+    body: JSON.stringify({ to: termiiPhoneNumber(to), from: TERMII_SENDER_ID, sms: message, type: 'plain', channel: TERMII_SMS_CHANNEL, api_key: apiKey }),
   });
   const data = await response.json().catch(() => null);
   if (!response.ok || (data?.code && data.code !== 'ok')) throw new Error(data?.message || 'Failed to send SMS via Termii');

@@ -50,7 +50,7 @@ describe('Termii phone OTP delivery', () => {
 
     expect(JSON.parse(fetchMock.mock.calls[0][1].body)).toMatchObject({
       to: '2348031234567',
-      channel: 'generic',
+      channel: 'dnd',
     });
   });
 

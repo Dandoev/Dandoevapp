@@ -14,7 +14,11 @@ export function getApprovalBlockers(loan: ApprovalSnapshot): string[] {
   else if (loan.monoAssessment.source === 'mono_demo') blockers.push('Live Mono financial assessment is required');
   else if (loan.monoAssessment.underwritingDecision !== 'APPROVED') blockers.push('Financial assessment has not approved affordability');
   if (!loan.agreementAcceptedAt) blockers.push('Applicant BNPL agreement is not accepted');
-  const verifiedGuarantors = loan.guarantors.filter((g) => g.status === 'accepted' && g.verifiedAt && g.agreementAcceptedAt);
+  // A completed guarantor invite is the verification event: the guarantor
+  // submitted the required identity/address documents and accepted the
+  // undertaking. `verifiedAt` is reserved for a later manual officer review
+  // and must not block the applicant before that review can happen.
+  const verifiedGuarantors = loan.guarantors.filter((g) => g.status === 'accepted' && g.agreementAcceptedAt);
   if (verifiedGuarantors.length < 2) blockers.push('Two verified guarantors with signed agreements are required');
   return blockers;
 }

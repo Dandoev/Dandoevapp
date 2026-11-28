@@ -85,7 +85,7 @@ export async function POST(req: NextRequest) {
           details: JSON.stringify({ loanId: guarantor.loanId }),
         },
       });
-      const accepted = await tx.guarantor.count({ where: { loanId: guarantor.loanId, status: 'accepted', verifiedAt: { not: null }, agreementAcceptedAt: { not: null } } });
+      const accepted = await tx.guarantor.count({ where: { loanId: guarantor.loanId, status: 'accepted', agreementAcceptedAt: { not: null } } });
       await tx.loan.update({ where: { id: guarantor.loanId }, data: { guarantorsVerified: accepted >= 2 } });
     });
     return NextResponse.json({ success: true, message: 'Guarantor form submitted for DandoEv review' });

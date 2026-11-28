@@ -749,8 +749,22 @@ class DbService {
       if (updates.availability !== undefined) dataToUpdate.availability = updates.availability;
       if (updates.bnplEligible !== undefined) dataToUpdate.bnplEligible = updates.bnplEligible;
 
+      // Admin clients may hold a legacy catalog/model identifier (for example
+      // seed-bike-X5-LITE) while production rows use a UUID. Resolve exact IDs
+      // first, then fall back to the stable model/name before updating.
+      const existing = await prisma.bike.findUnique({ where: { id } }).catch(() => null);
+      const resolved = existing || await prisma.bike.findFirst({
+        where: {
+          OR: [
+            { model: { equals: id, mode: 'insensitive' } },
+            { name: { equals: id, mode: 'insensitive' } },
+            { name: { contains: id.replace(/^seed-bike[-_]/i, '').replace(/[-_]/g, ' '), mode: 'insensitive' } },
+          ],
+        },
+      });
+      if (!resolved) return null;
       const updated = await prisma.bike.update({
-        where: { id },
+        where: { id: resolved.id },
         data: dataToUpdate,
       });
 
@@ -758,7 +772,7 @@ class DbService {
         action: 'UPDATED_BIKE',
         actorName: 'Fleet Manager',
         resource: 'bike',
-        resourceId: id,
+        resourceId: updated.id,
         details: `Updated bike specifications/stock for ${updated.name}`,
       });
 

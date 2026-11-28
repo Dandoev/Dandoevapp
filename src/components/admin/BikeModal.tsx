@@ -89,44 +89,53 @@ export default function BikeModal({ bike, onClose, onSave }: BikeModalProps) {
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/60 backdrop-blur-sm animate-fade-in"
+      className="fixed inset-0 z-50 overflow-y-auto bg-slate-50 animate-fade-in"
       onClick={onClose}
     >
       <div
-        className="bg-white border border-slate-200 rounded-3xl max-w-xl w-full max-h-[90vh] overflow-y-auto shadow-2xl flex flex-col"
+        className="min-h-screen w-full bg-white flex flex-col"
         onClick={(e) => e.stopPropagation()}
       >
         {/* Header */}
-        <div className="p-6 border-b border-slate-100 flex items-center justify-between bg-slate-50/70">
-          <div className="flex items-center gap-3">
-            <div className="w-10 h-10 rounded-2xl bg-[#006b5b]/10 text-[#006b5b] flex items-center justify-center">
+        <div className="sticky top-0 z-10 border-b border-slate-200 bg-white/95 px-5 py-5 backdrop-blur sm:px-8">
+          <div className="mx-auto flex max-w-6xl items-center justify-between gap-4">
+            <div className="flex items-center gap-3">
+              <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-[#006b5b]/10 text-[#006b5b]">
               <Bike className="w-5 h-5" />
+              </div>
+              <div>
+                <p className="text-[11px] font-bold uppercase tracking-[0.18em] text-[#006b5b]">Fleet inventory</p>
+                <h2 className="text-xl font-extrabold text-slate-900 sm:text-2xl">
+                  {bike ? `Edit ${bike.name}` : 'Add a new e-bike'}
+                </h2>
+                <p className="mt-1 hidden text-sm text-slate-500 sm:block">
+                  Manage pricing, availability, stock, and BNPL eligibility in one place.
+                </p>
+              </div>
             </div>
-            <div>
-              <h2 className="text-lg font-extrabold text-slate-900">
-                {bike ? `Edit Fleet Asset: ${bike.name}` : 'Register New E-Bike Model'}
-              </h2>
-              <p className="text-xs text-slate-500">
-                Configure retail Naira pricing, warehouse stock, and BNPL down-payment rules
-              </p>
-            </div>
+            <button
+              onClick={onClose}
+              className="shrink-0 rounded-xl p-2 text-slate-400 transition hover:bg-slate-100 hover:text-slate-700"
+              aria-label="Close bike editor"
+            >
+              <X className="h-5 w-5" />
+            </button>
           </div>
-          <button
-            onClick={onClose}
-            className="p-2 rounded-xl text-slate-400 hover:text-slate-700 hover:bg-slate-100 transition"
-          >
-            <X className="w-5 h-5" />
-          </button>
         </div>
 
-        <form onSubmit={handleSubmit} className="p-6 space-y-4 text-sm">
+        <form onSubmit={handleSubmit} className="mx-auto w-full max-w-6xl flex-1 space-y-8 px-5 py-7 text-sm sm:px-8 sm:py-10">
           {error && (
-            <div className="p-3 bg-rose-50 border border-rose-200 text-rose-700 rounded-xl text-xs font-medium">
+            <div className="rounded-xl border border-rose-200 bg-rose-50 p-4 text-sm font-medium text-rose-700">
               {error}
             </div>
           )}
 
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+          <section>
+            <div className="mb-4">
+              <h3 className="text-base font-extrabold text-slate-900">Basic information</h3>
+              <p className="mt-1 text-xs text-slate-500">Use the customer-facing product name exactly as it should appear in the shop.</p>
+            </div>
+            <div className="grid grid-cols-1 gap-5 md:grid-cols-2">
             <div>
               <label className="block text-xs font-bold text-slate-700 mb-1">
                 Model Name <span className="text-rose-500">*</span>
@@ -151,9 +160,14 @@ export default function BikeModal({ bike, onClose, onSave }: BikeModalProps) {
                 placeholder="e.g. DandoEv"
               />
             </div>
-          </div>
+            </div>
+          </section>
 
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+          <section className="border-t border-slate-100 pt-7">
+            <div className="mb-4">
+              <h3 className="text-base font-extrabold text-slate-900">Classification</h3>
+            </div>
+            <div className="grid grid-cols-1 gap-5 md:grid-cols-2">
             <div>
               <label className="block text-xs font-bold text-slate-700 mb-1">Model Year / Code</label>
               <input
@@ -176,9 +190,15 @@ export default function BikeModal({ bike, onClose, onSave }: BikeModalProps) {
                 <option value="All-Terrain Utility">All-Terrain Utility</option>
               </select>
             </div>
-          </div>
+            </div>
+          </section>
 
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+          <section className="border-t border-slate-100 pt-7">
+            <div className="mb-4">
+              <h3 className="text-base font-extrabold text-slate-900">Pricing and availability</h3>
+              <p className="mt-1 text-xs text-slate-500">These values drive the shop, checkout, and inventory availability.</p>
+            </div>
+            <div className="grid grid-cols-1 gap-5 md:grid-cols-3">
             <div>
               <label className="block text-xs font-bold text-slate-700 mb-1">
                 Cash Price (₦) <span className="text-rose-500">*</span>
@@ -217,9 +237,11 @@ export default function BikeModal({ bike, onClose, onSave }: BikeModalProps) {
                 <option value="pre_order">Pre-Order</option>
               </select>
             </div>
-          </div>
+            </div>
+          </section>
 
-          <div>
+          <section className="border-t border-slate-100 pt-7">
+            <h3 className="mb-4 text-base font-extrabold text-slate-900">Product description</h3>
             <label className="block text-xs font-bold text-slate-700 mb-1">
               Technical Specifications & Description
             </label>
@@ -230,9 +252,9 @@ export default function BikeModal({ bike, onClose, onSave }: BikeModalProps) {
               onChange={(e) => u('description', e.target.value)}
               placeholder="Dual 60V LiFePO4 swappable battery architecture, 140km urban range, integrated GPS immobilizer..."
             />
-          </div>
+          </section>
 
-          <div className="p-4 rounded-2xl bg-[#006b5b]/5 border border-[#006b5b]/15 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+          <section className="flex flex-col justify-between gap-4 rounded-2xl border border-[#006b5b]/15 bg-[#006b5b]/5 p-5 sm:flex-row sm:items-center">
             <label className="flex items-center gap-2.5 cursor-pointer text-xs font-bold text-slate-900">
               <input
                 type="checkbox"
@@ -255,21 +277,21 @@ export default function BikeModal({ bike, onClose, onSave }: BikeModalProps) {
                 />
               </div>
             )}
-          </div>
+          </section>
 
-          <div className="flex gap-3 pt-2">
+          <div className="sticky bottom-0 -mx-5 flex gap-3 border-t border-slate-200 bg-white/95 px-5 py-4 backdrop-blur sm:-mx-8 sm:px-8">
             <button
               type="button"
               onClick={onClose}
               disabled={loading}
-              className="w-1/3 py-2.5 px-4 rounded-xl border border-slate-200 text-xs font-bold text-slate-600 hover:bg-slate-50 transition"
+              className="w-1/3 rounded-xl border border-slate-200 px-4 py-3 text-sm font-bold text-slate-600 transition hover:bg-slate-50"
             >
               Cancel
             </button>
             <button
               type="submit"
               disabled={loading}
-              className="w-2/3 py-2.5 px-4 rounded-xl bg-[#006b5b] hover:bg-[#005a4c] text-white text-xs font-bold transition flex items-center justify-center gap-2 shadow-sm cursor-pointer"
+              className="w-2/3 cursor-pointer rounded-xl bg-[#006b5b] px-4 py-3 text-sm font-bold text-white shadow-sm transition hover:bg-[#005a4c]"
             >
               {loading ? (
                 <>

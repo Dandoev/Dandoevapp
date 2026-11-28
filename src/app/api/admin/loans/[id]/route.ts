@@ -85,6 +85,17 @@ export const PATCH = withRoles(
             { error: "Loan not found" },
             { status: 404 },
           );
+        // Mono assessment may be created during the bank-verification step,
+        // before the BNPL loan is persisted. In that case loanId is null and
+        // the Prisma relation is empty even though the applicant has a valid
+        // assessment. Resolve it by the applicant and attach it to this loan.
+        if (!loan.monoAssessment) {
+          const assessment = await prisma.monoFinancialAssessment.findUnique({ where: { userId: loan.userId } });
+          if (assessment) {
+            await prisma.monoFinancialAssessment.update({ where: { id: assessment.id }, data: { loanId: loan.id } });
+            loan.monoAssessment = assessment;
+          }
+        }
         // Operations may receive physical serials after credit approval. Make
         // assignment a safe, repeatable action instead of rejecting approved
         // applications with a generic state error.

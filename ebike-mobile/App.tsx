@@ -251,7 +251,7 @@ function App() {
           />
         );
       case "loans":
-        return <LoansScreen token={token} />;
+        return <LoansScreen token={token} onFundWallet={() => setCurrentTab("wallet")} />;
       case "wallet":
         return (
           <FundWalletScreen

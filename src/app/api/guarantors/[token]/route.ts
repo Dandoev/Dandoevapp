@@ -61,6 +61,7 @@ export async function POST(req: NextRequest) {
     const guarantor = await prisma.guarantor.findUnique({ where: { inviteTokenHash: hash } });
     if (!guarantor || !guarantor.inviteExpiresAt || guarantor.inviteExpiresAt < new Date()) return NextResponse.json({ error: 'This invitation is invalid or expired' }, { status: 404 });
     if (guarantor.status === 'accepted') return NextResponse.json({ error: 'This invitation has already been completed' }, { status: 409 });
+    if (!guarantor.verifiedAt) return NextResponse.json({ error: 'Complete Mono Prove identity verification before submitting the guarantor form.' }, { status: 409 });
 
     const isFamily = /parent|sibling|spouse|family|relative|child/i.test(parsed.data.relationship);
     if (!parsed.data.idDocumentUrl || !parsed.data.proofOfAddressUrl || (!isFamily && !parsed.data.workIdUrl)) {

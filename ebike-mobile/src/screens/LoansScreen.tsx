@@ -27,10 +27,11 @@ import RealLoansScreen from './RealLoansScreen';
 
 interface LoansScreenProps {
   token?: string | null;
+  onFundWallet?: () => void;
 }
 
-export default function LoansScreen({ token }: LoansScreenProps) {
-  if (token && !token.startsWith('demo-')) return <RealLoansScreen token={token} />;
+export default function LoansScreen({ token, onFundWallet }: LoansScreenProps) {
+  if (token && !token.startsWith('demo-')) return <RealLoansScreen token={token} onFundWallet={onFundWallet} />;
   return <DemoLoansScreen token={token} />;
 }
 

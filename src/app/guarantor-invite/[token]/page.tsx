@@ -9,8 +9,6 @@
 
 import React, { useEffect, useState, use, useRef } from 'react';
 import Link from 'next/link';
-import Connect from '@mono.co/connect.js';
-import { getMonoConnectPublicKey } from '@/lib/mono-public';
 import {
   ShieldCheck,
   Building,
@@ -205,41 +203,40 @@ export default function GuarantorVerifyPage({ params }: { params: Promise<{ toke
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, [currentStep, fullName, phone, idDocumentUrl, proofOfAddressUrl, isFamilyRelationship, workIdUrl, monoLinked, agreedTerms, isSubmitting]);
 
-  // Open Mono Connect widget
-  const handleOpenMono = () => {
+  // Guarantors use Mono Prove for identity and liveness only. They never link
+  // a bank account and are never enrolled for repayment deductions.
+  const handleOpenMono = async () => {
     setError('');
     setIsLinkingMono(true);
-    const publicKey = getMonoConnectPublicKey();
-
-    if (!publicKey) {
-      setError('Mono Connect is not configured. Please contact support.');
+    try {
+      const response = await fetch(`/api/guarantors/${encodeURIComponent(token)}/prove`, { method: 'POST' });
+      const result = await response.json().catch(() => ({}));
+      if (!response.ok || !result.data?.url) throw new Error(result.error || 'Unable to start Mono Prove verification.');
+      setMonoCode(result.data.reference || 'started');
+      window.open(result.data.url, '_blank', 'noopener,noreferrer');
+      setError('Complete the secure face check in the Mono window, then return and check your verification status.');
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : 'Unable to start Mono Prove verification.');
+    } finally {
       setIsLinkingMono(false);
-      return;
     }
+  };
 
-    const instance = new Connect({
-      key: publicKey,
-      onSuccess: ({ code }: { code: string }) => {
-        if (typeof code !== 'string' || code.length < 3) {
-          setError('Mono did not return a valid bank connection code. Please try again.');
-          setIsLinkingMono(false);
-          return;
-        }
-        setMonoCode(code);
-        setMonoLinked(true);
-        setMonoData({
-          name: fullName.trim() || 'Verified Account Holder',
-          bank: 'Mono-connected Bank',
-          bvnMasked: 'BVN Verified',
-          tier: 'Tier 1 Verified',
-        });
-        setIsLinkingMono(false);
-      },
-      onClose: () => setIsLinkingMono(false),
-    });
-
-    instance.setup();
-    instance.open();
+  const checkMonoVerification = async () => {
+    setIsLinkingMono(true);
+    setError('');
+    try {
+      const response = await fetch(`/api/guarantors/${encodeURIComponent(token)}/prove`, { cache: 'no-store' });
+      const result = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(result.error || 'Unable to check Mono Prove status.');
+      if (!result.verified) throw new Error('Mono Prove verification is not complete yet. Finish the face check and try again.');
+      setMonoLinked(true);
+      setMonoData({ name: result.data?.name || fullName, bank: 'Mono Prove', bvnMasked: 'Identity confirmed', tier: 'Verified' });
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : 'Unable to check Mono Prove status.');
+    } finally {
+      setIsLinkingMono(false);
+    }
   };
 
   // Upload handler for documents
@@ -323,10 +320,9 @@ export default function GuarantorVerifyPage({ params }: { params: Promise<{ toke
 
       setIsSubmitting(false);
       setSuccess(true);
-    } catch {
-      // In demo/offline fallback, succeed cleanly
+    } catch (reason) {
       setIsSubmitting(false);
-      setSuccess(true);
+      setError(reason instanceof Error ? reason.message : 'Verification execution failed. Please try again.');
     }
   };
 
@@ -1115,10 +1111,10 @@ export default function GuarantorVerifyPage({ params }: { params: Promise<{ toke
                   03 &rarr; Identity Verification
                 </span>
                 <h2 className="text-xl sm:text-2xl font-black text-[#021064] tracking-tight">
-                  Verify your identity via Mono Open Banking.
+                  Verify your identity via Mono Prove.
                 </h2>
                 <p className="text-slate-500 text-xs sm:text-sm">
-                  Mono securely links directly with your financial institution to authenticate your legal identity without manual paperwork.
+                  Mono Prove confirms your identity and liveness securely. Guarantors do not connect a bank account and cannot authorize deductions.
                 </p>
               </div>
 
@@ -1157,7 +1153,7 @@ export default function GuarantorVerifyPage({ params }: { params: Promise<{ toke
                       'Initializing Secure Connection...'
                     ) : (
                       <>
-                        <span>Connect Bank via Mono</span>
+                        <span>Start Mono Prove identity check</span>
                         <ArrowRight className="w-4 h-4" />
                       </>
                     )}
@@ -1168,7 +1164,7 @@ export default function GuarantorVerifyPage({ params }: { params: Promise<{ toke
                   <div className="flex items-center justify-between">
                     <div className="flex items-center gap-2 text-emerald-800 font-bold text-sm">
                       <CheckCircle2 className="w-5 h-5 text-[#006b5b]" />
-                      <span>Bank Identity Authenticated</span>
+                      <span>Mono Prove identity authenticated</span>
                     </div>
                     <span className="px-2.5 py-0.5 rounded-full bg-emerald-100 text-emerald-800 font-bold text-[10px]">
                       {monoData?.tier || 'Tier 1 Verified'}
@@ -1181,11 +1177,17 @@ export default function GuarantorVerifyPage({ params }: { params: Promise<{ toke
                       <span className="font-bold">{monoData?.name}</span>
                     </div>
                     <div className="flex justify-between">
-                      <span className="text-slate-500">Bank &amp; BVN Status:</span>
+                      <span className="text-slate-500">Verification:</span>
                       <span className="font-bold text-emerald-800">{monoData?.bank} &bull; {monoData?.bvnMasked}</span>
                     </div>
                   </div>
                 </div>
+              )}
+
+              {!monoLinked && monoCode && (
+                <button type="button" onClick={checkMonoVerification} disabled={isLinkingMono} className="w-full h-11 border border-[#006b5b] text-[#006b5b] font-bold rounded-xl text-xs flex items-center justify-center gap-2 transition hover:bg-emerald-50 disabled:opacity-50">
+                  {isLinkingMono ? 'Checking verification…' : 'Check verification status'}
+                </button>
               )}
 
               {/* Navigation Controls */}

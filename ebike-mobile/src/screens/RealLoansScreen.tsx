@@ -4,6 +4,7 @@ import {
   ScrollView,
   StyleSheet,
   Text,
+  TouchableOpacity,
   View,
   RefreshControl,
   Linking,
@@ -51,6 +52,7 @@ type Loan = {
   transactions?: Transaction[];
   documents?: Document[];
   monoMandateStatus?: string;
+  monoMandateId?: string | null;
   monoAssessment?: {
     verifiedMonthlyInflow?: string | number;
     verifiedMonthlyOutflow?: string | number;
@@ -61,7 +63,7 @@ type Loan = {
   };
 };
 
-export default function RealLoansScreen({ token }: { token: string }) {
+export default function RealLoansScreen({ token, onFundWallet }: { token: string; onFundWallet?: () => void }) {
   const [loans, setLoans] = useState<Loan[] | null>(null);
   const [error, setError] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
@@ -85,7 +87,10 @@ export default function RealLoansScreen({ token }: { token: string }) {
     setError(false);
     try {
       const result = await MobileApi.getMyLoans(token);
-      const pending = (result.data ?? []).filter((loan: Loan) => loan.status === "approved" && !!loan.monoMandateStatus && loan.monoMandateStatus !== "awaiting_authorization");
+      // Refresh every approved loan that has a mandate, including the initial
+      // `awaiting_authorization` state. Previously that state was skipped, so
+      // webhook changes could remain stale until the user manually retried.
+      const pending = (result.data ?? []).filter((loan: Loan) => loan.status === "approved" && !!loan.monoMandateId && loan.monoMandateStatus !== "active");
       if (pending.length) await Promise.allSettled(pending.map((loan: Loan) => MobileApi.getMonoMandate(loan.id, token)));
       setLoans(pending.length ? (await MobileApi.getMyLoans(token)).data ?? [] : result.data ?? []);
     } catch {
@@ -159,12 +164,16 @@ export default function RealLoansScreen({ token }: { token: string }) {
             )}
             {loan.status === "approved" && (
               <View style={styles.summary}>
-                <Text style={styles.title}>Credit approved · Activate repayments</Text>
-                <Text style={styles.body}>Authorize Mono Sweep before your bike plan and repayment schedule become active.</Text>
-                <Text style={styles.retry} onPress={() => void authorizeMandate(loan.id)}>
+                <Text style={styles.title}>One secure step to activate your plan</Text>
+                <Text style={styles.body}>Your application is approved. Authorize Mono Sweep so DandoEv can collect your weekly repayment from the connected account. Your schedule starts only after Mono confirms authorization.</Text>
+                <View style={styles.infoBox}><Text style={styles.infoTitle}>What happens next</Text><Text style={styles.infoText}>1. Complete the secure Mono authorization.</Text><Text style={styles.infoText}>2. We activate your plan and show every weekly due date.</Text><Text style={styles.infoText}>3. Keep your wallet funded; wallet balance is used first, with the active mandate as fallback.</Text></View>
+                <TouchableOpacity style={styles.primaryAction} onPress={() => void authorizeMandate(loan.id)} disabled={mandateBusy === loan.id}>
+                  <Text style={styles.primaryActionText}>
                   {mandateBusy === loan.id ? "Opening Mono…" : "Authorize Mono Sweep"}
-                </Text>
+                  </Text>
+                </TouchableOpacity>
                 <Text style={styles.retry} onPress={() => void MobileApi.getMonoMandate(loan.id, token).then(loadLoans).catch((cause) => setMandateError(cause instanceof Error ? cause.message : "Unable to refresh mandate status."))}>Refresh authorization status</Text>
+                <Text style={styles.helperText}>You will be returned here after completing or cancelling the secure verification.</Text>
                 {!!mandateError && <Text style={styles.body}>{mandateError}</Text>}
               </View>
             )}
@@ -200,8 +209,9 @@ export default function RealLoansScreen({ token }: { token: string }) {
             <View style={styles.summary}>
               <Text style={styles.title}>Financial & mandate summary</Text>
               <Text style={styles.body}>
-                Mandate: {loan.monoMandateStatus || "pending"}
+                Mono Sweep: {loan.monoMandateStatus || "Not started"}
               </Text>
+              {loan.status === "active" && <><Text style={styles.body}>Repayment cadence: Weekly</Text><Text style={styles.body}>Wallet funding: Fund your wallet before each due date for the smoothest deduction.</Text>{onFundWallet && <TouchableOpacity style={styles.walletAction} onPress={onFundWallet}><Text style={styles.walletActionText}>Fund wallet</Text></TouchableOpacity>}</>}
               {loan.monoAssessment && (
                 <>
                   <Text style={styles.body}>
@@ -355,6 +365,60 @@ const styles = StyleSheet.create({
     paddingTop: 14,
     borderTopWidth: 1,
     borderTopColor: "#EDF2FA",
+  },
+  infoBox: {
+    backgroundColor: "#EFFAF7",
+    borderRadius: 14,
+    padding: 14,
+    marginTop: 12,
+    marginBottom: 14,
+    borderWidth: 1,
+    borderColor: "#B7E9DC",
+  },
+  infoTitle: {
+    color: "#087F73",
+    fontFamily: "PlusJakartaSans_800ExtraBold",
+    fontSize: 14,
+    marginBottom: 6,
+  },
+  infoText: {
+    color: "#3D665F",
+    fontFamily: "Inter_500Medium",
+    fontSize: 13,
+    lineHeight: 20,
+    marginTop: 3,
+  },
+  primaryAction: {
+    backgroundColor: "#41D5B5",
+    borderRadius: 12,
+    paddingVertical: 14,
+    alignItems: "center",
+    marginTop: 2,
+  },
+  primaryActionText: {
+    color: "#07164F",
+    fontFamily: "PlusJakartaSans_800ExtraBold",
+    fontSize: 14,
+  },
+  helperText: {
+    color: "#7A879B",
+    fontFamily: "Inter_500Medium",
+    fontSize: 12,
+    lineHeight: 18,
+    marginTop: 8,
+  },
+  walletAction: {
+    alignSelf: "flex-start",
+    backgroundColor: "#EEF0FF",
+    borderRadius: 10,
+    paddingHorizontal: 14,
+    paddingVertical: 10,
+    marginTop: 10,
+  },
+  walletActionText: {
+    color: "#2E3192",
+    fontFamily: "Inter_700Bold",
+    fontSize: 13,
   },
   documentLink: {
     color: "#2E3192",

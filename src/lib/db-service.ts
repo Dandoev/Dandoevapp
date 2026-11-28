@@ -832,13 +832,28 @@ class DbService {
 
   async deleteBike(id: string): Promise<boolean> {
     try {
-      await prisma.bike.delete({ where: { id } });
+      // Admin clients can send either the production UUID or a legacy
+      // catalog/model identifier (for example `seed-bike-X5-LITE`). Resolve
+      // the same way as updateBike so retirement works for all inventory rows.
+      const existing = await prisma.bike.findUnique({ where: { id } }).catch(() => null);
+      const resolved = existing || await prisma.bike.findFirst({
+        where: {
+          OR: [
+            { model: { equals: id, mode: 'insensitive' } },
+            { name: { equals: id, mode: 'insensitive' } },
+            { name: { contains: id.replace(/^seed-bike[-_]/i, '').replace(/[-_]/g, ' '), mode: 'insensitive' } },
+          ],
+        },
+      });
+      if (!resolved) return false;
+
+      await prisma.bike.delete({ where: { id: resolved.id } });
       await this.logAudit({
         action: 'DELETED_BIKE',
         actorName: 'Fleet Manager',
         resource: 'bike',
-        resourceId: id,
-        details: `Retired e-bike ${id} from PostgreSQL fleet inventory.`,
+        resourceId: resolved.id,
+        details: `Retired e-bike ${resolved.name} from PostgreSQL fleet inventory.`,
       });
       return true;
     } catch {
@@ -847,8 +862,14 @@ class DbService {
 
     const db = await this.loadDb();
     const initialLen = db.bikes.length;
-    const bike = db.bikes.find((b) => b.id === id);
-    db.bikes = db.bikes.filter((b) => b.id !== id);
+    const normalizedId = id.replace(/^seed-bike[-_]/i, '').replace(/[-_]/g, ' ').toLowerCase();
+    const bike = db.bikes.find((b) =>
+      b.id === id ||
+      b.model?.toLowerCase() === id.toLowerCase() ||
+      b.name?.toLowerCase() === id.toLowerCase() ||
+      b.name?.toLowerCase().includes(normalizedId),
+    );
+    db.bikes = db.bikes.filter((b) => b !== bike);
 
     if (db.bikes.length < initialLen) {
       await this.logAudit({

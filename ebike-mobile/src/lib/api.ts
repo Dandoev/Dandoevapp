@@ -459,6 +459,7 @@ export const MobileApi = {
       data?: any;
     }>("/orders", {
       method: "POST",
+      headers: orderData?.idempotencyKey ? { "Idempotency-Key": String(orderData.idempotencyKey) } : undefined,
       body: orderData,
       token,
     });

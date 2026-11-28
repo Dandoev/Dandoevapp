@@ -91,6 +91,7 @@ export default function ProductDetailScreen({
     id: string;
     amount: number;
   } | null>(null);
+  const [orderIdempotencyKey] = useState(() => `mobile-order-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`);
   const [paymentNotice, setPaymentNotice] = useState<string | null>(null);
   const [includeExtraBattery, setIncludeExtraBattery] = useState(false);
   const [confirmedOrderData, setConfirmedOrderData] = useState<{
@@ -165,6 +166,7 @@ export default function ProductDetailScreen({
               : undefined;
           const created = await MobileApi.createOrder(
             {
+              idempotencyKey: orderIdempotencyKey,
               bikeId: orderItems ? undefined : product.type === "bike" ? product.id : undefined,
               quantity: orderItems ? undefined : 1,
               items: orderItems,

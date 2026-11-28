@@ -1156,11 +1156,11 @@ export default function ApplicationDetailDrawer({
                   </h3>
 
                   {currentLoan.guarantors && currentLoan.guarantors.length > 0 ? (
-                    <div className="grid sm:grid-cols-2 gap-4">
+                    <div className="space-y-5">
                       {currentLoan.guarantors.map((g: any, i: number) => (
-                        <div key={g.id || i} className="p-4 rounded-xl border border-purple-100 bg-purple-50/40 space-y-2 text-xs">
-                          <div className="flex items-center justify-between">
-                            <span className="font-extrabold text-slate-900 text-sm">{g.fullName}</span>
+                        <div key={g.id || i} className="rounded-2xl border border-purple-100 bg-gradient-to-br from-purple-50/70 to-white p-5 space-y-4 text-xs">
+                          <div className="flex flex-wrap items-start justify-between gap-3 border-b border-purple-100 pb-3">
+                            <div><div className="text-[10px] font-black uppercase tracking-wider text-purple-700">Guarantor {i + 1}</div><span className="mt-1 block font-extrabold text-slate-900 text-base">{g.fullName || "Name not supplied"}</span></div>
                             <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${
                               g.status === "accepted" || g.status === "verified"
                                 ? "bg-emerald-100 text-emerald-800"
@@ -1173,23 +1173,29 @@ export default function ApplicationDetailDrawer({
                                   : "Invited"}
                             </span>
                           </div>
-                          <div className="text-slate-600">Relationship: <strong>{g.relationship || "Guarantor"}</strong></div>
-                          <div className="text-slate-600">Phone: <strong>{g.phone}</strong></div>
-                          {g.email && <div className="text-slate-600">Email: {g.email}</div>}
-                          <div className="grid grid-cols-1 gap-1 border-t border-purple-100 pt-2 text-[11px]">
+                          <div className="grid gap-3 sm:grid-cols-3">
+                            {[["Relationship", g.relationship], ["Phone number", g.phone], ["Email address", g.email], ["Occupation", g.occupation], ["Delivery channel", g.inviteDeliveryChannel], ["Delivery status", g.inviteDeliveryStatus]].map(([label, value]) => <div key={String(label)}><div className="text-[10px] font-bold uppercase tracking-wide text-slate-400">{label}</div><div className="mt-1 break-words font-semibold text-slate-800">{value || "Not supplied"}</div></div>)}
+                          </div>
+                          <div className="grid gap-2 border-t border-purple-100 pt-3 text-[11px] sm:grid-cols-2">
+                            <span className="text-slate-600">Invite sent: <strong>{g.inviteSentAt ? formatDate(g.inviteSentAt) : "Not sent"}</strong></span>
+                            <span className="text-slate-600">Opened: <strong>{g.inviteOpenedAt ? formatDate(g.inviteOpenedAt) : "Not opened"}</strong></span>
+                            <span className="text-slate-600">Form submitted: <strong>{g.acceptedAt ? formatDate(g.acceptedAt) : "Not submitted"}</strong></span>
+                            <span className="text-slate-600">Agreement: <strong>{g.agreementAcceptedAt ? `Accepted ${formatDate(g.agreementAcceptedAt)}` : "Pending"}</strong></span>
+                          </div>
+                          <div className="grid gap-2 border-t border-purple-100 pt-3 sm:grid-cols-3">
                             {[
                               ["Means of ID", g.idDocumentUrl],
                               ["Proof of address", g.proofOfAddressUrl],
                               ["Work ID", g.workIdUrl],
                             ].map(([label, url]) => url ? (
-                              <a key={String(label)} href={String(url)} target="_blank" rel="noreferrer" className="font-bold text-indigo-700 hover:underline">
-                                View {label}
+                              <a key={String(label)} href={String(url)} target="_blank" rel="noreferrer" className="flex items-center justify-between rounded-xl border border-indigo-100 bg-white px-3 py-2 font-bold text-indigo-700 hover:bg-indigo-50">
+                                <span>View {label}</span><ExternalLink className="h-3.5 w-3.5" />
                               </a>
                             ) : (
-                              <span key={String(label)} className="text-slate-400">{label}: not uploaded</span>
+                              <span key={String(label)} className="rounded-xl border border-dashed border-slate-200 bg-white/60 px-3 py-2 text-slate-400">{label}: not uploaded</span>
                             ))}
-                            <span className="text-slate-500">Submitted: {g.acceptedAt ? formatDate(g.acceptedAt) : "Not submitted"}</span>
                           </div>
+                          {g.inviteFailureReason && <div className="rounded-xl bg-rose-50 px-3 py-2 text-rose-700"><strong>Delivery issue:</strong> {g.inviteFailureReason}</div>}
                         </div>
                       ))}
                     </div>

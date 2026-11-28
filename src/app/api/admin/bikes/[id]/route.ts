@@ -7,7 +7,7 @@ import logger from '@/lib/logger';
 // ---- PUT: Update Bike ----
 const putHandler = withValidation(updateBikeSchema, async (req, ctx) => {
   const url = new URL(req.url);
-  const id = url.pathname.split('/').pop()!;
+  const id = decodeURIComponent(url.pathname.split('/').pop()!);
   const data = ctx.validatedBody;
 
   try {
@@ -44,7 +44,7 @@ const putHandler = withValidation(updateBikeSchema, async (req, ctx) => {
 // ---- DELETE: Remove / Retire Bike ----
 const deleteHandler = async (req: NextRequest) => {
   const url = new URL(req.url);
-  const id = url.pathname.split('/').pop()!;
+  const id = decodeURIComponent(url.pathname.split('/').pop()!);
 
   try {
     const deleted = await dbService.deleteBike(id);

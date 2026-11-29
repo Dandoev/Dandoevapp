@@ -5,17 +5,12 @@ import logger from '@/lib/logger';
 
 /**
  * GET /api/bikes
- * Public route to fetch available bikes.
+ * Public route to fetch the complete bike catalog. Out-of-stock bikes remain
+ * visible so customers can review specifications and see their availability.
  */
 export async function GET(req: NextRequest) {
   try {
     const bikes = await prisma.bike.findMany({
-      where: {
-        OR: [
-          { availability: 'pre_order' },
-          { availability: 'in_stock', stockQuantity: { gt: 0 } },
-        ],
-      },
       orderBy: { createdAt: 'desc' },
     });
 

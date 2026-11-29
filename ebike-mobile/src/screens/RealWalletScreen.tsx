@@ -77,8 +77,8 @@ function formatTransactionLabel(tx: WalletTransaction): { title: string; isCredi
   if (type === 'early_settlement' || provider === 'wallet_settlement') {
     return { title: 'Early Loan Settlement', isCredit: false };
   }
-  if (type === 'wallet_topup' || (!type && provider === 'mono')) {
-    return { title: 'Wallet Top-up via Mono', isCredit: true };
+  if (type === 'wallet_topup' || (!type && (provider === 'mono' || provider === 'paystack'))) {
+    return { title: 'Wallet Top-up via Paystack', isCredit: true };
   }
   if (type.includes('repayment')) {
     return { title: 'Loan Installment Repayment', isCredit: false };
@@ -179,7 +179,7 @@ export default function RealWalletScreen({ token }: { token: string; onBack: () 
     try {
       const payment = await MobileApi.fundWallet(value, token);
       if (!payment.data?.authorizationUrl?.startsWith('https://')) {
-        throw new Error('Mono did not return a secure payment link.');
+        throw new Error('Paystack did not return a secure payment link.');
       }
       setReference(payment.data.reference);
       const browser = await WebBrowser.openAuthSessionAsync(

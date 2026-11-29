@@ -255,9 +255,20 @@ export default function BikesScreen({ onSelectProduct, token }: BikesScreenProps
 
               {/* Action Button */}
               <View style={styles.cardFooter}>
-                <Text style={styles.monthlyText}>
-                  {product.inStock ? 'Available now' : 'Available on backorder'}
-                </Text>
+                <View>
+                  <Text style={styles.monthlyText}>
+                  {product.availability === 'out_of_stock'
+                    ? 'Currently out of stock'
+                    : product.availability === 'pre_order'
+                    ? 'Available for pre-order'
+                    : 'Available now'}
+                  </Text>
+                  {product.availability !== 'pre_order' && (
+                    <Text style={product.inStock ? styles.stockText : styles.stockTextEmpty}>
+                      {product.inStock ? `${product.stockQuantity ?? 'Stock'} ${product.stockQuantity === 1 ? 'unit' : 'units'} left` : '0 units left'}
+                    </Text>
+                  )}
+                </View>
                 <View style={styles.detailsButton}>
                   <Text style={styles.detailsButtonText}>
                     See more details
@@ -305,6 +316,18 @@ const styles = StyleSheet.create({
     color: '#FFFFFF',
     fontFamily: 'Inter_600SemiBold',
     fontSize: 15,
+  },
+  stockText: {
+    color: '#087F75',
+    fontFamily: 'Inter_600SemiBold',
+    fontSize: 11,
+    marginTop: 3,
+  },
+  stockTextEmpty: {
+    color: '#B42318',
+    fontFamily: 'Inter_600SemiBold',
+    fontSize: 11,
+    marginTop: 3,
   },
   catalogError: {
     alignItems: 'center',

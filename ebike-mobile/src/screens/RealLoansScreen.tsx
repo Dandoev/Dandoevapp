@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useState } from "react";
 import {
   ActivityIndicator,
+  Alert,
   ScrollView,
   StyleSheet,
   Text,
@@ -69,6 +70,18 @@ export default function RealLoansScreen({ token, onFundWallet }: { token: string
   const [refreshing, setRefreshing] = useState(false);
   const [mandateBusy, setMandateBusy] = useState<string | null>(null);
   const [mandateError, setMandateError] = useState<string | null>(null);
+  const [cancellingLoan, setCancellingLoan] = useState<string | null>(null);
+  const [cancelError, setCancelError] = useState<string | null>(null);
+  const cancelLoan = async (loanId: string) => {
+    setCancellingLoan(loanId);
+    setCancelError(null);
+    try {
+      await MobileApi.cancelLoan(loanId, token);
+      await loadLoans();
+    } catch (cause) {
+      setCancelError(cause instanceof Error ? cause.message : "Unable to cancel this application.");
+    } finally { setCancellingLoan(null); }
+  };
   const authorizeMandate = async (loanId: string) => {
     setMandateBusy(loanId);
     setMandateError(null);
@@ -154,6 +167,12 @@ export default function RealLoansScreen({ token, onFundWallet }: { token: string
               {Number(loan.totalRepayable || 0).toLocaleString()}
             </Text>
             <Text style={styles.body}>Term: {loan.tenure || "—"} months</Text>
+            {["pending", "under_review"].includes(loan.status) && (
+              <TouchableOpacity style={styles.cancelAction} onPress={() => Alert.alert("Cancel application?", "This application will be closed. You can start a new BNPL application afterward.", [{ text: "Keep application", style: "cancel" }, { text: "Cancel application", style: "destructive", onPress: () => void cancelLoan(loan.id) }])} disabled={cancellingLoan === loan.id}>
+                <Text style={styles.cancelActionText}>{cancellingLoan === loan.id ? "Cancelling…" : "Cancel application and re-apply"}</Text>
+              </TouchableOpacity>
+            )}
+            {!!cancelError && <Text style={styles.cancelError}>{cancelError}</Text>}
             {loan.status === "rejected" && (
               <View style={styles.rejectedBox}>
                 <Text style={styles.title}>Application declined</Text>
@@ -419,6 +438,27 @@ const styles = StyleSheet.create({
     color: "#2E3192",
     fontFamily: "Inter_700Bold",
     fontSize: 13,
+  },
+  cancelAction: {
+    alignSelf: "flex-start",
+    marginTop: 12,
+    borderRadius: 10,
+    borderWidth: 1,
+    borderColor: "#F4B4B0",
+    paddingHorizontal: 12,
+    paddingVertical: 9,
+  },
+  cancelActionText: {
+    color: "#B42318",
+    fontFamily: "Inter_700Bold",
+    fontSize: 12,
+  },
+  cancelError: {
+    color: "#B42318",
+    fontFamily: "Inter_600SemiBold",
+    fontSize: 12,
+    lineHeight: 18,
+    marginTop: 8,
   },
   documentLink: {
     color: "#2E3192",

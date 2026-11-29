@@ -11,12 +11,13 @@ const PAYSTACK_BASE_URL = 'https://api.paystack.co';
 
 /**
  * POST /api/payments/initialize
- * Initialize a secure payment session via Mono DirectPay (with Paystack fallback).
+ * Initialize a secure payment session via Paystack or Mono DirectPay.
  * Powers:
  *  1. Outright bike purchases
  *  2. Standalone battery & charger purchases
  *  3. BNPL Down payments
  *  4. Manual ad-hoc installment top-ups
+ * Wallet top-ups always use Paystack.
  */
 export const POST = withAuth(
   withIdempotency(
@@ -24,7 +25,12 @@ export const POST = withAuth(
       initializePaymentSchema,
       async (req: NextRequest, ctx: ApiContext & { validatedBody: InitializePaymentInput }) => {
         const log = logger.child({ requestId: ctx.requestId, route: 'payments/initialize' });
-        const { amount, orderId, loanId, repaymentId, walletTopup, callbackUrl, metadata, provider = 'mono' } = ctx.validatedBody;
+        const { amount, orderId, loanId, repaymentId, walletTopup, callbackUrl, metadata, provider: requestedProvider = 'mono' } = ctx.validatedBody;
+        // Wallet funding uses Paystack. Mono remains reserved for Connect,
+        // Lookup, Prove and repayment mandate flows; never initialize a Mono
+        // DirectPay session for a wallet top-up even if an old mobile client
+        // still sends provider=mono.
+        const provider = walletTopup ? 'paystack' : requestedProvider;
 
         try {
           await resolvePaymentIntent(prisma, {

@@ -279,7 +279,7 @@ export default function LoanApprovalModal({
               />
               <label htmlFor="overrideBlockers" className="text-xs text-neutral-700 dark:text-neutral-300 cursor-pointer">
                 <span className="font-semibold block">Underwriter Manual Verification Override</span>
-                I confirm the applicant&apos;s identity (NIN), courier earnings dashboard, and guarantor details have been validated by credit operations.
+                I confirm the applicant&apos;s identity, Mono statement/affordability review, courier earnings dashboard, and both guarantor agreements have been validated by credit operations. This permits approval of a manual-review assessment and is recorded in the audit log.
               </label>
             </div>
             </div>

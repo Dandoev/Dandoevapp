@@ -27,6 +27,8 @@ export interface DemoProduct {
   rating: number;
   reviewCount: number;
   inStock: boolean;
+  stockQuantity?: number;
+  availability?: 'in_stock' | 'out_of_stock' | 'pre_order';
   features: string[];
   description: string;
 }

@@ -385,6 +385,10 @@ export const MobileApi = {
     return apiRequest<{ success: boolean; data: any[] }>("/loans", { token });
   },
 
+  async cancelLoan(loanId: string, token: string) {
+    return apiRequest<{ success: boolean; message: string }>(`/loans/${encodeURIComponent(loanId)}`, { method: "DELETE", token });
+  },
+
   async getRepaymentSchedule(loanId: string, token: string) {
     return apiRequest<{ success: boolean; data: any[] }>(
       `/loans/${loanId}/repayments`,
@@ -527,7 +531,7 @@ export const MobileApi = {
   async fundWallet(amount: number, token: string) {
     return apiRequest<{ success: boolean; data: { authorizationUrl: string; reference: string } }>(
       '/payments/initialize',
-      { method: 'POST', token, body: { amount, walletTopup: true, provider: 'mono', callbackUrl: `${APP_CONFIG.apiBaseUrl}/checkout/mobile-return` } },
+      { method: 'POST', token, body: { amount, walletTopup: true, provider: 'paystack', callbackUrl: `${APP_CONFIG.apiBaseUrl}/checkout/mobile-return` } },
     );
   },
 };

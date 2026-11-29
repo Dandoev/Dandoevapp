@@ -157,7 +157,6 @@ export const PATCH = withRoles(
         }
 
         const blockers = getApprovalBlockers(loan);
-        const financialBlockers = blockers.filter((blocker) => blocker.includes('financial assessment') || blocker.includes('affordability'));
         if (Number(loan.downPayment) > 0) {
           const paidDownPayment = await prisma.paymentTransaction.findFirst({
             where: {
@@ -169,7 +168,12 @@ export const PATCH = withRoles(
           if (!paidDownPayment)
             blockers.push("BNPL down payment has not been confirmed");
         }
-        if (financialBlockers.length || (blockers.length && !data.overrideBlockers)) {
+        // A financial assessment marked MANUAL_REVIEW is a deliberate
+        // underwriter stop, not an impossible state. Allow the authorised
+        // credit underwriter to approve it after reviewing the statement,
+        // while keeping every blocker visible and audited. Without the
+        // explicit override, all blockers remain hard stops.
+        if (blockers.length && !data.overrideBlockers) {
           return NextResponse.json(
             { error: "Loan is not eligible for approval", blockers },
             { status: 409 },

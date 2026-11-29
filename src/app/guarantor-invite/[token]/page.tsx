@@ -1229,10 +1229,10 @@ export default function GuarantorVerifyPage({ params }: { params: Promise<{ toke
                   04 &rarr; Legal Undertaking
                 </span>
                 <h2 className="text-xl sm:text-2xl font-black text-[#021064] tracking-tight">
-                  Review &amp; execute guarantor undertaking.
+                  Review &amp; accept guarantor undertaking.
                 </h2>
                 <p className="text-slate-500 text-xs sm:text-sm">
-                  Please review the terms of guarantee. Your digital execution is legally binding under Nigerian law.
+                  Please review the terms of guarantee. Checking the consent box and submitting this form records your electronic acceptance under Nigerian law.
                 </p>
               </div>
 
@@ -1286,7 +1286,7 @@ export default function GuarantorVerifyPage({ params }: { params: Promise<{ toke
                   className="mt-0.5 w-4 h-4 accent-[#021064] rounded"
                 />
                 <span className="text-xs text-slate-700 leading-relaxed">
-                  I, <strong>{monoData?.name || fullName}</strong>, digitally sign this Guarantor Undertaking and consent to statutory identity audit under the Nigeria Data Protection Regulation (NDPR).
+                  I, <strong>{monoData?.name || fullName}</strong>, have read and accept this Guarantor Undertaking. I consent to electronic acceptance and statutory identity audit under the Nigeria Data Protection Regulation (NDPR). My checked consent and final submission are my agreement; no separate handwritten or uploaded signature is required.
                 </span>
               </label>
 
@@ -1315,10 +1315,10 @@ export default function GuarantorVerifyPage({ params }: { params: Promise<{ toke
                   style={{ backgroundColor: '#021064', color: '#ffffff' }}
                 >
                   {isSubmitting ? (
-                    'Executing Digital Signature...'
+                    'Submitting agreement...'
                   ) : (
                     <>
-                      <span>Accept Guarantee &amp; Co-Sign</span>
+                      <span>Accept &amp; submit agreement</span>
                       <CheckCircle2 className="w-4 h-4" />
                     </>
                   )}

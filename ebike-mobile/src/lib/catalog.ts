@@ -23,6 +23,8 @@ export async function getLiveBikes(): Promise<DemoProduct[]> {
     rating: Number(bike.rating || 0),
     reviewCount: bike.reviewCount || 0,
     inStock: bike.stockQuantity > 0,
+    stockQuantity: Number(bike.stockQuantity || 0),
+    availability: bike.availability || (bike.stockQuantity > 0 ? 'in_stock' : 'out_of_stock'),
     features: bike.features || [],
     description: bike.description || '',
   }));

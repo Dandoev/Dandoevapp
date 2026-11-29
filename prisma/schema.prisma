@@ -64,6 +64,7 @@ enum LoanStatus {
   pending
   under_review
   approved
+  cancelled
   rejected
   active
   completed

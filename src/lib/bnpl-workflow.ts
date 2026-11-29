@@ -19,7 +19,7 @@ export function getApprovalBlockers(loan: ApprovalSnapshot): string[] {
   // undertaking. `verifiedAt` is reserved for a later manual officer review
   // and must not block the applicant before that review can happen.
   const verifiedGuarantors = loan.guarantors.filter((g) => g.status === 'accepted' && g.agreementAcceptedAt);
-  if (verifiedGuarantors.length < 2) blockers.push('Two verified guarantors with signed agreements are required');
+  if (verifiedGuarantors.length < 2) blockers.push('Two verified guarantors with accepted agreements are required');
   return blockers;
 }
 

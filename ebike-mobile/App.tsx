@@ -35,7 +35,7 @@ import NotificationsScreen from "./src/screens/NotificationsScreen";
 import ReportFaultScreen from "./src/screens/ReportFaultScreen";
 import BnplApplicationScreen from "./src/screens/BnplApplicationScreen";
 import CartScreen from "./src/screens/CartScreen";
-import { addToCart, clearCart, type MobileCartItem } from "./src/lib/cart";
+import { addToCart, clearCart, readCart, type MobileCartItem } from "./src/lib/cart";
 import BottomNavBar, { TabType } from "./src/components/BottomNavBar";
 import AppErrorBoundary from "./src/components/AppErrorBoundary";
 import { usePushNotifications } from "./src/lib/usePushNotifications";
@@ -87,6 +87,33 @@ function App() {
   const [isSplashVisible, setIsSplashVisible] = useState(true);
   const [sessionRestoring, setSessionRestoring] = useState(true);
   const [cartItems, setCartItems] = useState<MobileCartItem[]>([]);
+
+  useEffect(() => {
+    readCart().then(setCartItems).catch(() => setCartItems([]));
+  }, []);
+
+  useEffect(() => {
+    if (Platform.OS !== 'web' || !token || typeof window === 'undefined') return;
+    const reference = new URLSearchParams(window.location.search).get('payment_reference');
+    if (!reference) return;
+    window.history.replaceState({}, '', window.location.pathname);
+    const saved = window.localStorage.getItem('dandoev.pendingCartPayment');
+    let pending: { reference?: string; cartCheckout?: boolean } | null = null;
+    try { pending = saved ? JSON.parse(saved) : null; } catch { /* invalid old session */ }
+    if (pending?.reference !== reference) {
+      window.alert('Open your orders to check this payment.');
+      return;
+    }
+    MobileApi.verifyPayment(reference, token).then((result) => {
+      if (result.data.status === 'success') {
+        window.localStorage.removeItem('dandoev.pendingCartPayment');
+        if (pending?.cartCheckout) { clearCart().then(() => setCartItems([])); }
+        window.alert('Payment confirmed. Your order has been placed successfully.');
+      } else {
+        window.alert('Your order remains pending until Paystack confirms payment.');
+      }
+    }).catch(() => window.alert('We could not confirm the payment yet. Please check your orders before trying again.'));
+  }, [token]);
 
   const handleNotificationTap = useCallback(() => {
     if (token && !token.startsWith("demo-")) {
@@ -248,6 +275,12 @@ function App() {
           <BikesScreen
             token={token}
             onSelectProduct={handleOpenProductDetail}
+            cartCount={cartItems.reduce((count, item) => count + item.quantity, 0)}
+            onOpenCart={() => setCurrentScreen("Cart")}
+            onAddToCart={async (product) => {
+              setCartItems(await addToCart(product));
+              setCurrentScreen("Cart");
+            }}
           />
         );
       case "loans":
@@ -334,10 +367,12 @@ function App() {
               token={token}
               onBack={() => setCurrentScreen(prevScreenBeforeDetail)}
               onAddToCart={async (product) => {
-                await addToCart(product);
+                const updatedCart = await addToCart(product);
+                setCartItems(updatedCart);
                 setCurrentScreen("Cart");
               }}
               cartItems={cartItems}
+              cartCheckout={prevScreenBeforeDetail === "Cart"}
               onCartPurchaseComplete={() => { clearCart(); setCartItems([]); }}
               onApplyBNPL={(prod, _tenure) => {
                 setSelectedProduct(prod);

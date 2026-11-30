@@ -9,7 +9,7 @@ import {
   Image,
   Platform,
 } from 'react-native';
-import { Search, Zap, Gauge, Battery, ShieldCheck, ArrowRight, X, Sparkles } from 'lucide-react-native';
+import { Search, Zap, Gauge, Battery, ArrowRight, X, Sparkles, ShoppingCart } from 'lucide-react-native';
 import { demoStore, DemoProduct } from '../lib/demo-data';
 import { getProductAsset } from '../lib/bike-assets';
 import { getLiveBikes } from '../lib/catalog';
@@ -17,11 +17,14 @@ import { getLiveBikes } from '../lib/catalog';
 interface BikesScreenProps {
   onSelectProduct?: (product: DemoProduct) => void;
   token?: string | null;
+  cartCount?: number;
+  onOpenCart?: () => void;
+  onAddToCart?: (product: DemoProduct) => void;
 }
 
 type MobileCadence = 'daily' | 'bidaily' | 'weekly' | 'monthly';
 
-export default function BikesScreen({ onSelectProduct, token }: BikesScreenProps) {
+export default function BikesScreen({ onSelectProduct, token, cartCount = 0, onOpenCart, onAddToCart }: BikesScreenProps) {
   const isDemo = Boolean(token?.startsWith('demo-'));
   const [products, setProducts] = useState<DemoProduct[]>(isDemo ? demoStore.getProducts() : []);
   const [catalogError, setCatalogError] = useState(false);
@@ -82,9 +85,15 @@ export default function BikesScreen({ onSelectProduct, token }: BikesScreenProps
       <View style={styles.header}>
         <View style={styles.titleRow}>
           <Text style={styles.title}>Find your ride.</Text>
-          <View style={styles.shopBadge}>
-            <Sparkles size={12} color="#2E3192" />
-            <Text style={styles.shopBadgeText}>CURATED FOR YOU</Text>
+          <View style={styles.headerActions}>
+            <View style={styles.shopBadge}>
+              <Sparkles size={12} color="#2E3192" />
+              <Text style={styles.shopBadgeText}>CURATED FOR YOU</Text>
+            </View>
+            <TouchableOpacity style={styles.cartButton} onPress={onOpenCart} accessibilityRole="button" accessibilityLabel={`Open cart${cartCount ? `, ${cartCount} items` : ''}`}>
+              <ShoppingCart size={20} color="#0A154F" />
+              {cartCount > 0 && <View style={styles.cartBadge}><Text style={styles.cartBadgeText}>{cartCount > 9 ? '9+' : cartCount}</Text></View>}
+            </TouchableOpacity>
           </View>
         </View>
         <Text style={styles.subtitle}>Electric bikes and essentials for wherever life takes you.</Text>
@@ -173,11 +182,9 @@ export default function BikesScreen({ onSelectProduct, token }: BikesScreenProps
           const badgeText = isFlagship ? 'ALL TERRAIN' : isSports ? (product.name.includes('X6') ? 'ALL-TERRAIN' : 'SPORTS') : product.category.toUpperCase();
 
           return (
-            <TouchableOpacity
+            <View
               key={product.id}
               style={styles.bikeCard}
-              activeOpacity={0.88}
-              onPress={() => onSelectProduct?.(product)}
             >
               <View style={styles.cardHeader}>
                 <View style={styles.priceBox}>
@@ -269,14 +276,14 @@ export default function BikesScreen({ onSelectProduct, token }: BikesScreenProps
                     </Text>
                   )}
                 </View>
-                <View style={styles.detailsButton}>
-                  <Text style={styles.detailsButtonText}>
-                    See more details
-                  </Text>
-                  <ArrowRight size={14} color="#2E3192" />
+                <View style={styles.footerActions}>
+                  <TouchableOpacity style={styles.addButton} onPress={() => onAddToCart?.(product)} accessibilityRole="button" accessibilityLabel={`Add ${product.name} to cart`}>
+                    <ShoppingCart size={14} color="#FFFFFF" />
+                    <Text style={styles.addButtonText}>Add to cart</Text>
+                  </TouchableOpacity>
                 </View>
               </View>
-            </TouchableOpacity>
+            </View>
           );
         })}
       </ScrollView>
@@ -358,6 +365,10 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'space-between',
   },
+  headerActions: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  cartButton: { width: 42, height: 42, borderRadius: 14, backgroundColor: '#FFFFFF', alignItems: 'center', justifyContent: 'center', borderWidth: 1, borderColor: '#E2E8F0', position: 'relative' },
+  cartBadge: { position: 'absolute', right: -3, top: -5, minWidth: 18, height: 18, paddingHorizontal: 4, borderRadius: 10, backgroundColor: '#2E3192', alignItems: 'center', justifyContent: 'center' },
+  cartBadgeText: { color: '#FFFFFF', fontSize: 10, fontFamily: 'Inter_600SemiBold' },
   title: {
     fontSize: 32,
     fontWeight: '900',
@@ -630,4 +641,7 @@ const styles = StyleSheet.create({
     fontFamily: 'PlusJakartaSans_700Bold',
     color: '#1E1B4B',
   },
+  footerActions: { alignItems: 'flex-end' },
+  addButton: { flexDirection: 'row', alignItems: 'center', gap: 5, backgroundColor: '#0A154F', borderRadius: 12, paddingHorizontal: 12, paddingVertical: 10 },
+  addButtonText: { color: '#FFFFFF', fontSize: 13, fontFamily: 'Inter_600SemiBold' },
 });

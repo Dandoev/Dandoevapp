@@ -27,24 +27,37 @@ async function apiRequest<T>(
 
   const cleanEndpoint = endpoint.startsWith("/") ? endpoint : `/${endpoint}`;
 
-  // Set default 25s timeout to allow Render cold-starts & mobile latency
-  const controller = new AbortController();
-  const timeoutId = setTimeout(
-    () => controller.abort(),
-    options.timeout || 25000,
-  );
+  // Render can briefly reset a connection while a sleeping instance wakes.
+  // Keep each attempt independent so a timed-out controller is never reused.
+  const requestTimeout = options.timeout || 25000;
 
   try {
-    const performRequest = (accessToken?: string | null) =>
-      fetch(`${APP_CONFIG.apiEndpoint}${cleanEndpoint}`, {
-        method: options.method || "GET",
-        headers: {
-          ...headers,
-          ...(accessToken ? { Authorization: `Bearer ${accessToken}` } : {}),
-        },
-        body: options.body ? JSON.stringify(options.body) : undefined,
-        signal: controller.signal,
-      });
+    const performRequest = async (accessToken?: string | null) => {
+      let lastError: unknown;
+      for (let attempt = 0; attempt < 2; attempt += 1) {
+        const controller = new AbortController();
+        const timeoutId = setTimeout(() => controller.abort(), requestTimeout);
+        try {
+          return await fetch(`${APP_CONFIG.apiEndpoint}${cleanEndpoint}`, {
+            method: options.method || "GET",
+            headers: {
+              ...headers,
+              ...(accessToken ? { Authorization: `Bearer ${accessToken}` } : {}),
+            },
+            body: options.body ? JSON.stringify(options.body) : undefined,
+            signal: controller.signal,
+          });
+        } catch (error: any) {
+          lastError = error;
+          const isTransientNetworkError =
+            error?.name === "TypeError" || error?.name === "NetworkError";
+          if (!isTransientNetworkError || attempt === 1) throw error;
+        } finally {
+          clearTimeout(timeoutId);
+        }
+      }
+      throw lastError instanceof Error ? lastError : new Error("Network request failed");
+    };
 
     let requestToken = options.token;
     if (requestToken && !requestToken.startsWith("demo-")) {
@@ -117,9 +130,10 @@ async function apiRequest<T>(
     if (err.name === "AbortError") {
       throw new Error("Server connection timed out. Please try again.");
     }
+    if (err.name === "TypeError" || err.name === "NetworkError") {
+      throw new Error("Unable to reach DandoEv. Check your connection and try again.");
+    }
     throw err;
-  } finally {
-    clearTimeout(timeoutId);
   }
 }
 

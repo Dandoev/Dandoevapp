@@ -59,6 +59,7 @@ interface ProductDetailScreenProps {
   onApplyBNPL: (product: DemoProduct, tenureMonths: number) => void;
   onAddToCart?: (product: DemoProduct) => void;
   cartItems?: MobileCartItem[];
+  cartCheckout?: boolean;
   onCartPurchaseComplete?: () => void;
 }
 
@@ -69,12 +70,16 @@ export default function ProductDetailScreen({
   onApplyBNPL,
   onAddToCart,
   cartItems,
+  cartCheckout = false,
   onCartPurchaseComplete,
 }: ProductDetailScreenProps) {
   const [selectedTenure, setSelectedTenure] = useState<number>(12);
   const selectedCadence: "weekly" = "weekly";
   const [deliveryType, setDeliveryType] = useState<DeliveryType>("pickup");
   const [showOutrightModal, setShowOutrightModal] = useState<boolean>(false);
+  React.useEffect(() => {
+    if (cartCheckout) setShowOutrightModal(true);
+  }, [cartCheckout]);
   const [outrightSuccess, setOutrightSuccess] = useState<boolean>(false);
   const [shareToast, setShareToast] = useState<string | null>(null);
   const [purchaseLoading, setPurchaseLoading] = useState(false);
@@ -113,7 +118,11 @@ export default function ProductDetailScreen({
   // Extra batteries are no longer sold or bundled with bikes.
   const extraBattery: any = undefined;
   const extraBatteryPrice = 0;
-  const displayOutrightTotal = breakdown.totalOutright;
+  const cartBasePrice = cartCheckout ? (cartItems || []).reduce((sum, item) => sum + Number(item.product.price) * item.quantity, 0) : breakdown.basePrice;
+  const cartInsuranceFee = Math.round(cartBasePrice * 0.1);
+  const checkoutTotal = cartCheckout ? cartBasePrice + cartInsuranceFee + breakdown.deliveryFee : breakdown.totalOutright;
+  const checkoutItemName = cartCheckout ? (cartItems || []).map(({ product: bike, quantity }) => `${bike.name} × ${quantity}`).join(', ') : product.name;
+  const displayOutrightTotal = checkoutTotal;
   const batteryRequired = false;
 
   const weeklyAmt = breakdown.weeklyDeduction || 0;
@@ -161,7 +170,7 @@ export default function ProductDetailScreen({
       setPendingPayment(null);
       if (!payment) {
           if (!order) {
-            const orderItems = cartItems?.length
+            const orderItems = cartCheckout && cartItems?.length
               ? cartItems.map((item) => ({ bikeId: item.product.id, quantity: item.quantity }))
               : undefined;
           const created = await MobileApi.createOrder(
@@ -204,7 +213,7 @@ export default function ProductDetailScreen({
             // use the mobile relay, which forwards back to the app scheme.
             callbackUrl:
               Platform.OS === "web"
-                ? `${APP_CONFIG.apiBaseUrl}/checkout/callback`
+                ? `${APP_CONFIG.apiBaseUrl}/checkout/mobile-return?web_return=${encodeURIComponent(window.location.origin)}`
                 : `${APP_CONFIG.apiBaseUrl}/checkout/mobile-return`,
           },
           token,
@@ -224,6 +233,7 @@ export default function ProductDetailScreen({
         setPendingPayment(payment);
       }
       if (Platform.OS === "web" && typeof window !== "undefined") {
+        window.localStorage.setItem('dandoev.pendingCartPayment', JSON.stringify({ reference: payment.reference, cartCheckout }));
         // A delayed window.open is blocked by mobile browsers because the
         // payment URL is only available after the API request completes.
         // Same-tab navigation preserves the browser's user-initiated flow.
@@ -260,8 +270,8 @@ export default function ProductDetailScreen({
       setConfirmedOrderData({
         orderId: order?.id || pendingOrder?.id || "DND-ORDER",
         reference: payment.reference,
-        amount: order?.amount || breakdown.totalOutright,
-        itemName: product.name,
+        amount: order?.amount || checkoutTotal,
+        itemName: checkoutItemName,
         deliveryType,
         deliveryAddress:
           deliveryType === "pickup"
@@ -280,7 +290,7 @@ export default function ProductDetailScreen({
       setPurchaseError(null);
       setPaymentNotice(null);
       setOutrightSuccess(true);
-      onCartPurchaseComplete?.();
+      if (cartCheckout) onCartPurchaseComplete?.();
     } catch (error) {
       // A failed Paystack initialization/session must never be retried with the
       // same single-use reference. The existing order remains reusable.
@@ -310,8 +320,8 @@ export default function ProductDetailScreen({
             pendingOrder?.id ||
             "DND-" + pendingPayment.reference.slice(-6).toUpperCase(),
           reference: pendingPayment.reference,
-          amount: pendingOrder?.amount || breakdown.totalOutright,
-          itemName: product.name,
+          amount: pendingOrder?.amount || checkoutTotal,
+          itemName: checkoutItemName,
           deliveryType,
           deliveryAddress:
             deliveryType === "pickup"
@@ -326,7 +336,7 @@ export default function ProductDetailScreen({
           deliveryPhone: deliveryPhone.trim(),
         });
         setOutrightSuccess(true);
-        onCartPurchaseComplete?.();
+        if (cartCheckout) onCartPurchaseComplete?.();
         setPendingPayment(null);
         setPendingOrder(null);
         setPaymentNotice(null);
@@ -795,7 +805,12 @@ export default function ProductDetailScreen({
         </View>
 
         {/* BNPL Financing Simulator (ONLY FOR E-BIKES) */}
-        {isBike ? (
+        {cartCheckout ? (
+          <TouchableOpacity style={styles.applyBtn} onPress={() => setShowOutrightModal(true)} activeOpacity={0.85}>
+            <ShoppingBag size={18} color="#FFFFFF" />
+            <Text style={styles.applyBtnText}>Review cart checkout · ₦{checkoutTotal.toLocaleString()}</Text>
+          </TouchableOpacity>
+        ) : isBike ? (
           <View style={styles.calculatorCard}>
             <View style={styles.calcHeaderRow}>
               <View style={styles.calcHeaderLeft}>
@@ -1129,7 +1144,7 @@ export default function ProductDetailScreen({
                   <Text style={styles.receiptSub}>
                     We have received your payment for{" "}
                     <Text style={{ fontWeight: "800", color: "#0A154F" }}>
-                      {product.name}
+                      {confirmedOrderData?.itemName || checkoutItemName}
                     </Text>
                     . An official confirmation email and SMS have been
                     dispatched.
@@ -1252,14 +1267,15 @@ export default function ProductDetailScreen({
                 showsVerticalScrollIndicator={false}
               >
                 <View style={styles.orderSummaryBox}>
+                  {cartCheckout && (cartItems || []).map(({ product: bike, quantity }) => <View style={styles.orderRow} key={bike.id}><Text style={styles.orderLabel}>{bike.name} × {quantity}</Text><Text style={styles.orderVal}>₦{(Number(bike.price) * quantity).toLocaleString()}</Text></View>)}
                   <View style={styles.orderRow}>
                     <Text style={styles.orderLabel}>Item:</Text>
-                    <Text style={styles.orderVal}>{product.name}</Text>
+                    <Text style={styles.orderVal}>{cartCheckout ? `${(cartItems || []).reduce((sum, item) => sum + item.quantity, 0)} bikes` : product.name}</Text>
                   </View>
                   <View style={styles.orderRow}>
                     <Text style={styles.orderLabel}>Base Price:</Text>
                     <Text style={styles.orderVal}>
-                      ₦{breakdown.basePrice.toLocaleString()}
+                      ₦{cartBasePrice.toLocaleString()}
                     </Text>
                   </View>
                   <View style={styles.orderRow}>
@@ -1267,7 +1283,7 @@ export default function ProductDetailScreen({
                       Comprehensive Insurance (10%):
                     </Text>
                     <Text style={styles.orderVal}>
-                      ₦{breakdown.insuranceFee.toLocaleString()}
+                      ₦{(cartCheckout ? cartInsuranceFee : breakdown.insuranceFee).toLocaleString()}
                     </Text>
                   </View>
                   <View style={styles.orderRow}>
@@ -1292,7 +1308,7 @@ export default function ProductDetailScreen({
                   <View style={[styles.orderRow, styles.orderRowTotal]}>
                     <Text style={styles.orderTotalLabel}>Total Amount:</Text>
                     <Text style={styles.orderTotalAmount}>
-                      ₦{breakdown.totalOutright.toLocaleString()}
+                      ₦{checkoutTotal.toLocaleString()}
                     </Text>
                   </View>
                 </View>

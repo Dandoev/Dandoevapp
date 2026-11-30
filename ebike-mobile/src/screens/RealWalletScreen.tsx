@@ -170,8 +170,9 @@ export default function RealWalletScreen({ token }: { token: string; onBack: () 
 
   const fund = async () => {
     const value = Math.ceil(Number(amount));
-    if (!Number.isFinite(value) || value < 1000 || value > 5000000) {
-      setBanner({ type: 'error', text: 'Enter an amount between ₦1,000 and ₦5,000,000.' });
+    const allowedAmounts = [1000, 5000, 10000, 20000];
+    if (!allowedAmounts.includes(value)) {
+      setBanner({ type: 'error', text: 'Select one of the available funding amounts.' });
       return;
     }
     setFunding(true);
@@ -559,7 +560,7 @@ export default function RealWalletScreen({ token }: { token: string; onBack: () 
               </TouchableOpacity>
             </View>
             <Text style={styles.sheetSub}>
-              Instant bank transfer via Mono DirectPay • ₦0 DandoEv fee
+              Instant bank transfer via Paystack • ₦0 DandoEv fee
             </Text>
 
             <View style={styles.amountBox}>
@@ -569,14 +570,14 @@ export default function RealWalletScreen({ token }: { token: string; onBack: () 
                 keyboardType="number-pad"
                 value={amount}
                 onChangeText={setAmount}
-                placeholder="10,000"
+                placeholder="1,000"
                 placeholderTextColor="#94A3B8"
                 accessibilityLabel="Funding amount"
               />
             </View>
 
             <View style={styles.presets}>
-              {[5000, 10000, 20000, 50000].map((value) => (
+              {[1000, 5000, 10000, 20000].map((value) => (
                 <TouchableOpacity
                   key={value}
                   onPress={() => setAmount(String(value))}
@@ -599,7 +600,7 @@ export default function RealWalletScreen({ token }: { token: string; onBack: () 
               ) : (
                 <>
                   <ArrowDownLeft size={18} color="#0A154F" />
-                  <Text style={styles.primaryModalBtnText}>Continue to Mono Pay</Text>
+                  <Text style={styles.primaryModalBtnText}>Continue to Paystack</Text>
                 </>
               )}
             </TouchableOpacity>

@@ -37,7 +37,7 @@ export default function FundWalletScreen({ token, onBack, onSuccess }: FundWalle
 
 function DemoWalletScreen({ token, onBack, onSuccess }: FundWalletScreenProps) {
   const [wallet, setWallet] = useState<DemoWallet>(demoStore.getWallet());
-  const [amount, setAmount] = useState<string>('20000');
+  const [amount, setAmount] = useState<string>('10000');
   const [selectedMethod, setSelectedMethod] = useState<'transfer' | 'card' | 'ussd'>('transfer');
   const [copied, setCopied] = useState(false);
   const [processing, setProcessing] = useState(false);
@@ -59,7 +59,7 @@ function DemoWalletScreen({ token, onBack, onSuccess }: FundWalletScreenProps) {
     }
   }, [token]);
 
-  const presetAmounts = [5000, 10000, 20000, 50000];
+  const presetAmounts = [1000, 5000, 10000, 20000];
 
   const handleCopy = () => {
     setCopied(true);
@@ -227,7 +227,7 @@ function DemoWalletScreen({ token, onBack, onSuccess }: FundWalletScreenProps) {
                     selectedMethod === 'transfer' && styles.methodTabTextActive,
                   ]}
                 >
-                  Bank Transfer
+                  Paystack Transfer
                 </Text>
               </TouchableOpacity>
 

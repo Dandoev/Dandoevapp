@@ -39,7 +39,9 @@ export async function sendWhatsApp(to: string, message: string) {
 
 function config() {
   const apiKey = process.env.TERMII_API_KEY;
-  const baseUrl = (process.env.TERMII_BASE_URL || 'https://api.ng.termii.com').replace(/\/$/, '');
+  // Keep OTP on the same current API host as transactional SMS. Using the
+  // legacy host as the OTP default can generate a PIN without delivering it.
+  const baseUrl = termiiBaseUrl();
   if (!apiKey) throw new Error('Termii is not configured');
   return { apiKey, baseUrl };
 }

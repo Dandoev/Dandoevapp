@@ -2,7 +2,6 @@ import { NextRequest, NextResponse } from 'next/server';
 import { withAuth, withSecurityHeaders } from '@/lib/api-handler';
 import { verifyTotpCode, verifyBackupCode } from '@/lib/mfa';
 import { decryptField } from '@/lib/encryption';
-import { isDemoAllowed } from '@/lib/env';
 import prisma from '@/lib/prisma';
 import logger from '@/lib/logger';
 
@@ -12,7 +11,7 @@ export const POST = withSecurityHeaders(
 
     try {
       const body = await req.json();
-      const { code, secret, backupCode, storedBackupHashes } = body;
+      const { code, backupCode, storedBackupHashes } = body;
 
       // 1. Fetch user's stored secret from database
       let storedSecret: string | null = null;
@@ -24,12 +23,9 @@ export const POST = withSecurityHeaders(
         if (user?.twoFactorSecret) {
           storedSecret = user.twoFactorSecret;
         }
-      } catch {
-        // Fallback in demo mode
-      }
+      } catch {}
 
-      // Secret priority: stored secret in DB > fallback to body secret only if demo mode is active
-      const secretToUse = storedSecret || (isDemoAllowed() ? secret : null);
+      const secretToUse = storedSecret;
 
       if (code && secretToUse) {
         const plainSecret = secretToUse.startsWith('enc:v1:') ? decryptField(secretToUse) : secretToUse;
@@ -48,9 +44,7 @@ export const POST = withSecurityHeaders(
             where: { id: ctx.user.sub },
             data: { twoFactorEnabled: true },
           });
-        } catch {
-          // Ignored for in-memory demo account
-        }
+        } catch {}
 
         log.info('MFA code verified and 2FA enabled successfully');
 

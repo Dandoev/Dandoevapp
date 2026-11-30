@@ -22,7 +22,7 @@ import {
   Sparkles,
 } from 'lucide-react-native';
 import { MobileApi } from '../lib/api';
-import { DemoProduct } from '../lib/demo-data';
+import { DemoProduct } from '../lib/product';
 import { getProductAsset } from '../lib/bike-assets';
 import { getLiveBikes } from '../lib/catalog';
 import { TabType } from '../components/BottomNavBar';

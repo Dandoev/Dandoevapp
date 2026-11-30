@@ -1,5 +1,5 @@
 import { MobileApi } from './api';
-import type { DemoProduct } from './demo-data';
+import type { DemoProduct } from './product';
 
 export async function getLiveBikes(): Promise<DemoProduct[]> {
   const result = await MobileApi.getBikes();

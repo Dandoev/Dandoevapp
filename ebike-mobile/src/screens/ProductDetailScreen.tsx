@@ -40,20 +40,14 @@ import {
   ChevronRight,
   MessageSquare,
 } from "lucide-react-native";
-import {
-  demoStore,
-  ALL_PRODUCTS,
-  DemoProduct,
-  getProductPriceBreakdown,
-  DeliveryType,
-} from "../lib/demo-data";
+import { DemoProduct, getProductPriceBreakdown, DeliveryType } from "../lib/product";
 import { getProductAsset } from "../lib/bike-assets";
 import { MobileApi } from "../lib/api";
 import { APP_CONFIG } from "../lib/config";
 import type { MobileCartItem } from "../lib/cart";
 
 interface ProductDetailScreenProps {
-  product?: DemoProduct;
+  product: DemoProduct;
   token: string | null;
   onBack: () => void;
   onApplyBNPL: (product: DemoProduct, tenureMonths: number) => void;
@@ -64,7 +58,7 @@ interface ProductDetailScreenProps {
 }
 
 export default function ProductDetailScreen({
-  product = demoStore.getSelectedProduct(),
+  product,
   token,
   onBack,
   onApplyBNPL,
@@ -142,7 +136,7 @@ export default function ProductDetailScreen({
       setPurchaseError("Select the compulsory extra battery before continuing.");
       return;
     }
-    if (!token || token.startsWith("demo-token")) {
+    if (!token) {
       setPurchaseError(
         "Sign in with your customer account to complete a real purchase.",
       );

@@ -189,15 +189,15 @@ export default function BikeModal({ bike, onClose, onSave }: BikeModalProps) {
             <p className="mb-4 mt-1 text-xs text-slate-500">Upload JPEG or PNG images, up to 5 MB each. The first image is the shop cover.</p>
             <div className="flex flex-wrap gap-3">
               {form.images.map((url, index) => (
-                <div key={`${url}-${index}`} className="relative h-28 w-28 overflow-hidden rounded-xl border border-slate-200 bg-slate-50">
+                <div key={`${url}-${index}`} className="relative h-44 w-56 overflow-hidden rounded-2xl border border-slate-200 bg-slate-50">
                   {/* Catalog image URLs are produced by the authenticated upload endpoint. */}
                   {/* eslint-disable-next-line @next/next/no-img-element */}
                   <img src={url} alt={`${form.name || 'Bike'} image ${index + 1}`} className="h-full w-full object-contain" />
                   <button type="button" onClick={() => u('images', form.images.filter((_, i) => i !== index))} className="absolute right-1 top-1 rounded-full bg-white p-1 text-slate-700 shadow" aria-label={`Remove image ${index + 1}`}><X className="h-4 w-4" /></button>
                 </div>
               ))}
-              {form.images.length < 8 && <label className="flex h-28 w-28 cursor-pointer flex-col items-center justify-center gap-2 rounded-xl border border-dashed border-slate-300 bg-slate-50 text-xs font-semibold text-slate-600">
-                {uploadingImage ? <Loader2 className="h-5 w-5 animate-spin" /> : <Upload className="h-5 w-5" />}
+              {form.images.length < 8 && <label className="flex h-44 w-56 cursor-pointer flex-col items-center justify-center gap-3 rounded-2xl border-2 border-dashed border-slate-300 bg-slate-50 text-sm font-semibold text-slate-600 transition hover:border-indigo-400 hover:bg-indigo-50/40">
+                {uploadingImage ? <Loader2 className="h-7 w-7 animate-spin" /> : <Upload className="h-7 w-7" />}
                 {uploadingImage ? 'Uploading' : 'Add image'}
                 <input type="file" accept="image/jpeg,image/png" className="sr-only" disabled={uploadingImage} onChange={(event) => { void uploadImage(event.target.files?.[0]); event.target.value = ''; }} />
               </label>}

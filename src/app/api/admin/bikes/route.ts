@@ -8,7 +8,7 @@ import logger from '@/lib/logger';
 const getHandler = async (req: NextRequest) => {
   try {
     const bikes = await dbService.getBikes();
-    return NextResponse.json(bikes);
+    return NextResponse.json(bikes, { headers: { 'Cache-Control': 'no-store, max-age=0' } });
   } catch (error) {
     logger.error({ error }, 'Failed to fetch bikes from database');
     return NextResponse.json({ error: 'Failed to fetch bikes' }, { status: 500 });

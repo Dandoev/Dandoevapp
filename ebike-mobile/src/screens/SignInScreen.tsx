@@ -11,7 +11,6 @@ import {
 } from "react-native";
 import { Eye, EyeOff, Lock, Mail, Smartphone, AlertCircle } from "lucide-react-native";
 import { supabase } from "../lib/supabase";
-import { demoStore } from "../lib/demo-data";
 import { MobileApi } from "../lib/api";
 import { ScreenType } from "../../App";
 import BrandMark from "../components/BrandMark";
@@ -74,21 +73,6 @@ export default function SignInScreen({
           authToken = data.session?.access_token || authToken;
         }
       } catch (backendError: any) {
-        // If explicitly invalid credentials, verify reviewer credentials before rejecting
-        if (
-          backendError.message?.toLowerCase().includes("invalid credentials")
-        ) {
-          const isReviewer =
-            cleanEmail === "google-reviewer@dandoev.com" &&
-            password === "DandoEvReview2026!";
-          const isDemoUser =
-            cleanEmail === "solomon.dunu@demo.com" &&
-            password === "password123";
-          if (!isReviewer && !isDemoUser) {
-            throw backendError;
-          }
-        }
-
         // Phone sign-in can only be resolved by the backend (Supabase signs in by email).
         if (!isEmail) {
           throw backendError;
@@ -106,35 +90,6 @@ export default function SignInScreen({
             throw new Error(supaError.message || backendError.message);
           }
         } catch (supaErr: any) {
-          // 3. Google Play & App Store Reviewer Fallback
-          const isReviewer =
-            cleanEmail === "google-reviewer@dandoev.com" &&
-            password === "DandoEvReview2026!";
-          const isDemoUser =
-            cleanEmail === "solomon.dunu@demo.com" &&
-            password === "password123";
-          if (isReviewer || isDemoUser) {
-            const demoToken = isReviewer
-              ? "demo-token-google-reviewer"
-              : "demo-token-customer";
-            demoStore.setUser({
-              firstName: isReviewer ? "Google" : "Solomon",
-              lastName: isReviewer ? "Reviewer" : "Dunu",
-              email: cleanEmail,
-              phone: "+234 802 345 6789",
-              kycTier: 2,
-              ninVerified: true,
-              bvnVerified: true,
-              profileComplete: true,
-              address: "Victoria Island, Lagos, Nigeria",
-              occupation: isReviewer
-                ? "App Quality Reviewer"
-                : "Logistics Rider",
-            });
-            setToken(demoToken);
-            navigateTo("Dashboard");
-            return;
-          }
           throw supaErr;
         }
       }

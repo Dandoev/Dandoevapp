@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useCallback } from 'react';
 import Link from 'next/link';
 import { Loader2 } from 'lucide-react';
 import AdminSidebar, { AdminTab } from '@/components/admin/AdminSidebar';
@@ -53,6 +53,35 @@ export default function AdminDashboard() {
   const [recoveryExecuting, setRecoveryExecuting] = useState<string | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
 
+  // Keep in-dashboard navigation in the browser history. Executive Overview
+  // actions are intentionally an SPA transition, so without a history entry
+  // the browser back button would jump to the login page that preceded /admin.
+  const navigateToTab = useCallback((tab: AdminTab, replace = false) => {
+    setActiveTab(tab);
+    if (typeof window === 'undefined') return;
+    const url = new URL(window.location.href);
+    if (tab === 'overview') url.searchParams.delete('tab');
+    else url.searchParams.set('tab', tab);
+    const nextUrl = `${url.pathname}${url.search}${url.hash}`;
+    if (replace) window.history.replaceState({ adminTab: tab }, '', nextUrl);
+    else if (window.location.href !== new URL(nextUrl, window.location.origin).href) {
+      window.history.pushState({ adminTab: tab }, '', nextUrl);
+    }
+  }, []);
+
+  useEffect(() => {
+    const validTabs: AdminTab[] = ['overview', 'applications', 'bikes', 'payments', 'defaults', 'reconciliation', 'compliance', 'users', 'activity', 'communications', 'settings'];
+    const fromUrl = new URLSearchParams(window.location.search).get('tab') as AdminTab | null;
+    navigateToTab(fromUrl && validTabs.includes(fromUrl) ? fromUrl : 'overview', true);
+
+    const handlePopState = (event: PopStateEvent) => {
+      const tab = (event.state?.adminTab || new URLSearchParams(window.location.search).get('tab') || 'overview') as AdminTab;
+      setActiveTab(validTabs.includes(tab) ? tab : 'overview');
+    };
+    window.addEventListener('popstate', handlePopState);
+    return () => window.removeEventListener('popstate', handlePopState);
+  }, [navigateToTab]);
+
   // Modals & Drawers State
   const [isBikeModalOpen, setIsBikeModalOpen] = useState(false);
   const [selectedBike, setSelectedBike] = useState<any | null>(null);
@@ -94,7 +123,7 @@ export default function AdminDashboard() {
   const fetchBikes = async () => {
     setLoadingBikes(true);
     try {
-      const r = await adminFetch('/api/admin/bikes');
+      const r = await adminFetch('/api/admin/bikes', { cache: 'no-store' });
       if (r.ok) {
         const data = await r.json();
         setBikes(Array.isArray(data) ? data : []);
@@ -200,7 +229,7 @@ export default function AdminDashboard() {
             }),
           });
           const data = await res.json();
-          if (res.ok) {
+          if (res.ok && data.success !== false) {
             showToast(data.message || `${actionLabel} triggered successfully.`, 'success');
             fetchDelinquent();
           } else {
@@ -274,6 +303,16 @@ export default function AdminDashboard() {
     fetchReconData();
     fetchKycDocs();
     fetchAuditLogs();
+  }, []);
+
+  useEffect(() => {
+    const refreshInventory = () => { void fetchBikes(); };
+    window.addEventListener('focus', refreshInventory);
+    const inventoryTimer = window.setInterval(refreshInventory, 60_000);
+    return () => {
+      window.removeEventListener('focus', refreshInventory);
+      window.clearInterval(inventoryTimer);
+    };
   }, []);
 
   const pendingAppsCount = loans.filter((l) => l.status === 'under_review' || l.status === 'pending').length;
@@ -354,7 +393,7 @@ export default function AdminDashboard() {
       {/* Enterprise Collapsible Sidebar */}
       <AdminSidebar
         activeTab={activeTab}
-        onSelectTab={setActiveTab}
+        onSelectTab={navigateToTab}
         pendingCount={pendingAppsCount}
         isOpenMobile={mobileMenuOpen}
         onCloseMobile={() => setMobileMenuOpen(false)}
@@ -376,7 +415,7 @@ export default function AdminDashboard() {
           loans={loans}
           bikes={bikes}
           onSelectLoanResult={(loan) => setSelectedLoanForDetail(loan)}
-          onNavigateTab={(t) => setActiveTab(t)}
+          onNavigateTab={(t) => navigateToTab(t)}
         />
 
         {/* Tab Content Container: Finebank clean canvas */}
@@ -392,8 +431,8 @@ export default function AdminDashboard() {
               stats={stats}
               delinquentData={delinquentData}
               auditLogs={auditLogs}
-              bikesCount={bikes.length}
-              onNavigateToTab={(t) => setActiveTab(t)}
+              bikes={bikes}
+              onNavigateToTab={(t) => navigateToTab(t)}
             />
           )}
 
@@ -477,6 +516,7 @@ export default function AdminDashboard() {
             <SettingsTab
               systemConfig={systemConfig}
               userRole={currentRole}
+              onSaved={(values) => setSystemConfig(Object.fromEntries(Object.entries(values).map(([key, value]) => [key, String(value)])))}
             />
           )}
         </main>

@@ -21,7 +21,7 @@ export const GET = withRoles(
           repayments: delinquentData.repayments.map((r) => ({
             id: r.id,
             repaymentId: r.id,
-            amount: r.amount,
+            amount: Math.max(0, r.amount + Number(r.lateFee || 0) - r.amountPaid),
             amountPaid: r.amountPaid,
             dueDate: r.dueDate,
             daysOverdue: r.daysOverdue || 7,

@@ -7,7 +7,6 @@ import {
   ShieldAlert,
   PiggyBank,
   Bike,
-  BatteryCharging,
   ArrowUpRight,
   ArrowRight,
   CheckCircle2,
@@ -33,7 +32,6 @@ interface OverviewTabProps {
     onTimeRate?: number;
     monthGrowth?: number;
     recentLedger?: any[];
-    regionalHubs?: any[];
     providerVolume?: Array<{ provider: string; amount: number }>;
     outrightRevenue?: number;
     outrightTransactions?: number;
@@ -44,7 +42,7 @@ interface OverviewTabProps {
     repayments: any[];
   };
   auditLogs: any[];
-  bikesCount: number;
+  bikes: any[];
   onNavigateToTab: (tab: any) => void;
 }
 
@@ -52,7 +50,7 @@ export default function OverviewTab({
   stats,
   delinquentData,
   auditLogs,
-  bikesCount,
+  bikes,
   onNavigateToTab,
 }: OverviewTabProps) {
   const [ledgerFilter, setLedgerFilter] = useState<'all' | 'outright' | 'repayment'>('all');
@@ -76,8 +74,7 @@ export default function OverviewTab({
     return item.category === ledgerFilter;
   });
 
-  // Regional Hub Utilization
-  const regionalHubs = stats?.regionalHubs || [];
+  const totalAvailableStock = bikes.reduce((total, bike) => total + Number(bike.stockQuantity || 0), 0);
   const providerVolume = stats?.providerVolume || [];
   const providerTotal = providerVolume.reduce((sum, item) => sum + item.amount, 0);
 
@@ -310,7 +307,7 @@ export default function OverviewTab({
                   Fleet &amp; Swap Network
                 </span>
                 <h2 className="text-base font-black text-[#0A1B46]">
-                  Fleet overview ({bikesCount} bike models)
+                  Fleet overview ({bikes.length} bike models)
                 </h2>
               </div>
               <button
@@ -321,31 +318,35 @@ export default function OverviewTab({
               </button>
             </div>
 
-            <div className="space-y-3.5 mt-4">
-              {regionalHubs.length === 0 && (
+            <div className="mt-4 space-y-2.5">
+              <div className="flex items-center justify-between rounded-xl border border-indigo-100 bg-indigo-50/60 px-4 py-3">
+                <span className="text-xs font-bold text-slate-600">Available inventory</span>
+                <span className="text-lg font-black text-[#0A1B46]">{totalAvailableStock} bikes</span>
+              </div>
+              {bikes.length === 0 && (
                 <p className="rounded-xl border border-dashed border-slate-200 p-4 text-xs text-slate-500">
-                  Hub telemetry is unavailable until operational hub records are configured.
+                  No bike models are currently recorded in inventory.
                 </p>
               )}
-              {regionalHubs.map((hub) => (
+              {bikes.map((bike) => (
                 <div
-                  key={hub.city}
-                  className="p-3.5 rounded-xl bg-slate-50 border border-slate-200/80 space-y-2"
+                  key={bike.id}
+                  className="flex items-center justify-between gap-3 rounded-xl border border-slate-200/80 bg-slate-50 px-3.5 py-3"
                 >
-                  <div className="flex items-center justify-between text-xs">
-                    <span className="font-extrabold text-slate-900">{hub.city}</span>
-                    <span className="font-bold text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded-md border border-emerald-200">
-                      {hub.collectionRate} Collect
-                    </span>
+                  <div className="flex min-w-0 items-center gap-3">
+                    <div className="h-10 w-12 shrink-0 overflow-hidden rounded-lg border border-slate-200 bg-white">
+                      {bike.images?.[0]
+                        ? <img src={bike.images[0]} alt={`${bike.name} product`} className="h-full w-full object-contain p-1" />
+                        : <Bike className="m-auto h-full w-5 text-slate-400" />}
+                    </div>
+                    <div className="min-w-0">
+                      <p className="truncate text-xs font-extrabold text-slate-900">{bike.name}</p>
+                      <p className="text-[11px] capitalize text-slate-500">{String(bike.availability || 'in_stock').replace(/_/g, ' ')}</p>
+                    </div>
                   </div>
-                  <div className="flex items-center justify-between text-[11px] text-slate-500 font-semibold">
-                    <span className="inline-flex items-center gap-1">
-                      <Bike className="w-3.5 h-3.5 text-[#0A1B46]" /> {hub.activeBikes} Financed Bikes
-                    </span>
-                    <span className="inline-flex items-center gap-1">
-                      <BatteryCharging className="w-3.5 h-3.5 text-[#087CA9]" /> {hub.chargedPacks} Charged Packs
-                    </span>
-                  </div>
+                  <span className={`shrink-0 rounded-full border px-2.5 py-1 text-[11px] font-black ${Number(bike.stockQuantity || 0) > 0 ? 'border-emerald-200 bg-emerald-50 text-emerald-800' : bike.availability === 'pre_order' ? 'border-sky-200 bg-sky-50 text-sky-800' : 'border-rose-200 bg-rose-50 text-rose-800'}`}>
+                    {Number(bike.stockQuantity || 0) > 0 ? `${bike.stockQuantity} available` : bike.availability === 'pre_order' ? 'Preorder' : 'Out of stock'}
+                  </span>
                 </div>
               ))}
             </div>

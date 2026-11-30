@@ -231,6 +231,10 @@ export const MobileApi = {
     return apiRequest<{ success: boolean; data: any }>(`/bikes/${id}`);
   },
 
+  async getBnplParameters() {
+    return apiRequest<{ success: boolean; data: { monthlyInterestPercent: number; maxTenureMonths: number } }>("/bnpl/parameters");
+  },
+
   // 3. Mono Open Banking & KYC
   async verifyMonoKyc(
     data: string | { bvn: string; nin: string; dateOfBirth?: string },
@@ -267,7 +271,7 @@ export const MobileApi = {
       method: "POST", body: { action: "list_banks" }, token, timeout: 60000,
     });
   },
-  async uploadDocument(file: { uri: string; name: string; mimeType?: string }, token: string) {
+  async uploadDocument(file: { uri: string; name: string; mimeType?: string }, token: string, folder: 'bnpl-earning-dashboards' | 'bnpl-work-ids' = 'bnpl-earning-dashboards') {
     const form = new FormData();
     const safeName = file.name || file.uri.split(/[\\/]/).pop() || "document";
     if (!file.uri) throw new Error("Could not read the selected document");
@@ -279,7 +283,7 @@ export const MobileApi = {
     // Expo SDK 58 / React Native rejects the legacy { uri, name, type }
     // FormData object with "unsupported formdatapart implementation".
     form.append("file", typedBlob, safeName);
-    form.append("folder", "bnpl-earning-dashboards");
+    form.append("folder", folder);
     const response = await fetch(`${APP_CONFIG.apiEndpoint}/upload`, { method: "POST", headers: { Authorization: `Bearer ${token}` }, body: form });
     const payload = await response.json().catch(() => ({}));
     if (!response.ok) throw new Error(payload.error || "Document upload failed");

@@ -13,12 +13,12 @@ import {
   type DeductionInterval,
 } from "@/lib/mono";
 import { BNPL_CONFIG } from "@/lib/constants";
+import { getSystemParameters } from "@/lib/system-parameters";
 import prisma from "@/lib/prisma";
 import logger from "@/lib/logger";
 import { decryptField, encryptField } from "@/lib/encryption";
 import { notifyLoanSubmitted } from "@/lib/notifications";
 import { supabaseAdmin } from "@/lib/supabase";
-import { isDemoAllowed } from "@/lib/env";
 
 const staffRoles = [
   "super_admin",
@@ -84,23 +84,7 @@ export const POST = withAuth(
                   },
                 });
               }
-            } catch {
-              // Ignore Supabase error and check demo mode
-            }
-          }
-          if (!user && isDemoAllowed() && ctx.user.sub) {
-            user = await prisma.user.create({
-              data: {
-                id: ctx.user.sub,
-                email: ctx.user.email || data.email || 'customer@dandoev.com',
-                firstName: data.firstName || 'Customer',
-                lastName: data.lastName || 'User',
-                phone: data.phone || '08034567890',
-                passwordHash: 'DEMO_HASH',
-                role: 'customer',
-                customerStatus: 'registered',
-              },
-            }).catch(() => prisma.user.findUnique({ where: { id: ctx.user.sub } }));
+            } catch {}
           }
 
           if (!user) {
@@ -196,7 +180,11 @@ export const POST = withAuth(
 
           const deliveryType = "pickup";
           const deliveryFee = 0;
+          const parameters = await getSystemParameters();
           const tenure = data.tenure;
+          if (![6, 12, 18].includes(tenure) || tenure > parameters.maxTenureMonths) {
+            return NextResponse.json({ error: `Choose a repayment tenure of up to ${parameters.maxTenureMonths} months` }, { status: 400 });
+          }
           const frequency = data.deductionFrequency as DeductionInterval;
           const downPayment = Math.max(
             Number(data.downPayment),
@@ -205,7 +193,7 @@ export const POST = withAuth(
           const principal = Number(bike.price) - downPayment;
           const terms = calculateInstallment(
             principal,
-            BNPL_CONFIG.interestRate,
+            parameters.monthlyInterestPercent,
             tenure,
           );
           const totalRepayable = terms.totalRepayable + deliveryFee;
@@ -232,7 +220,7 @@ export const POST = withAuth(
                 applicantPhone: data.phone,
                 downPayment,
                 loanAmount: principal,
-                interestRate: BNPL_CONFIG.interestRate,
+                interestRate: parameters.monthlyInterestPercent,
                 serviceFee: BNPL_CONFIG.processingFee,
                 insuranceFee: terms.healthInsuranceFee,
                 deliveryType,

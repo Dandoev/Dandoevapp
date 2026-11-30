@@ -69,13 +69,6 @@ async function resolveOptionalUser(req: NextRequest) {
       (authHeader?.startsWith("Bearer ") ? authHeader.slice(7) : null) ||
       req.cookies.get("token")?.value;
     if (!token) return null;
-    if (token.startsWith("demo-token")) {
-      return {
-        sub: "cust-01",
-        email: "solomon.dunu@dandoev.com",
-        role: "customer",
-      };
-    }
     return await verifySupabaseToken(token);
   } catch {
     return null;
@@ -209,8 +202,7 @@ export const POST = withSecurityHeaders(async (req: NextRequest) => {
         { status: 400 },
       );
 
-    const { isDemoAllowed } = await import("@/lib/env");
-    const userId = userCtx.sub || (isDemoAllowed() ? "cust-01" : null);
+    const userId = userCtx.sub;
     if (!userId) {
       return NextResponse.json(
         { error: "Authentication required" },

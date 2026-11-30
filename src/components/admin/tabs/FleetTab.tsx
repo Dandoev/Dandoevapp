@@ -37,7 +37,9 @@ export default function FleetTab({
 }: FleetTabProps) {
   const [filter, setFilter] = useState<'all' | 'in_stock' | 'out_of_stock'>('all');
   const [search, setSearch] = useState('');
-  const [records, setRecords] = useState<{ orders: any[]; loans: any[] }>({ orders: [], loans: [] });
+  const [records, setRecords] = useState<{ orders: any[]; loans: any[]; summary: { totalStock: number; soldOutright: number; assigned: number; preordered: number } }>({
+    orders: [], loans: [], summary: { totalStock: 0, soldOutright: 0, assigned: 0, preordered: 0 },
+  });
   const [recordsError, setRecordsError] = useState('');
   const [loadingRecords, setLoadingRecords] = useState(true);
 
@@ -68,11 +70,10 @@ export default function FleetTab({
     return true;
   });
 
-  const totalUnits = bikes.reduce((acc, b) => acc + (b.stockQuantity || 0), 0);
-  const paidOrders = records.orders.filter((order) => order.status !== 'pending');
-  const soldUnits = paidOrders.filter((order) => !order.isPreorder).reduce((sum, order) => sum + order.quantity, 0);
-  const assignedUnits = records.loans.filter((loan) => Boolean(loan.bikeSerialNumber)).length;
-  const preorderUnits = records.orders.filter((order) => order.isPreorder).reduce((sum, order) => sum + order.quantity, 0);
+  const totalUnits = records.summary.totalStock;
+  const soldUnits = records.summary.soldOutright;
+  const assignedUnits = records.summary.assigned;
+  const preorderUnits = records.summary.preordered;
 
   return (
     <div className="space-y-6 animate-in fade-in duration-200">
@@ -193,8 +194,8 @@ export default function FleetTab({
                   <TableRow key={bike.id}>
                     <TableCell>
                       <div className="flex items-center gap-3">
-                        <div className="h-10 w-10 overflow-hidden rounded-lg bg-slate-100 flex items-center justify-center text-[#021064]">
-                          {bike.images?.[0] ? <img src={bike.images[0]} alt="" className="h-full w-full object-contain" /> : <Bike className="h-5 w-5" />}
+                        <div className="h-16 w-20 shrink-0 overflow-hidden rounded-xl border border-slate-200 bg-slate-50 flex items-center justify-center text-[#021064]">
+                          {bike.images?.[0] ? <img src={bike.images[0]} alt={`${bike.name} product`} className="h-full w-full object-contain p-1" /> : <Bike className="h-7 w-7" />}
                         </div>
                         <div>
                           <div className="font-bold text-slate-900">{bike.name}</div>

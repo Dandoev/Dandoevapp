@@ -174,15 +174,6 @@ export default function KYCPage() {
     }
   };
 
-  const handleDemoAutofill = () => {
-    setSelectedDocType(KYC_DOCUMENT_TYPES[0]?.id || 'nin_slip');
-    setBvn('22384910294');
-    setNin('19283746501');
-    setDocData({ url: '/logo.png', name: 'Verified_National_ID_Slip.pdf' });
-    setSelfieData({ url: '/logo.png', name: 'Live_Biometric_Selfie.jpg' });
-    showToast('Demo BVN, NIN, and KYC documents autofilled!');
-  };
-
   const isReady =
     Boolean(docData) &&
     Boolean(selfieData) &&
@@ -217,13 +208,6 @@ export default function KYCPage() {
               <h1 className="text-2xl font-black text-primary mt-0.5">Identity Verification</h1>
             </div>
             <div className="flex items-center gap-2">
-              <button
-                type="button"
-                onClick={handleDemoAutofill}
-                className="px-3.5 py-2 rounded-xl bg-teal-50 hover:bg-teal-100 border border-teal-200 text-secondary font-extrabold text-xs transition-all"
-              >
-                ⚡ Autofill Demo KYC
-              </button>
               <Link
                 href="/checkout/bnpl"
                 className="px-3.5 py-2 rounded-xl bg-primary hover:bg-primary-light text-white font-bold text-xs transition-all inline-flex items-center gap-1"

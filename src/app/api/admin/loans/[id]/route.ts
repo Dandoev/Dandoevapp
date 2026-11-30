@@ -27,6 +27,15 @@ export const GET = withRoles(
     });
     if (!loan)
       return NextResponse.json({ error: "Loan not found" }, { status: 404 });
+    const [applicantDocuments, faceCheck, identityMatch, watchlistCheck] = await Promise.all([
+      prisma.kycDocument.findMany({
+        where: { userId: loan.userId, OR: [{ loanId: loan.id }, { loanId: null }] },
+        orderBy: { uploadedAt: "desc" },
+      }),
+      prisma.auditLog.findFirst({ where: { userId: loan.userId, action: { in: ["MONO_PROVE_FACE_VERIFIED", "MONO_PROVE_FACE_REJECTED"] } }, orderBy: { createdAt: "desc" }, select: { action: true, createdAt: true } }),
+      prisma.auditLog.findFirst({ where: { userId: loan.userId, action: "MONO_LOOKUP_IDENTITY_VERIFIED" }, orderBy: { createdAt: "desc" }, select: { createdAt: true } }),
+      prisma.auditLog.findFirst({ where: { userId: loan.userId, action: { in: ["MONO_WATCHLIST_SUBMITTED", "MONO_WATCHLIST_COMPLETED", "MONO_WATCHLIST_FAILED", "MONO_WATCHLIST_MATCH_FOUND"] } }, orderBy: { createdAt: "desc" }, select: { action: true, createdAt: true } }),
+    ]);
     const reveal = req.nextUrl.searchParams.get("reveal") === "1";
     const user = { ...loan.user } as any;
     const sensitive = ["bankAccountNumber", "bvn", "ninNumber"] as const;
@@ -52,7 +61,15 @@ export const GET = withRoles(
       success: true,
       data: {
         ...loan,
+        documents: applicantDocuments,
         user,
+        identityReview: {
+          faceStatus: faceCheck?.action === "MONO_PROVE_FACE_VERIFIED" ? "verified" : faceCheck?.action === "MONO_PROVE_FACE_REJECTED" ? "rejected" : "pending",
+          faceCheckedAt: faceCheck?.createdAt || null,
+          identityNumbersConfirmedAt: identityMatch?.createdAt || null,
+          watchlistStatus: watchlistCheck?.action || null,
+          watchlistCheckedAt: watchlistCheck?.createdAt || null,
+        },
         sensitiveData: { revealed: reveal, revealRequiresRole: roles },
       },
     });

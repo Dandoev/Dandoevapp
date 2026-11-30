@@ -8,7 +8,6 @@ import {
 } from "@/lib/rate-limiter";
 import { getClientIp } from "@/lib/api-handler";
 import { supabaseAdmin } from "@/lib/supabase";
-import { isDemoAllowed } from "@/lib/env";
 import prisma from "@/lib/prisma";
 import logger from "@/lib/logger";
 import {
@@ -63,24 +62,14 @@ export async function POST(req: NextRequest) {
       : normalizedPhone!;
     let email = identifierIsEmail ? rawIdentifier.toLowerCase() : "";
 
-    // ---- Rate Limiting (Bypassed for demo users only in dev/demo environments) ----
-    const demoAllowed = isDemoAllowed();
-    const isDemoAccount =
-      demoAllowed &&
-      (identifierKey.endsWith("@demo.com") ||
-        identifierKey === "admin@dandoev.com" ||
-        identifierKey === "finance@dandoev.com" ||
-        identifierKey === "ops@dandoev.com");
-
-    if (!isDemoAccount) {
-      const ip = getClientIp(req);
-      const rlResult = await checkRateLimit(
-        `signin:${ip}:${identifierKey}`,
-        RATE_LIMITS.AUTH_SIGNIN,
-      );
-      if (!rlResult.allowed) {
-        return rateLimitResponse(rlResult);
-      }
+    // ---- Rate Limiting ----
+    const ip = getClientIp(req);
+    const rlResult = await checkRateLimit(
+      `signin:${ip}:${identifierKey}`,
+      RATE_LIMITS.AUTH_SIGNIN,
+    );
+    if (!rlResult.allowed) {
+      return rateLimitResponse(rlResult);
     }
 
     // ---- Resolve phone number -> account email (Supabase signs in by email) ----
@@ -105,7 +94,7 @@ export async function POST(req: NextRequest) {
       email = phoneUser.email.toLowerCase();
     }
 
-    // ---- Authenticate via Supabase with Demo Presentation Fallback ----
+    // ---- Authenticate via Supabase ----
     let authUser: any = null;
     let authSession: any = null;
 
@@ -118,99 +107,9 @@ export async function POST(req: NextRequest) {
       if (!authError && authData.user && authData.session) {
         authUser = authData.user;
         authSession = authData.session;
-      } else if (
-        authError?.message?.toLowerCase().includes("email not confirmed")
-      ) {
-        // Auto-confirm user if unconfirmed in Supabase to eliminate onboarding friction
-        try {
-          const { data: listData } = await supabaseAdmin.auth.admin.listUsers();
-          const targetUser = listData?.users?.find(
-            (u) => u.email?.toLowerCase() === email.toLowerCase(),
-          );
-          if (targetUser) {
-            await supabaseAdmin.auth.admin.updateUserById(targetUser.id, {
-              email_confirm: true,
-            });
-            const retryRes = await supabaseAdmin.auth.signInWithPassword({
-              email,
-              password,
-            });
-            if (
-              !retryRes.error &&
-              retryRes.data?.user &&
-              retryRes.data?.session
-            ) {
-              authUser = retryRes.data.user;
-              authSession = retryRes.data.session;
-            }
-          }
-        } catch (confirmErr) {
-          log.warn({ confirmErr }, "Auto-confirm fallback attempted");
-        }
       }
-    } catch {
-      // Supabase unavailable, proceed to demo checks
-    }
-
-    // Demo Presentation Account Fallback (allowed in dev/demo mode only)
-    if (!authUser && demoAllowed) {
-      const lowerEmail = email.toLowerCase();
-      if (
-        lowerEmail === "admin@dandoev.com" ||
-        lowerEmail === "finance@dandoev.com" ||
-        lowerEmail === "ops@dandoev.com"
-      ) {
-        authUser = {
-          id: "demo-admin-id",
-          email: lowerEmail,
-          user_metadata: { firstName: "System", lastName: "Admin" },
-          app_metadata: { role: "super_admin" },
-        };
-        authSession = {
-          access_token: "demo-token-admin",
-          refresh_token: "demo-refresh-admin",
-          expires_in: 3600 * 24,
-        };
-      } else if (
-        lowerEmail === "google-reviewer@dandoev.com" ||
-        lowerEmail === "solomon.dunu@demo.com" ||
-        lowerEmail === "babatunde.adeleke@demo.com" ||
-        lowerEmail === "amina.bello@demo.com" ||
-        lowerEmail === "fatima.yusuf@demo.com" ||
-        lowerEmail === "chinedu.eze@demo.com" ||
-        lowerEmail.endsWith("@demo.com")
-      ) {
-        const isGoogleReviewer = lowerEmail === "google-reviewer@dandoev.com";
-        const nameParts = lowerEmail.split("@")[0].split(".");
-        const firstName = isGoogleReviewer
-          ? "Google"
-          : nameParts[0]
-            ? nameParts[0].charAt(0).toUpperCase() + nameParts[0].slice(1)
-            : "Demo";
-        const lastName = isGoogleReviewer
-          ? "Reviewer"
-          : nameParts[1]
-            ? nameParts[1].charAt(0).toUpperCase() + nameParts[1].slice(1)
-            : "Buyer";
-
-        authUser = {
-          id: isGoogleReviewer
-            ? "637e354b-d3da-4206-8bdc-5bd64bb82d07"
-            : "demo-customer-id",
-          email: lowerEmail,
-          user_metadata: { firstName, lastName },
-          app_metadata: { role: "customer" },
-        };
-        authSession = {
-          access_token: isGoogleReviewer
-            ? "demo-token-google-reviewer"
-            : "demo-token-customer",
-          refresh_token: isGoogleReviewer
-            ? "demo-refresh-google-reviewer"
-            : "demo-refresh-customer",
-          expires_in: 3600 * 24,
-        };
-      }
+    } catch (error) {
+      log.error({ error }, "Supabase sign-in failed");
     }
 
     if (!authUser || !authSession) {
@@ -222,7 +121,7 @@ export async function POST(req: NextRequest) {
     }
 
     let resolvedRole = authUser.app_metadata?.role || "customer";
-    if (!String(authSession.access_token).startsWith("demo-token")) {
+    {
       let profile = await prisma.user.findUnique({
         where: { id: authUser.id },
         select: { id: true, role: true },

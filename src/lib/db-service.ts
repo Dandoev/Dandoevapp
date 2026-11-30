@@ -163,7 +163,6 @@ export interface DatabaseStore {
   repayments: RepaymentEntity[];
   kycDocuments: KycDocEntity[];
   auditLogs: AuditLogEntity[];
-  systemConfig: Record<string, string>;
   reconciliationLogs: any[];
 }
 
@@ -357,18 +356,6 @@ function createInitialSeed(): DatabaseStore {
     createdAt: a.createdAt || a.timestamp || new Date().toISOString(),
   }));
 
-  const systemConfig: Record<string, string> = {
-    dailySavingsEscrow: '1000',
-    defaultGracePeriodDays: '3',
-    maxDtiRatio: '35',
-    minimumDownPaymentPercent: '10',
-    annualInterestRatePercent: '18',
-    monoDebitRetryLimit: '3',
-    whatsappDelinquencyTemplate: 'DANDOEV_PAYMENT_NUDGE_V2',
-    enableOpenBankingCashflowCheck: 'true',
-    biDailyRepaymentWindowHours: '48',
-  };
-
   const reconciliationLogs = [
     {
       id: 'rec-01',
@@ -413,7 +400,6 @@ function createInitialSeed(): DatabaseStore {
     repayments,
     kycDocuments,
     auditLogs,
-    systemConfig,
     reconciliationLogs,
   };
 }
@@ -1390,15 +1376,42 @@ class DbService {
   // Repayments & Delinquency
   // ============================================================
   async getRepayments(filter?: { status?: string; loanId?: string }): Promise<RepaymentEntity[]> {
-    const db = await this.loadDb();
-    let reps = db.repayments || [];
-    if (filter?.status) {
-      reps = reps.filter((r) => r.status === filter.status);
-    }
-    if (filter?.loanId) {
-      reps = reps.filter((r) => r.loanId === filter.loanId);
-    }
-    return reps;
+    const now = new Date();
+    const repayments = await prisma.repayment.findMany({
+      where: {
+        ...(filter?.status ? { status: filter.status as any } : {}),
+        ...(filter?.loanId ? { loanId: filter.loanId } : {}),
+        loanRelation: { user: { email: { not: { endsWith: '@demo.com' } } } },
+      },
+      include: {
+        loanRelation: {
+          include: {
+            user: { select: { id: true, firstName: true, lastName: true, email: true, phone: true } },
+            bike: { select: { name: true } },
+          },
+        },
+      },
+      orderBy: { dueDate: 'asc' },
+    });
+
+    return repayments.map((repayment) => ({
+      id: repayment.id,
+      loanId: repayment.loanId,
+      userId: repayment.userId,
+      installmentNumber: repayment.installmentNumber,
+      amount: Number(repayment.amount),
+      amountPaid: Number(repayment.amountPaid),
+      dueDate: repayment.dueDate.toISOString(),
+      paidDate: repayment.paidDate?.toISOString() || null,
+      status: repayment.status as RepaymentEntity['status'],
+      lateFee: Number(repayment.lateFee),
+      paymentReference: repayment.paymentReference || undefined,
+      retryCount: repayment.retryCount,
+      createdAt: repayment.createdAt.toISOString(),
+      user: repayment.loanRelation.user,
+      bikeName: repayment.loanRelation.bike.name,
+      daysOverdue: Math.max(0, Math.floor((now.getTime() - repayment.dueDate.getTime()) / 86_400_000)),
+    }));
   }
 
   async getDelinquentRepayments(): Promise<{
@@ -1406,8 +1419,8 @@ class DbService {
     repayments: RepaymentEntity[];
   }> {
     const reps = await this.getRepayments();
-    const overdue = reps.filter((r) => r.status === 'overdue' || (r.daysOverdue && r.daysOverdue > 0));
-    const totalAtRisk = overdue.reduce((sum, r) => sum + r.amount, 0);
+    const overdue = reps.filter((r) => r.status !== 'paid' && Boolean(r.daysOverdue && r.daysOverdue > 0));
+    const totalAtRisk = overdue.reduce((sum, r) => sum + Math.max(0, r.amount + Number(r.lateFee || 0) - r.amountPaid), 0);
     return {
       totalAtRisk,
       repayments: overdue,
@@ -1431,7 +1444,7 @@ class DbService {
         action: 'BATCH_DIRECT_DEBIT_SWEEP',
         actorName: 'Collections Officer',
         resource: 'repayment',
-        details: `Executed automated Direct Debit sweep across ${overdueReps.length} delinquent mandates via Paystack & Mono.`,
+        details: `Executed automated repayment recovery across ${overdueReps.length} delinquent Mono mandates.`,
       });
 
       await this.persistDb(db);
@@ -1565,58 +1578,29 @@ class DbService {
   }
 
   // ============================================================
-  // System Config & Audit Trail
+  // Audit Trail
   // ============================================================
-  async getSystemConfig(): Promise<Record<string, string>> {
-    const db = await this.loadDb();
-    return db.systemConfig || {};
-  }
-
-  async updateSystemConfig(updates: Record<string, string>): Promise<Record<string, string>> {
-    const db = await this.loadDb();
-    db.systemConfig = {
-      ...db.systemConfig,
-      ...updates,
-    };
-
-    await this.logAudit({
-      action: 'UPDATED_SYSTEM_CONFIG',
-      actorName: 'Super Admin',
-      resource: 'config',
-      details: `Updated parameters: ${Object.keys(updates).join(', ')}`,
-    });
-
-    await this.persistDb(db);
-    return db.systemConfig;
-  }
-
   async getAuditLogs(): Promise<AuditLogEntity[]> {
-    try {
-      const dbLogs = await prisma.auditLog.findMany({
-        include: { user: true },
-        orderBy: { createdAt: 'desc' },
-        take: 100,
-      });
-      if (dbLogs && dbLogs.length > 0) {
-        return dbLogs.map((l) => ({
-          id: l.id,
-          userId: l.userId,
-          actorName: l.user ? `${l.user.firstName} ${l.user.lastName}` : 'System Admin',
-          action: l.action,
-          resource: l.resource || 'system',
-          resourceId: l.resourceId || undefined,
-          details: l.details || '',
-          ipAddress: l.ipAddress || '197.210.84.12',
-          createdAt: l.createdAt.toISOString(),
-        }));
-      }
-      if (dbLogs) return [];
-    } catch {
-      // Fallback
-    }
-
-    const db = await this.loadDb();
-    return db.auditLogs || [];
+    const dbLogs = await prisma.auditLog.findMany({
+      where: {
+        user: { email: { not: { endsWith: '@demo.com' } } },
+        NOT: { resourceId: { startsWith: 'loan-demo' } },
+      },
+      include: { user: true },
+      orderBy: { createdAt: 'desc' },
+      take: 100,
+    });
+    return dbLogs.map((l) => ({
+      id: l.id,
+      userId: l.userId,
+      actorName: `${l.user.firstName} ${l.user.lastName}`.trim() || l.user.email,
+      action: l.action,
+      resource: l.resource || 'system',
+      resourceId: l.resourceId || undefined,
+      details: l.details || '',
+      ipAddress: l.ipAddress || undefined,
+      createdAt: l.createdAt.toISOString(),
+    }));
   }
 
   async logAudit(logData: Omit<AuditLogEntity, 'id' | 'createdAt'>): Promise<AuditLogEntity> {

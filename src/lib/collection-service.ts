@@ -6,6 +6,7 @@ import { chargeMonoMandate } from './mono';
 import { enqueueNotification } from './queue';
 import dbService from './db-service';
 import { isDemoAllowed } from './env';
+import { getSystemParameters } from './system-parameters';
 
 /**
  * Sweeps all pending DailySaving records for a given date (default today).
@@ -151,6 +152,7 @@ export async function retryMissedSavings(userId: string) {
  * auto-collection via Wallet -> Mono Direct Debit Mandate.
  */
 export async function runRepaymentCollectionSweep(targetDate: Date = new Date()) {
+  const parameters = await getSystemParameters();
   const log = logger.child({
     service: 'repayment-sweep',
     date: targetDate.toISOString().split('T')[0],
@@ -165,7 +167,7 @@ export async function runRepaymentCollectionSweep(targetDate: Date = new Date())
       where: {
         status: { in: ['upcoming', 'failed', 'overdue'] },
         dueDate: { lte: endOfToday },
-        retryCount: { lt: 3 },
+        retryCount: { lt: parameters.maxDebitRetries },
       },
       include: {
         loanRelation: {
@@ -222,8 +224,24 @@ export async function collectRepaymentById(repayment: any) {
   const amount = Number(repayment.amount) + Number(repayment.lateFee || 0);
 
   try {
-    // A reference on an unpaid repayment means a provider debit is still in flight.
-    if (repayment.paymentReference) return { success: false, status: 'pending_settlement' };
+    // A reference can represent a debit in flight or an old failed attempt. Only
+    // active/successful provider transactions block a retry; failed references
+    // are released atomically so collections can safely try again.
+    if (repayment.paymentReference) {
+      const existingAttempt = await prisma.paymentTransaction.findFirst({
+        where: { providerRef: repayment.paymentReference, repaymentId: repayment.id },
+        orderBy: { createdAt: 'desc' },
+        select: { status: true },
+      });
+      if (!existingAttempt || ['initiated', 'pending', 'success'].includes(existingAttempt.status)) {
+        return { success: false, status: existingAttempt?.status === 'success' ? 'reconciliation_required' : 'pending_settlement' };
+      }
+      await prisma.repayment.updateMany({
+        where: { id: repayment.id, paymentReference: repayment.paymentReference },
+        data: { paymentReference: null },
+      });
+      repayment.paymentReference = null;
+    }
     // --- Path 1: Try Wallet Debit ---
     const walletBalance = user?.wallet ? Number(user.wallet.mainBalance) : 0;
     if (walletBalance >= amount) {
@@ -333,7 +351,7 @@ export async function collectRepaymentById(repayment: any) {
 
     // --- Final Failure Handling ---
     const newRetryCount = (repayment.retryCount || 0) + 1;
-    const newStatus = newRetryCount >= 3 ? 'overdue' : 'failed';
+    const newStatus = 'failed';
 
     await prisma.repayment.update({
       where: { id: repayment.id },

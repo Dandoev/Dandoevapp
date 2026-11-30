@@ -4,7 +4,6 @@ import { signupSchema } from '@/lib/schemas';
 import { checkRateLimit, rateLimitResponse, RATE_LIMITS } from '@/lib/rate-limiter';
 import { getClientIp } from '@/lib/api-handler';
 import { supabaseAdmin } from '@/lib/supabase';
-import { isDemoAllowed } from '@/lib/env';
 import prisma from '@/lib/prisma';
 import logger from '@/lib/logger';
 import { normalizeNigerianPhone, phoneLookupVariants, phoneToPlaceholderEmail } from '@/lib/phone';
@@ -67,19 +66,13 @@ export async function POST(req: NextRequest) {
       }
     }
 
-    // ---- Rate Limiting (Relaxed for shared mobile/NAT proxies, bypassed in test/demo) ----
-    const isDemoOrReviewer = isDemoAllowed() && cleanEmail.endsWith('@demo.com');
+    // ---- Rate Limiting (generous enough for shared cellular/NAT proxies) ----
+    const ipKey = ip === 'unknown' ? `signup-ip:${cleanEmail}` : `signup-ip:${ip}`;
+    const ipAttempt = await checkRateLimit(ipKey, RATE_LIMITS.AUTH_SIGNUP);
+    if (!ipAttempt.allowed) return rateLimitResponse(ipAttempt);
 
-    if (!isDemoOrReviewer) {
-      // 1. IP rate limit (generous 60 req / 15 min to prevent blocking shared cellular mobile networks)
-      const ipKey = ip === 'unknown' ? `signup-ip:${cleanEmail}` : `signup-ip:${ip}`;
-      const ipAttempt = await checkRateLimit(ipKey, RATE_LIMITS.AUTH_SIGNUP);
-      if (!ipAttempt.allowed) return rateLimitResponse(ipAttempt);
-
-      // 2. Individual email rate limit (10 req / 15 min)
-      const emailAttempt = await checkRateLimit(`signup-email:${cleanEmail}`, RATE_LIMITS.AUTH_SIGNUP_EMAIL);
-      if (!emailAttempt.allowed) return rateLimitResponse(emailAttempt);
-    }
+    const emailAttempt = await checkRateLimit(`signup-email:${cleanEmail}`, RATE_LIMITS.AUTH_SIGNUP_EMAIL);
+    if (!emailAttempt.allowed) return rateLimitResponse(emailAttempt);
 
     // ---- Check for Existing or Orphaned User in Prisma DB ----
     const existingPrismaUser = await prisma.user.findUnique({

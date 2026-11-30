@@ -18,9 +18,18 @@ import {
   ShieldCheck,
   Check,
 } from 'lucide-react-native';
-import { demoStore, DemoNotification } from '../lib/demo-data';
 import { MobileApi } from '../lib/api';
 import { supabase } from '../lib/supabase';
+
+type NotificationItem = {
+  id: string;
+  type: 'payment' | 'message' | 'update';
+  title: string;
+  message: string;
+  timestamp: string;
+  isRead: boolean;
+  amount?: number;
+};
 
 interface NotificationsScreenProps {
   onBack: () => void;
@@ -60,20 +69,17 @@ function mapNotificationCategory(type?: string): 'payment' | 'message' | 'update
 }
 
 export default function NotificationsScreen({ onBack, token }: NotificationsScreenProps) {
-  const isDemoUser = Boolean(token?.startsWith('demo-'));
-  const [notifications, setNotifications] = useState<DemoNotification[]>(
-    isDemoUser ? demoStore.getNotifications() : []
-  );
+  const [notifications, setNotifications] = useState<NotificationItem[]>([]);
   const [loadError, setLoadError] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
   const [filter, setFilter] = useState<'all' | 'payment' | 'message' | 'update'>('all');
 
   const fetchRealNotifications = useCallback(async () => {
-    if (!token || isDemoUser) return;
+    if (!token) return;
     try {
       const res = await MobileApi.getNotifications(token);
       if (res.success && Array.isArray(res.data)) {
-        const mapped: DemoNotification[] = res.data.map((n: any) => ({
+        const mapped: NotificationItem[] = res.data.map((n: any) => ({
           id: n.id,
           title: n.title,
           message: n.message,
@@ -88,10 +94,10 @@ export default function NotificationsScreen({ onBack, token }: NotificationsScre
     } catch {
       setLoadError(true);
     }
-  }, [token, isDemoUser]);
+  }, [token]);
 
   useEffect(() => {
-    if (token && !isDemoUser) {
+    if (token) {
       void fetchRealNotifications();
 
       // Subscribe to real-time notifications for active user
@@ -104,7 +110,7 @@ export default function NotificationsScreen({ onBack, token }: NotificationsScre
             .on('broadcast', { event: 'new_notification' }, (event: any) => {
               const payload = event.payload;
               if (payload) {
-                const incoming: DemoNotification = {
+                const incoming: NotificationItem = {
                   id: payload.id || `realtime-${Date.now()}`,
                   title: payload.title || 'New notification',
                   message: payload.message || '',
@@ -127,29 +133,19 @@ export default function NotificationsScreen({ onBack, token }: NotificationsScre
       };
     }
 
-    const unsub = demoStore.subscribe(() => {
-      setNotifications(demoStore.getNotifications());
-    });
-    return unsub;
-  }, [token, isDemoUser, fetchRealNotifications]);
+  }, [token, fetchRealNotifications]);
 
   const onRefresh = async () => {
     setRefreshing(true);
-    if (token && !isDemoUser) {
-      await fetchRealNotifications();
-    } else {
-      setNotifications(demoStore.getNotifications());
-    }
+    if (token) await fetchRealNotifications();
     setRefreshing(false);
   };
 
   const handleMarkAll = () => {
-    if (token && !isDemoUser) {
+    if (token) {
       MobileApi.markNotificationsRead(token)
         .then(() => setNotifications((items) => items.map((item) => ({ ...item, isRead: true }))))
         .catch(() => {});
-    } else {
-      demoStore.markAllNotificationsAsRead();
     }
   };
 
@@ -157,10 +153,8 @@ export default function NotificationsScreen({ onBack, token }: NotificationsScre
     setNotifications((items) =>
       items.map((item) => (item.id === id ? { ...item, isRead: true } : item))
     );
-    if (token && !isDemoUser) {
+    if (token) {
       MobileApi.markNotificationsRead(token, id).catch(() => {});
-    } else {
-      demoStore.markNotificationAsRead(id);
     }
   };
 

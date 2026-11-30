@@ -1,6 +1,6 @@
 import prisma from './prisma';
 import logger from './logger';
-import { BNPL_CONFIG } from './constants';
+import { getSystemParameters } from './system-parameters';
 import { enqueueNotification } from './queue';
 
 /**
@@ -14,13 +14,14 @@ export async function runOverdueSweep(now: Date = new Date()) {
     // Calculate the cutoff date (DueDate + GracePeriod)
     // If DueDate + GracePeriod < Now, then it's overdue.
     // Equivalent: DueDate < Now - GracePeriod
+    const parameters = await getSystemParameters();
     const cutoffDate = new Date(now);
-    cutoffDate.setDate(cutoffDate.getDate() - BNPL_CONFIG.gracePeriodDays);
+    cutoffDate.setDate(cutoffDate.getDate() - parameters.gracePeriodDays);
 
     try {
         const pastDueRepayments = await prisma.repayment.findMany({
             where: {
-                status: 'upcoming',
+                status: { in: ['upcoming', 'failed'] },
                 dueDate: { lt: cutoffDate }
             },
             include: {
@@ -37,9 +38,14 @@ export async function runOverdueSweep(now: Date = new Date()) {
         for (const repayment of pastDueRepayments) {
             try {
                 const amount = Number(repayment.amount);
-                const lateFee = amount * (BNPL_CONFIG.lateFeePercent / 100);
+                const lateFee = Math.round(amount * parameters.lateFeePercent) / 100;
 
                 await prisma.$transaction(async (tx) => {
+                    const claimed = await tx.repayment.updateMany({
+                        where: { id: repayment.id, status: { in: ['upcoming', 'failed'] } },
+                        data: { status: 'overdue', lateFee },
+                    });
+                    if (!claimed.count) return;
                     // 2. Notify Buyer about overdue payment
                     await enqueueNotification({
                         userId: repayment.userId,

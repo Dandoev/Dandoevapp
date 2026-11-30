@@ -4,7 +4,6 @@
 // - Role-based access control metadata
 // ============================================================
 import { supabaseAdmin } from './supabase';
-import { isDemoAllowed } from './env';
 
 export interface JwtPayload {
   sub: string;      // user ID (Supabase UUID)
@@ -19,33 +18,6 @@ export interface JwtPayload {
  * Uses the Supabase SDK to validate the session and return user metadata.
  */
 export async function verifySupabaseToken(token: string): Promise<JwtPayload | null> {
-  // Demo Presentation Fallback — strictly gated for non-production
-  if (isDemoAllowed()) {
-    if (token === 'demo-token-customer' || token.startsWith('demo-token-customer')) {
-      return {
-        sub: 'demo-customer-id',
-        email: 'solomon.dunu@demo.com',
-        role: 'customer',
-      };
-    }
-
-    if (token === 'demo-token-google-reviewer' || token.startsWith('demo-token-google-reviewer')) {
-      return {
-        sub: '637e354b-d3da-4206-8bdc-5bd64bb82d07',
-        email: 'google-reviewer@dandoev.com',
-        role: 'customer',
-      };
-    }
-
-    if (token === 'demo-token-admin' || token.startsWith('demo-token-admin')) {
-      return {
-        sub: 'demo-admin-id',
-        email: 'admin@dandoev.com',
-        role: 'super_admin',
-      };
-    }
-  }
-
   try {
     const { data: { user }, error } = await supabaseAdmin.auth.getUser(token);
     

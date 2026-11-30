@@ -12,7 +12,6 @@ import {
 } from 'react-native';
 import { User, Mail, Lock, Phone, Check, AlertCircle, Sparkles, Eye, EyeOff } from 'lucide-react-native';
 import { supabase } from '../lib/supabase';
-import { demoStore } from '../lib/demo-data';
 import { MobileApi } from '../lib/api';
 import { ScreenType } from '../../App';
 import BrandMark from '../components/BrandMark';

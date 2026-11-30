@@ -39,7 +39,6 @@ function SignUpForm() {
   const [showConfirmPassword, setShowConfirmPassword] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
-  const [resendNotice, setResendNotice] = useState('');
 
   const updateForm = (field: string, value: string) => {
     setError('');
@@ -100,7 +99,7 @@ function SignUpForm() {
   const handleSubmit = async (e?: React.FormEvent) => {
     if (e) e.preventDefault();
     if (form.otp.length < 6) {
-      setError('Please enter the 6-digit verification code (or click Autofill Demo OTP).');
+      setError('Please enter the 6-digit verification code sent to your phone.');
       return;
     }
 
@@ -461,23 +460,10 @@ function SignUpForm() {
                 </div>
               )}
 
-              {resendNotice && (
-                <div className="p-3 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-800 text-xs font-bold text-center">
-                  {resendNotice}
-                </div>
-              )}
-
               <div className="bg-white border border-slate-200 rounded-3xl p-6 space-y-5 shadow-2xs">
                 <div>
                   <div className="flex items-center justify-between mb-2">
                     <label className="text-xs font-bold text-slate-700">6-Digit OTP Code</label>
-                    <button
-                      type="button"
-                      onClick={() => updateForm('otp', '123456')}
-                      className="text-[11px] font-extrabold text-secondary hover:underline"
-                    >
-                      ⚡ Autofill Demo OTP (123456)
-                    </button>
                   </div>
                   <input
                     type="text"
@@ -507,16 +493,7 @@ function SignUpForm() {
                   >
                     <ArrowLeft size={14} /> Edit Details
                   </button>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      updateForm('otp', '123456');
-                      setResendNotice('Fresh OTP code (123456) dispatched and autofilled!');
-                    }}
-                    className="font-bold text-secondary hover:underline"
-                  >
-                    Resend SMS Code
-                  </button>
+                  <span className="font-semibold text-slate-500">Use the latest SMS code sent to your phone</span>
                 </div>
               </div>
             </div>

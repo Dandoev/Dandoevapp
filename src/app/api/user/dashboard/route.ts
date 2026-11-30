@@ -11,11 +11,6 @@ export const GET = withAuth(async (req: NextRequest, ctx: ApiContext) => {
   const userId = ctx.user.sub;
   const log = logger.child({ route: 'user/dashboard', userId });
 
-  // Direct demo presentation fallback
-  if (userId === 'demo-customer-id' || ctx.user.email?.toLowerCase().endsWith('@demo.com')) {
-    return NextResponse.json(getDemoCustomerDashboard(ctx.user.email));
-  }
-
   try {
     const [user, proofOfAddress, faceVerification, activeLoan, latestApplication, notifications] = await Promise.all([
       // 1. User profile and wallet
@@ -73,7 +68,7 @@ export const GET = withAuth(async (req: NextRequest, ctx: ApiContext) => {
     ]);
 
     if (!user) {
-      return NextResponse.json(getDemoCustomerDashboard(ctx.user.email));
+      return NextResponse.json({ error: 'User profile not found' }, { status: 404 });
     }
 
     // Calculate loan progress or other stats
@@ -108,68 +103,13 @@ export const GET = withAuth(async (req: NextRequest, ctx: ApiContext) => {
     });
 
   } catch (error: any) {
-    log.warn({ error: error.message }, 'Failed to query database, falling back to demo customer dashboard');
-    return NextResponse.json(getDemoCustomerDashboard(ctx.user.email));
+    log.error({ error: error.message }, 'Failed to query customer dashboard');
+    return NextResponse.json(
+      { error: 'Unable to load your dashboard right now. Please try again.' },
+      { status: 503 },
+    );
   }
 });
-
-function getDemoCustomerDashboard(userEmail?: string) {
-  const isBabatunde = userEmail?.toLowerCase().includes('babatunde');
-  const isAmina = userEmail?.toLowerCase().includes('amina');
-  const isFatima = userEmail?.toLowerCase().includes('fatima');
-  const name = isBabatunde ? 'Babatunde Adeleke' : isAmina ? 'Amina Bello' : isFatima ? 'Fatima Yusuf' : 'Solomon Dunu';
-
-  return {
-    success: true,
-    profile: {
-      name,
-      kycStatus: 'verified',
-      customerStatus: 'active_bnpl',
-      wallet: {
-        mainBalance: 0,
-        lockedSaving: 0,
-      },
-    },
-    loan: {
-      loanId: 'LOAN-882194',
-      bikeName: 'DandoEv X5',
-      bikeImage: '/bikes/DandoEv_X5.jpg',
-      totalRepayable: 1674000,
-      amountPaid: 32250 * 3,
-      progress: 35.5,
-      monthlyRepayment: 139500,
-      nextPayment: {
-        id: 'rep-004',
-        amount: 32250,
-        dueDate: new Date(Date.now() + 5 * 24 * 60 * 60 * 1000).toISOString(),
-        status: 'upcoming',
-      },
-    },
-    notifications: [
-      {
-        id: 'notif-1',
-        title: 'Daily Auto-Savings Sweep Successful',
-        message: '₦1,000 was debited via Mono Mandate to your locked savings wallet.',
-        read: false,
-        createdAt: new Date().toISOString(),
-      },
-      {
-        id: 'notif-2',
-        title: 'Mono Open Banking Verified',
-        message: 'Your bank account and BVN identity were confirmed with 0% discrepancy.',
-        read: true,
-        createdAt: new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString(),
-      },
-      {
-        id: 'notif-3',
-        title: 'BNPL Loan Agreement Active',
-        message: 'Your DandoEv X5 electric bike financing agreement has been activated.',
-        read: true,
-        createdAt: new Date(Date.now() - 48 * 60 * 60 * 1000).toISOString(),
-      },
-    ],
-  };
-}
 
 /**
  * PATCH /api/user/dashboard

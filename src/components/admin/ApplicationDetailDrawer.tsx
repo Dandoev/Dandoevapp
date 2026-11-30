@@ -999,6 +999,16 @@ export default function ApplicationDetailDrawer({
                     Government &amp; Biometric Identity Verification
                   </h3>
 
+                  <div className="mb-5 rounded-2xl border border-indigo-100 bg-indigo-50/60 p-5">
+                    <div className="flex flex-wrap items-start justify-between gap-3 border-b border-indigo-100 pb-3">
+                      <div><p className="text-[11px] font-black uppercase tracking-wider text-indigo-700">Applicant identity</p><h4 className="mt-1 text-lg font-extrabold text-slate-900">{applicantName}</h4></div>
+                      <span className="rounded-full bg-white px-3 py-1 text-xs font-bold text-indigo-800">{currentLoan.status?.replace(/_/g, " ") || "Application"}</span>
+                    </div>
+                    <div className="mt-4 grid gap-4 text-sm sm:grid-cols-3">
+                      {[["Email", email], ["Phone", currentLoan.applicantPhone || currentLoan.user?.phone], ["Date of birth", currentLoan.user?.dateOfBirth ? formatDate(currentLoan.user.dateOfBirth) : null], ["Address", address], ["Employment", currentLoan.user?.employmentStatus], ["Employer / platform", currentLoan.user?.employerName]].map(([label, value]) => <div key={String(label)}><p className="text-[11px] font-bold uppercase tracking-wide text-slate-500">{label}</p><p className="mt-1 break-words font-semibold text-slate-900">{value || "Not supplied"}</p></div>)}
+                    </div>
+                  </div>
+
                   <div className="grid sm:grid-cols-3 gap-4">
                     <div className="p-4 rounded-xl border border-emerald-100 bg-emerald-50/50">
                       <span className="text-xs font-bold text-emerald-900 block">Bank Verification Number (BVN)</span>
@@ -1006,7 +1016,7 @@ export default function ApplicationDetailDrawer({
                         {sensitiveData ? (sensitiveData.bvn || "Not on file") : "•••••••••••"}
                       </span>
                       <span className="inline-flex items-center gap-1 text-[11px] font-bold text-emerald-700 mt-2">
-                        {identityConfirmed ? "Manually confirmed" : "Requires review"}
+                        {identityConfirmed || currentLoan.identityReview?.identityNumbersConfirmedAt ? "Identity numbers confirmed" : "Requires review"}
                       </span>
                     </div>
 
@@ -1016,35 +1026,35 @@ export default function ApplicationDetailDrawer({
                         {sensitiveData ? (sensitiveData.ninNumber || "Not on file") : "•••••••••••"}
                       </span>
                       <span className="inline-flex items-center gap-1 text-[11px] font-bold text-emerald-700 mt-2">
-                        {identityConfirmed ? "Manually confirmed" : "Requires review"}
+                        {identityConfirmed || currentLoan.identityReview?.identityNumbersConfirmedAt ? "Identity numbers confirmed" : "Requires review"}
                       </span>
                     </div>
 
                     <div className="p-4 rounded-xl border border-indigo-100 bg-indigo-50/50">
                       <span className="text-xs font-bold text-indigo-900 block">Face &amp; Liveness Matching</span>
                       <span className="text-base font-black text-slate-900 block mt-1">
-                        Mono Prove 100%
+                        {currentLoan.identityReview?.faceStatus === "verified" ? "Face check complete" : currentLoan.identityReview?.faceStatus === "rejected" ? "Face check failed" : "Not verified"}
                       </span>
                       <span className="inline-flex items-center gap-1 text-[11px] font-bold text-indigo-700 mt-2">
-                        <Check className="w-3.5 h-3.5" /> Biometrics Matched
+                        {currentLoan.identityReview?.faceCheckedAt ? `Last result: ${formatDate(currentLoan.identityReview.faceCheckedAt)}` : "Awaiting Mono Prove result"}
                       </span>
                     </div>
                   </div>
 
-                  <div className="mt-5 p-4 rounded-xl bg-slate-50 border border-slate-200 space-y-2 text-xs">
-                    <div className="flex justify-between">
-                      <span className="text-slate-500">Applicant Full Legal Name:</span>
-                      <span className="font-bold text-slate-900">{applicantName}</span>
-                    </div>
-                    <div className="flex justify-between">
-                      <span className="text-slate-500">Date of Birth:</span>
-                      <span className="font-bold text-slate-900">
-                        {currentLoan.user?.dateOfBirth ? formatDate(currentLoan.user.dateOfBirth) : "Not recorded"}
-                      </span>
-                    </div>
-                    <div className="flex justify-between">
-                      <span className="text-slate-500">Residential Address:</span>
-                      <span className="font-medium text-slate-800">{address}</span>
+                  <div className="mt-5 border-t border-slate-100 pt-5">
+                    <h4 className="mb-3 text-sm font-extrabold text-slate-900">Applicant documents</h4>
+                    <div className="grid gap-3 sm:grid-cols-3">
+                      {([[
+                        "Earnings dashboard", "earning_dashboard"
+                      ], ["Work ID", "work_id"], ["Proof of address", "utility_bill"]] as const).map(([label, type]) => {
+                        const doc = currentLoan.documents?.find((item: any) => item.type === type);
+                        return <div key={type} className="min-w-0 rounded-xl border border-indigo-100 bg-slate-50 p-4">
+                          <p className="text-[11px] font-black uppercase tracking-wide text-slate-500">{label}</p>
+                          <p className="mt-2 truncate text-sm font-bold text-slate-900">{doc?.fileName || "Not uploaded"}</p>
+                          <p className="mt-1 text-xs text-slate-500">{doc?.verificationStatus ? `Review: ${doc.verificationStatus}` : "Awaiting upload"}</p>
+                          {doc?.fileUrl && <a href={doc.fileUrl} target="_blank" rel="noreferrer" className="mt-3 inline-flex items-center gap-1 text-xs font-bold text-indigo-700 hover:underline">Open document <ExternalLink className="h-3.5 w-3.5" /></a>}
+                        </div>;
+                      })}
                     </div>
                   </div>
                 </div>
@@ -1056,27 +1066,27 @@ export default function ApplicationDetailDrawer({
                       <ShieldAlert className="w-4 h-4 text-indigo-600" />
                       AML, PEP &amp; International Sanctions Screening
                     </h4>
-                    <span className="text-xs font-bold text-emerald-700 bg-emerald-50 px-2.5 py-0.5 rounded-full border border-emerald-200">
-                      ✓ Clear / No Matches
+                    <span className={`text-xs font-bold px-2.5 py-0.5 rounded-full border ${currentLoan.identityReview?.watchlistStatus === "MONO_WATCHLIST_MATCH_FOUND" ? "text-rose-800 bg-rose-50 border-rose-200" : "text-slate-700 bg-slate-50 border-slate-200"}`}>
+                      {currentLoan.identityReview?.watchlistStatus === "MONO_WATCHLIST_MATCH_FOUND" ? "Potential match · review required" : currentLoan.identityReview?.watchlistStatus === "MONO_WATCHLIST_COMPLETED" ? "Screening completed · review result" : currentLoan.identityReview?.watchlistStatus === "MONO_WATCHLIST_FAILED" ? "Screening failed" : currentLoan.identityReview?.watchlistStatus === "MONO_WATCHLIST_SUBMITTED" ? "Screening pending" : "Not screened"}
                     </span>
                   </div>
 
                   <div className="mt-4 space-y-2 text-xs">
-                    {complianceChecks.length > 0 ? (
-                      complianceChecks.map((check: any) => (
+                    {complianceChecks.some((check: any) => String(check.action).startsWith("MONO_WATCHLIST")) ? (
+                      complianceChecks.filter((check: any) => String(check.action).startsWith("MONO_WATCHLIST")).map((check: any) => (
                         <div key={check.id} className="p-3 bg-slate-50 rounded-xl border border-slate-100 flex items-center justify-between">
                           <div>
                             <span className="font-bold text-slate-900 capitalize block">
                               {String(check.action).replace(/^MONO_/, "").replace(/_/g, " ").toLowerCase()}
                             </span>
-                            <span className="text-slate-400 text-[11px]">Screened against global databases</span>
+                            <span className="text-slate-400 text-[11px]">Recorded {check.createdAt ? formatDate(check.createdAt) : "date unavailable"}</span>
                           </div>
-                          <span className="font-mono text-emerald-700 font-bold">{check.resourceId || "CLEARED"}</span>
+                          <span className="font-mono text-slate-700 font-bold">{check.action?.includes("MATCH_FOUND") ? "Review match" : check.action?.includes("FAILED") ? "Failed" : check.action?.includes("COMPLETED") ? "Completed" : "Pending"}</span>
                         </div>
                       ))
                     ) : (
                       <div className="p-4 rounded-xl bg-slate-50 border border-slate-100 text-slate-500 text-xs">
-                        No adverse sanctions or Politically Exposed Person (PEP) flags on file.
+                        No watchlist screening result is on file.
                       </div>
                     )}
                   </div>
@@ -1107,10 +1117,14 @@ export default function ApplicationDetailDrawer({
                             <div className="flex items-center justify-between">
                               <span className="font-bold text-xs text-slate-900 truncate">
                                 {doc.type === "earning_dashboard"
-                                  ? "Courier Earnings Proof"
+                                  ? "Earnings dashboard"
+                                  : doc.type === "work_id"
+                                    ? "Applicant work ID"
+                                    : doc.type === "utility_bill"
+                                      ? "Proof of address"
                                   : doc.type?.replace(/_/g, " ").toUpperCase() || "DOCUMENT"}
                               </span>
-                              <span className="text-[10px] font-bold text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded-full border border-emerald-200">
+                              <span className="text-[10px] font-bold text-slate-700 bg-white px-2 py-0.5 rounded-full border border-slate-200">
                                 {doc.verificationStatus || "pending"}
                               </span>
                             </div>
@@ -1152,7 +1166,7 @@ export default function ApplicationDetailDrawer({
                     </div>
                   ) : (
                     <div className="p-8 text-center text-xs text-slate-500 bg-slate-50 rounded-xl border border-dashed border-slate-200">
-                      No physical documents required or uploaded.
+                      No applicant documents have been uploaded for this application.
                     </div>
                   )}
                 </div>

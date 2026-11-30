@@ -1,5 +1,5 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import type { DemoProduct } from './demo-data';
+import type { DemoProduct } from './product';
 
 export type MobileCartItem = { product: DemoProduct; quantity: number };
 const CART_KEY = '@dandoev/cart/v1';

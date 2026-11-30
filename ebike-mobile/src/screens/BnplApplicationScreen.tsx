@@ -45,7 +45,7 @@ import {
   Lock,
   Share2,
 } from "lucide-react-native";
-import { DemoProduct } from "../lib/demo-data";
+import { DemoProduct } from "../lib/product";
 import { MobileApi } from "../lib/api";
 import { APP_CONFIG } from "../lib/config";
 
@@ -212,6 +212,16 @@ export default function BnplApplicationScreen({
   const [accountName, setAccountName] = useState("");
   const [frequency, setFrequency] = useState("weekly");
   const [tenure, setTenure] = useState(12);
+  const [bnplParameters, setBnplParameters] = useState({ monthlyInterestPercent: 4, maxTenureMonths: 18 });
+  useEffect(() => {
+    let active = true;
+    MobileApi.getBnplParameters().then((result) => {
+      if (!active || !result.data) return;
+      setBnplParameters(result.data);
+      setTenure((current) => Math.min(current, result.data.maxTenureMonths));
+    }).catch(() => { if (active) setError('Current BNPL pricing is unavailable. Check your connection before submitting.'); });
+    return () => { active = false; };
+  }, []);
 
   // Step 3: Guarantors
   const [guarantors, setGuarantors] = useState<Guarantor[]>([
@@ -237,7 +247,10 @@ export default function BnplApplicationScreen({
     value: string;
     onSelect: (value: string) => void;
   } | null>(null);
-  const [dashboardFile, setDashboardFile] = useState<{ name: string; uri: string; size?: string } | null>(null);
+  const [dashboardFile, setDashboardFile] = useState<{ name: string; uri?: string; url?: string; size?: string } | null>(null);
+  const [uploadingDashboard, setUploadingDashboard] = useState(false);
+  const [workId, setWorkId] = useState<{ name: string; url: string } | null>(null);
+  const [uploadingWorkId, setUploadingWorkId] = useState(false);
   const [proofOfAddress, setProofOfAddress] = useState<{ name: string; url?: string } | null>(null);
   const [uploadingAddress, setUploadingAddress] = useState(false);
   const [accountChecking, setAccountChecking] = useState(false);
@@ -465,6 +478,8 @@ export default function BnplApplicationScreen({
           if (draft.accountNumber) setAccountNumber(draft.accountNumber);
           if (draft.accountName) setAccountName(draft.accountName);
           if (draft.proofOfAddress?.url) setProofOfAddress(draft.proofOfAddress);
+          if (draft.dashboardFile?.url) setDashboardFile(draft.dashboardFile);
+          if (draft.workId?.url) setWorkId(draft.workId);
           if (draft.tenure) setTenure(draft.tenure);
           setFrequency("weekly");
           // Resume at the last locally saved step rather than always
@@ -503,6 +518,8 @@ export default function BnplApplicationScreen({
         accountNumber,
         accountName,
         proofOfAddress,
+        dashboardFile: dashboardFile?.url ? { name: dashboardFile.name, url: dashboardFile.url, size: dashboardFile.size } : null,
+        workId,
         tenure,
         frequency,
       }),
@@ -526,6 +543,8 @@ export default function BnplApplicationScreen({
     accountNumber,
     accountName,
     proofOfAddress,
+    dashboardFile,
+    workId,
     tenure,
     frequency,
     submittedLoan,
@@ -533,7 +552,9 @@ export default function BnplApplicationScreen({
 
   const price = Number(product.price || 0);
   const loanAmount = price;
-  const monthly = Math.max(1, Math.round((loanAmount * 1.16) / tenure));
+  const totalEstimate = loanAmount + Math.round(loanAmount * (bnplParameters.monthlyInterestPercent / 100) * tenure)
+    + Math.round(loanAmount * 0.10) + Math.round(loanAmount * 0.075) + 20000;
+  const monthly = Math.max(1, Math.round(totalEstimate / tenure));
   const weekly = Math.round(monthly / 4);
 
   const calculateAge = (year: number, month: number, day: number) => {
@@ -558,13 +579,40 @@ export default function BnplApplicationScreen({
   const handlePickDashboard = async () => {
     try {
       const result = await DocumentPicker.getDocumentAsync({ type: ["image/jpeg", "image/png", "application/pdf"], copyToCacheDirectory: true });
-      if (!result.canceled && result.assets[0]) {
-        const file = result.assets[0];
-        const fileName = file.name || file.uri.split(/[\\/]/).pop() || "earning-dashboard";
-        setDashboardFile({ name: fileName, uri: file.uri, size: file.size ? `${Math.round(file.size / 1024)} KB` : undefined });
-      }
-    } catch {
-      setError("We could not open your files. Please try again.");
+      if (result.canceled || !result.assets[0]) return;
+      const file = result.assets[0];
+      const fileName = file.name || file.uri.split(/[\\/]/).pop() || "earning-dashboard";
+      const lowerName = fileName.toLowerCase();
+      const mimeType = lowerName.endsWith(".pdf") ? "application/pdf" : lowerName.endsWith(".png") ? "image/png" : "image/jpeg";
+      setUploadingDashboard(true);
+      setError("");
+      const uploaded = await MobileApi.uploadDocument({ uri: file.uri, name: fileName, mimeType }, token);
+      if (!uploaded.data?.url) throw new Error("Earnings proof was not saved. Please try again.");
+      setDashboardFile({ name: fileName, url: uploaded.data.url, size: file.size ? `${Math.round(file.size / 1024)} KB` : undefined });
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "Earnings proof upload failed. Please try again.");
+    } finally {
+      setUploadingDashboard(false);
+    }
+  };
+
+  const handlePickWorkId = async () => {
+    try {
+      const result = await DocumentPicker.getDocumentAsync({ type: ["image/jpeg", "image/png", "application/pdf"], copyToCacheDirectory: true });
+      if (result.canceled || !result.assets[0]) return;
+      const file = result.assets[0];
+      const fileName = file.name || file.uri.split(/[\\/]/).pop() || "work-id";
+      const lowerName = fileName.toLowerCase();
+      const mimeType = lowerName.endsWith(".pdf") ? "application/pdf" : lowerName.endsWith(".png") ? "image/png" : "image/jpeg";
+      setUploadingWorkId(true);
+      setError("");
+      const uploaded = await MobileApi.uploadDocument({ uri: file.uri, name: fileName, mimeType }, token, "bnpl-work-ids");
+      if (!uploaded.data?.url) throw new Error("Work ID was not saved. Please try again.");
+      setWorkId({ name: fileName, url: uploaded.data.url });
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "Work ID upload failed. Please try again.");
+    } finally {
+      setUploadingWorkId(false);
     }
   };
 
@@ -697,17 +745,16 @@ export default function BnplApplicationScreen({
     try {
       const finalEmployer = employerName === "Other Corporate Logistics" && customEmployerName ? customEmployerName : employerName;
       let uploadedDocuments: Array<{ type: string; fileName: string; fileUrl: string }> = [];
-      if (dashboardFile) {
-        const dashboardName = dashboardFile.name || dashboardFile.uri.split(/[\\/]/).pop() || "earning-dashboard";
-        const dashboardLowerName = dashboardName.toLowerCase();
-        const dashboardMimeType = dashboardLowerName.endsWith(".pdf") ? "application/pdf" : dashboardLowerName.endsWith(".png") ? "image/png" : "image/jpeg";
-        const uploaded = await MobileApi.uploadDocument({ uri: dashboardFile.uri, name: dashboardName, mimeType: dashboardMimeType }, token);
-        uploadedDocuments.push({ type: "earning_dashboard", fileName: dashboardFile.name, fileUrl: uploaded.data.url });
+      if (dashboardFile?.url) {
+        uploadedDocuments.push({ type: "earning_dashboard", fileName: dashboardFile.name, fileUrl: dashboardFile.url });
       }
       // Proof of address is uploaded immediately when selected. Reuse the saved
       // storage URL instead of forcing the applicant to upload it again.
       if (proofOfAddress?.url) {
         uploadedDocuments.push({ type: "utility_bill", fileName: proofOfAddress.name, fileUrl: proofOfAddress.url });
+      }
+      if (workId?.url) {
+        uploadedDocuments.push({ type: "work_id", fileName: workId.name, fileUrl: workId.url });
       }
       const res = await MobileApi.applyForLoan(
         {
@@ -716,7 +763,7 @@ export default function BnplApplicationScreen({
           bikePrice: price,
           downPayment: 0,
           loanAmount,
-          interestRate: 4,
+          interestRate: bnplParameters.monthlyInterestPercent,
           insuranceFee: 60000,
           serviceFee: 20000,
           deliveryType,
@@ -1253,11 +1300,21 @@ export default function BnplApplicationScreen({
               <View style={styles.dashboardUploadCard}>
                 <Text style={styles.inputLabel}>Earning dashboard proof</Text>
                 <Text style={styles.helperText}>Upload a clear screenshot or PDF showing recent rider or courier earnings.</Text>
-                <TouchableOpacity style={styles.uploadButton} onPress={() => void handlePickDashboard()}>
-                  <Upload size={18} color="#0A154F" />
-                  <Text style={styles.uploadButtonText}>{dashboardFile ? `Selected: ${dashboardFile.name}` : "Choose screenshot or PDF"}</Text>
+                <TouchableOpacity style={styles.uploadButton} onPress={() => void handlePickDashboard()} disabled={uploadingDashboard} accessibilityRole="button" accessibilityLabel="Upload earnings dashboard proof">
+                  {uploadingDashboard ? <ActivityIndicator color="#0A154F" /> : <Upload size={18} color="#0A154F" />}
+                  <Text style={styles.uploadButtonText}>{dashboardFile ? `Uploaded: ${dashboardFile.name}` : "Choose screenshot or PDF"}</Text>
                 </TouchableOpacity>
-                {dashboardFile && <Text style={styles.uploadSuccess}>✓ Ready to send with your application{dashboardFile.size ? ` · ${dashboardFile.size}` : ""}</Text>}
+                {dashboardFile?.url && <Text style={styles.uploadSuccess}>✓ Saved securely for your application{dashboardFile.size ? ` · ${dashboardFile.size}` : ""}</Text>}
+              </View>
+
+              <View style={styles.dashboardUploadCard}>
+                <Text style={styles.inputLabel}>Work ID</Text>
+                <Text style={styles.helperText}>If you have an employer or courier platform ID, upload a clear photo or PDF for the review team.</Text>
+                <TouchableOpacity style={styles.uploadButton} onPress={() => void handlePickWorkId()} disabled={uploadingWorkId} accessibilityRole="button" accessibilityLabel="Upload work ID">
+                  {uploadingWorkId ? <ActivityIndicator color="#0A154F" /> : <Upload size={18} color="#0A154F" />}
+                  <Text style={styles.uploadButtonText}>{workId ? `Uploaded: ${workId.name}` : "Upload work ID"}</Text>
+                </TouchableOpacity>
+                {workId && <Text style={styles.uploadSuccess}>✓ Saved securely for your application</Text>}
               </View>
 
             </View>
@@ -1489,7 +1546,7 @@ export default function BnplApplicationScreen({
 
               <Text style={styles.inputLabel}>Tenure Duration (Months)</Text>
               <View style={styles.choiceRow}>
-                {[6, 12, 18].map((t) => (
+                {[6, 12, 18].filter((t) => t <= bnplParameters.maxTenureMonths).map((t) => (
                   <TouchableOpacity
                     key={t}
                     style={[styles.choiceBtn, tenure === t && styles.choiceBtnActive]}

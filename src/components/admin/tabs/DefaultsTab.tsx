@@ -31,14 +31,7 @@ export default function DefaultsTab({
   onExecuteRecovery,
   executingAction,
 }: DefaultsTabProps) {
-  const repayments =
-    delinquentData?.repayments && delinquentData.repayments.length > 0
-      ? delinquentData.repayments
-      : [
-          { id: 'del-01', user: { firstName: 'Chinedu', lastName: 'Eze', phone: '08023456789' }, bikeName: 'DandoEv X5', amount: 48000, daysOverdue: 18, status: 'delinquent', dueDate: '2026-03-03' },
-          { id: 'del-02', user: { firstName: 'Ibrahim', lastName: 'Garki', phone: '08134567890' }, bikeName: 'DandoEv Cargo City', amount: 96000, daysOverdue: 34, status: 'defaulted', dueDate: '2026-02-15' },
-          { id: 'del-03', user: { firstName: 'Ngozi', lastName: 'Nwosu', phone: '07012345678' }, bikeName: 'DandoEv X5', amount: 32000, daysOverdue: 8, status: 'grace_period', dueDate: '2026-03-13' },
-        ];
+  const repayments = delinquentData?.repayments || [];
 
   const totalAtRisk = delinquentData?.totalAtRisk || repayments.reduce((acc, r) => acc + r.amount, 0);
 
@@ -123,10 +116,10 @@ export default function DefaultsTab({
                     <div className="font-bold text-slate-900">
                       {rep.user?.firstName} {rep.user?.lastName}
                     </div>
-                    <div className="text-xs text-slate-500 font-mono">{rep.user?.phone || '08023456789'}</div>
+                    <div className="text-xs text-slate-500 font-mono">{rep.user?.phone || 'Phone not supplied'}</div>
                   </TableCell>
                   <TableCell className="text-xs font-semibold text-slate-700">
-                    {rep.bikeName || 'DandoEv X5'}
+                    {rep.bikeName || 'Bike not recorded'}
                   </TableCell>
                   <TableCell className="font-bold text-rose-600">
                     {formatNaira(rep.amount)}
@@ -167,7 +160,7 @@ export default function DefaultsTab({
                       <Button
                         variant="outline"
                         size="sm"
-                        onClick={() => onExecuteRecovery('direct_debit_retry', 'Paystack Direct Debit Mandate', rep)}
+                        onClick={() => onExecuteRecovery('direct_debit_retry', 'Mono Direct Debit Mandate', rep)}
                         disabled={Boolean(executingAction)}
                         className="text-xs font-semibold text-[#021064] hover:bg-indigo-50 h-8"
                       >
@@ -190,6 +183,13 @@ export default function DefaultsTab({
                   </TableCell>
                 </TableRow>
               ))}
+              {repayments.length === 0 && (
+                <TableRow>
+                  <TableCell colSpan={6} className="py-10 text-center text-sm text-slate-500">
+                    No overdue repayments are currently recorded.
+                  </TableCell>
+                </TableRow>
+              )}
             </TableBody>
           </Table>
         </CardContent>

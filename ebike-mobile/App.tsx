@@ -23,14 +23,14 @@ import SplashScreen from "./src/screens/SplashScreen";
 import OnboardingScreen from "./src/screens/OnboardingScreen";
 import SignInScreen from "./src/screens/SignInScreen";
 import SignUpScreen from "./src/screens/SignUpScreen";
-import DashboardScreen from "./src/screens/DashboardScreen";
+import DashboardScreen from "./src/screens/RealDashboardScreen";
 import BikesScreen from "./src/screens/BikesScreen";
-import LoansScreen from "./src/screens/LoansScreen";
-import ProfileScreen from "./src/screens/ProfileScreen";
+import LoansScreen from "./src/screens/RealLoansScreen";
+import ProfileScreen from "./src/screens/RealProfileScreen";
 import TermsScreen from "./src/screens/TermsScreen";
 import ProductDetailScreen from "./src/screens/ProductDetailScreen";
-import KycScreen from "./src/screens/KycScreen";
-import FundWalletScreen from "./src/screens/FundWalletScreen";
+import KycScreen from "./src/screens/RealKycScreen";
+import FundWalletScreen from "./src/screens/RealWalletScreen";
 import NotificationsScreen from "./src/screens/NotificationsScreen";
 import ReportFaultScreen from "./src/screens/ReportFaultScreen";
 import BnplApplicationScreen from "./src/screens/BnplApplicationScreen";
@@ -39,7 +39,7 @@ import { addToCart, clearCart, readCart, type MobileCartItem } from "./src/lib/c
 import BottomNavBar, { TabType } from "./src/components/BottomNavBar";
 import AppErrorBoundary from "./src/components/AppErrorBoundary";
 import { usePushNotifications } from "./src/lib/usePushNotifications";
-import { demoStore, DemoProduct } from "./src/lib/demo-data";
+import { DemoProduct } from "./src/lib/product";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { supabase } from "./src/lib/supabase";
 import { MobileApi } from "./src/lib/api";
@@ -116,7 +116,7 @@ function App() {
   }, [token]);
 
   const handleNotificationTap = useCallback(() => {
-    if (token && !token.startsWith("demo-")) {
+    if (token) {
       setCurrentScreen("Notifications");
     }
   }, [token]);
@@ -154,7 +154,7 @@ function App() {
           setToken(storedToken);
           setCurrentTab("home");
           setCurrentScreen("Dashboard");
-          if (!storedToken.startsWith("demo-")) MobileApi.getProfile(storedToken).catch(() => {});
+          MobileApi.getProfile(storedToken).catch(() => {});
           return;
         }
       } catch (err) {
@@ -174,7 +174,7 @@ function App() {
   }, []);
 
   useEffect(() => {
-    if (!token || token.startsWith("demo-")) return;
+    if (!token) return;
     const subscription = AppState.addEventListener("change", (state) => {
       if (state === "active") MobileApi.getProfile(token).catch(() => {});
     });
@@ -214,7 +214,6 @@ function App() {
   const handleLogout = async () => {
     updateToken(null);
     await supabase.auth.signOut().catch(() => {});
-    demoStore.resetDemo();
     setCurrentScreen("SignIn");
   };
 
@@ -256,9 +255,8 @@ function App() {
         return (
           <DashboardScreen
             onSwitchTab={setCurrentTab}
-            token={token}
+            token={token!}
             onNavigateToNotifications={() => setCurrentScreen("Notifications")}
-            onNavigateToFundWallet={() => setCurrentScreen("FundWallet")}
             onNavigateToKyc={() => setCurrentScreen("Kyc")}
             onSelectProduct={handleOpenProductDetail}
             onResumeApplication={(product) => {
@@ -284,19 +282,18 @@ function App() {
           />
         );
       case "loans":
-        return <LoansScreen token={token} onFundWallet={() => setCurrentTab("wallet")} />;
+        return <LoansScreen token={token!} onFundWallet={() => setCurrentTab("wallet")} />;
       case "wallet":
         return (
           <FundWalletScreen
-            token={token}
+            token={token!}
             onBack={() => setCurrentTab("home")}
-            onSuccess={() => setCurrentTab("home")}
           />
         );
       case "profile":
         return (
           <ProfileScreen
-            token={token}
+            token={token!}
             onLogout={handleLogout}
             onNavigateToTerms={() => setCurrentScreen("Terms")}
             onNavigateToKyc={() => setCurrentScreen("Kyc")}
@@ -307,9 +304,8 @@ function App() {
         return (
           <DashboardScreen
             onSwitchTab={setCurrentTab}
-            token={token}
+            token={token!}
             onNavigateToNotifications={() => setCurrentScreen("Notifications")}
-            onNavigateToFundWallet={() => setCurrentScreen("FundWallet")}
             onNavigateToKyc={() => setCurrentScreen("Kyc")}
             onSelectProduct={handleOpenProductDetail}
           />
@@ -364,7 +360,7 @@ function App() {
           {currentScreen === "ProductDetail" && selectedProduct && (
             <ProductDetailScreen
               product={selectedProduct}
-              token={token}
+              token={token!}
               onBack={() => setCurrentScreen(prevScreenBeforeDetail)}
               onAddToCart={async (product) => {
                 const updatedCart = await addToCart(product);
@@ -399,7 +395,7 @@ function App() {
           {/* 3-Step KYC Userflow */}
           {currentScreen === "Kyc" && (
             <KycScreen
-              token={token}
+              token={token!}
               contactPhone={bnplIdentity.phone}
               onBack={() =>
                 selectedProduct
@@ -458,9 +454,8 @@ function App() {
           {/* Comprehensive Fund Wallet Userflow */}
           {currentScreen === "FundWallet" && (
             <FundWalletScreen
-              token={token}
+              token={token!}
               onBack={() => setCurrentScreen("Dashboard")}
-              onSuccess={() => setCurrentScreen("Dashboard")}
             />
           )}
 

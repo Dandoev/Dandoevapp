@@ -1,50 +1,41 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { withRoles, type ApiContext } from '@/lib/api-handler';
-import dbService from '@/lib/db-service';
+import prisma from '@/lib/prisma';
+import { getSystemParameters, systemParametersSchema } from '@/lib/system-parameters';
 import logger from '@/lib/logger';
 
-/**
- * GET /api/admin/config — View global platform parameters
- */
-export const GET = withRoles(
-  ['super_admin', 'finance_admin', 'compliance_officer'],
-  async (req: NextRequest, ctx: ApiContext) => {
-    try {
-      const configMap = await dbService.getSystemConfig();
-      return NextResponse.json({ success: true, data: configMap });
-    } catch (error) {
-      logger.error({ error }, 'Failed to fetch config');
-      return NextResponse.json({ error: 'Internal server error' }, { status: 500 });
-    }
+const readers = ['super_admin', 'finance_admin', 'compliance_officer'];
+
+export const GET = withRoles(readers, async () => {
+  try {
+    return NextResponse.json({ success: true, data: await getSystemParameters() });
+  } catch (error) {
+    logger.error({ error }, 'System parameters could not be loaded');
+    return NextResponse.json({ error: 'System parameters are unavailable' }, { status: 503 });
   }
-);
+});
 
-/**
- * POST /api/admin/config — Update platform parameters
- */
-export const POST = withRoles(
-  ['super_admin', 'finance_admin'],
-  async (req: NextRequest, ctx: ApiContext) => {
-    try {
-      const body = await req.json();
-
-      let updates: Record<string, string> = {};
-      if (body.key && body.value !== undefined) {
-        updates[body.key] = String(body.value);
-      } else if (typeof body === 'object') {
-        updates = body;
+export const POST = withRoles(['super_admin'], async (req: NextRequest, ctx: ApiContext) => {
+  const parsed = systemParametersSchema.safeParse(await req.json().catch(() => null));
+  if (!parsed.success) {
+    return NextResponse.json({ error: 'Invalid system parameters', details: parsed.error.flatten() }, { status: 400 });
+  }
+  try {
+    const before = await getSystemParameters();
+    await prisma.$transaction(async (tx) => {
+      for (const [key, value] of Object.entries(parsed.data)) {
+        await tx.systemConfig.upsert({ where: { key }, create: { key, value: String(value) }, update: { value: String(value) } });
       }
-
-      const updated = await dbService.updateSystemConfig(updates);
-
-      return NextResponse.json({
-        success: true,
-        message: 'System parameters updated and persisted successfully',
-        data: updated,
-      });
-    } catch (error) {
-      logger.error({ error }, 'Failed to update config');
-      return NextResponse.json({ error: 'Internal server error' }, { status: 500 });
-    }
+      await tx.auditLog.create({ data: {
+        userId: ctx.user.sub,
+        action: 'SYSTEM_PARAMETERS_UPDATED',
+        resource: 'system_config',
+        details: JSON.stringify({ before, after: parsed.data }),
+      } });
+    });
+    return NextResponse.json({ success: true, data: parsed.data });
+  } catch (error) {
+    logger.error({ error }, 'System parameters could not be saved');
+    return NextResponse.json({ error: 'System parameters were not saved' }, { status: 503 });
   }
-);
+});

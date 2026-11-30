@@ -10,7 +10,7 @@ import {
   Platform,
 } from 'react-native';
 import { Search, Zap, Gauge, Battery, ArrowRight, X, Sparkles, ShoppingCart } from 'lucide-react-native';
-import { demoStore, DemoProduct } from '../lib/demo-data';
+import { DemoProduct } from '../lib/product';
 import { getProductAsset } from '../lib/bike-assets';
 import { getLiveBikes } from '../lib/catalog';
 
@@ -25,13 +25,11 @@ interface BikesScreenProps {
 type MobileCadence = 'daily' | 'bidaily' | 'weekly' | 'monthly';
 
 export default function BikesScreen({ onSelectProduct, token, cartCount = 0, onOpenCart, onAddToCart }: BikesScreenProps) {
-  const isDemo = Boolean(token?.startsWith('demo-'));
-  const [products, setProducts] = useState<DemoProduct[]>(isDemo ? demoStore.getProducts() : []);
+  const [products, setProducts] = useState<DemoProduct[]>([]);
   const [catalogError, setCatalogError] = useState(false);
-  const [catalogLoading, setCatalogLoading] = useState(!isDemo);
+  const [catalogLoading, setCatalogLoading] = useState(true);
   const [catalogAttempt, setCatalogAttempt] = useState(0);
   useEffect(() => {
-    if (isDemo) return;
     let active = true;
     setCatalogLoading(true);
     setCatalogError(false);
@@ -50,7 +48,7 @@ export default function BikesScreen({ onSelectProduct, token, cartCount = 0, onO
         if (active) setCatalogLoading(false);
       });
     return () => { active = false; };
-  }, [isDemo, catalogAttempt]);
+  }, [catalogAttempt]);
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedCategory, setSelectedCategory] = useState<string>('All');
   const cadence: MobileCadence = 'weekly';

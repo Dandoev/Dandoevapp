@@ -3,6 +3,7 @@ import prisma from '@/lib/prisma';
 import logger from '@/lib/logger';
 import { enqueueReconciliation } from '@/lib/queue';
 import { runDailySavingsSweep, runRepaymentCollectionSweep } from '@/lib/collection-service';
+import { getSystemParameters } from '@/lib/system-parameters';
 
 /**
  * GET /api/admin/system/cron
@@ -40,13 +41,18 @@ export async function GET(req: NextRequest) {
   log.info('Daily cron job & Mono Mandate Auto-Deduction sweep started');
 
   const now = new Date();
+  let parameters;
+  try { parameters = await getSystemParameters(); }
+  catch { return NextResponse.json({ error: 'System parameters are unavailable; sweep did not run' }, { status: 503 }); }
 
   try {
     // ---- 1. Mark Overdue Repayments ----
+    const overdueCutoff = new Date(now);
+    overdueCutoff.setDate(overdueCutoff.getDate() - parameters.gracePeriodDays);
     const overdueResult = await prisma.repayment.updateMany({
       where: {
-        status: 'upcoming',
-        dueDate: { lt: now },
+        status: { in: ['upcoming', 'failed'] },
+        dueDate: { lt: overdueCutoff },
       },
       data: {
         status: 'overdue',
@@ -61,9 +67,8 @@ export async function GET(req: NextRequest) {
 
   try {
     // ---- 2. Apply Late Fees to Overdue Repayments (after grace period) ----
-    const gracePeriodDays = 3;
     const lateFeeThreshold = new Date();
-    lateFeeThreshold.setDate(lateFeeThreshold.getDate() - gracePeriodDays);
+    lateFeeThreshold.setDate(lateFeeThreshold.getDate() - parameters.gracePeriodDays);
 
     const overdueLoanRepayments = await prisma.repayment.findMany({
       where: {
@@ -73,11 +78,11 @@ export async function GET(req: NextRequest) {
       },
     });
 
-    const LATE_FEE_PERCENT = 0.05; // 5%
     let lateFeesApplied = 0;
 
     for (const repayment of overdueLoanRepayments) {
-      const lateFee = Number(repayment.amount) * LATE_FEE_PERCENT;
+      if (parameters.lateFeePercent === 0) break;
+      const lateFee = Math.round(Number(repayment.amount) * parameters.lateFeePercent) / 100;
       await prisma.repayment.update({
         where: { id: repayment.id },
         data: { lateFee },

@@ -7,7 +7,6 @@
 import { NextResponse } from 'next/server';
 import type { NextRequest } from 'next/server';
 import { createClient } from '@supabase/supabase-js';
-import { isDemoAllowed } from './lib/env';
 
 export async function proxy(request: NextRequest) {
   const requestId = request.headers.get('x-request-id') || crypto.randomUUID();
@@ -64,11 +63,7 @@ export async function proxy(request: NextRequest) {
 
   // ---- Admin Role Verification ----
   if (isAdmin && token) {
-    // Demo Token Bypass — only allowed in development/demo mode, NEVER in production
-    if (isDemoAllowed() && (token === 'demo-token-admin' || token.startsWith('demo-token-admin'))) {
-      // Allow demo admin directly for local development demo
-    } else {
-      try {
+    try {
         const supabase = createClient(
           process.env.NEXT_PUBLIC_SUPABASE_URL || '',
           process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY || ''
@@ -94,11 +89,10 @@ export async function proxy(request: NextRequest) {
         if ((pathname === '/fleet' || pathname.startsWith('/fleet/')) && !['super_admin', 'operations_admin'].includes(role)) {
           return NextResponse.redirect(new URL('/admin', request.url));
         }
-      } catch {
+    } catch {
         const url = new URL('/login', request.url);
         url.searchParams.set('redirect', pathname);
         return NextResponse.redirect(url);
-      }
     }
   }
 

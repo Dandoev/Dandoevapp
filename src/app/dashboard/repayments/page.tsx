@@ -58,7 +58,7 @@ export default function RepaymentPortalPage() {
           document.cookie
             .split('; ')
             .find((row) => row.startsWith('token='))
-            ?.split('=')[1] || 'demo-token-customer';
+            ?.split('=')[1] || '';
         const [dashRes, mandateRes] = await Promise.all([
           fetch('/api/user/dashboard', {
             headers: { Authorization: `Bearer ${token}` },

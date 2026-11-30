@@ -33,6 +33,8 @@ prisma/generated/
 *.sqlite
 *.sql
 !prisma/migrations/20261101000000_connected_fleet_foundation/migration.sql
+!prisma/migrations/20261130110000_earning_dashboard_document/migration.sql
+!prisma/migrations/20261130120000_order_preorders/migration.sql
 
 # ---- Logs ----
 logs/

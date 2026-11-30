@@ -27,13 +27,13 @@ const postHandler = withValidation(createBikeSchema, async (req, ctx) => {
       description: data.description || '',
       price: Number(data.price),
       category: data.category || 'Commercial',
-      stockQuantity: Number(data.stockQuantity || 1),
+      stockQuantity: Number(data.stockQuantity ?? 0),
       availability: data.availability as 'in_stock' | 'out_of_stock' | 'pre_order',
       bnplEligible: Boolean(data.bnplEligible),
       bnplMinDownPayment: Number(data.bnplMinDownPayment || 10),
       features: data.features || ['Dual Swappable 60V Battery', 'Hydraulic Disc Brakes', 'Anti-Theft GPS Tracker'],
       colors: data.colors || ['Black'],
-      images: ['/bikes/DandoEv_X5.jpg'],
+      images: data.images || [],
       batteryHealthSoh: 99.2,
     });
 

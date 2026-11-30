@@ -1,7 +1,7 @@
 'use client';
 
 import { useState, useEffect } from 'react';
-import { X, Loader2, Bike, CheckCircle2 } from 'lucide-react';
+import { X, Loader2, Bike, CheckCircle2, Upload } from 'lucide-react';
 import { adminFetch } from '@/lib/admin-fetch';
 
 interface BikeModalProps {
@@ -24,7 +24,9 @@ export default function BikeModal({ bike, onClose, onSave }: BikeModalProps) {
     availability: 'in_stock',
     bnplEligible: true,
     bnplMinDownPayment: '15',
+    images: [] as string[],
   });
+  const [uploadingImage, setUploadingImage] = useState(false);
 
   useEffect(() => {
     if (bike) {
@@ -39,11 +41,30 @@ export default function BikeModal({ bike, onClose, onSave }: BikeModalProps) {
         availability: bike.availability || 'in_stock',
         bnplEligible: bike.bnplEligible !== undefined ? bike.bnplEligible : true,
         bnplMinDownPayment: bike.bnplMinDownPayment ? bike.bnplMinDownPayment.toString() : '15',
+        images: Array.isArray(bike.images) ? bike.images : [],
       });
     }
   }, [bike]);
 
   const u = (field: string, value: any) => setForm((prev) => ({ ...prev, [field]: value }));
+
+  const uploadImage = async (file?: File) => {
+    if (!file) return;
+    setUploadingImage(true);
+    setError('');
+    try {
+      const formData = new FormData();
+      formData.append('file', file);
+      const response = await adminFetch('/api/admin/bikes/images', { method: 'POST', body: formData });
+      const result = await response.json();
+      if (!response.ok || !result.data?.url) throw new Error(result.error || 'Image upload failed');
+      setForm((current) => ({ ...current, images: [...current.images, result.data.url] }));
+    } catch (error) {
+      setError(error instanceof Error ? error.message : 'Image upload failed');
+    } finally {
+      setUploadingImage(false);
+    }
+  };
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -160,6 +181,26 @@ export default function BikeModal({ bike, onClose, onSave }: BikeModalProps) {
                 placeholder="e.g. DandoEv"
               />
             </div>
+            </div>
+          </section>
+
+          <section className="border-t border-slate-100 pt-7">
+            <h3 className="text-base font-extrabold text-slate-900">Product images</h3>
+            <p className="mb-4 mt-1 text-xs text-slate-500">Upload JPEG or PNG images, up to 5 MB each. The first image is the shop cover.</p>
+            <div className="flex flex-wrap gap-3">
+              {form.images.map((url, index) => (
+                <div key={`${url}-${index}`} className="relative h-28 w-28 overflow-hidden rounded-xl border border-slate-200 bg-slate-50">
+                  {/* Catalog image URLs are produced by the authenticated upload endpoint. */}
+                  {/* eslint-disable-next-line @next/next/no-img-element */}
+                  <img src={url} alt={`${form.name || 'Bike'} image ${index + 1}`} className="h-full w-full object-contain" />
+                  <button type="button" onClick={() => u('images', form.images.filter((_, i) => i !== index))} className="absolute right-1 top-1 rounded-full bg-white p-1 text-slate-700 shadow" aria-label={`Remove image ${index + 1}`}><X className="h-4 w-4" /></button>
+                </div>
+              ))}
+              {form.images.length < 8 && <label className="flex h-28 w-28 cursor-pointer flex-col items-center justify-center gap-2 rounded-xl border border-dashed border-slate-300 bg-slate-50 text-xs font-semibold text-slate-600">
+                {uploadingImage ? <Loader2 className="h-5 w-5 animate-spin" /> : <Upload className="h-5 w-5" />}
+                {uploadingImage ? 'Uploading' : 'Add image'}
+                <input type="file" accept="image/jpeg,image/png" className="sr-only" disabled={uploadingImage} onChange={(event) => { void uploadImage(event.target.files?.[0]); event.target.value = ''; }} />
+              </label>}
             </div>
           </section>
 
@@ -283,14 +324,14 @@ export default function BikeModal({ bike, onClose, onSave }: BikeModalProps) {
             <button
               type="button"
               onClick={onClose}
-              disabled={loading}
+              disabled={loading || uploadingImage}
               className="w-1/3 rounded-xl border border-slate-200 px-4 py-3 text-sm font-bold text-slate-600 transition hover:bg-slate-50"
             >
               Cancel
             </button>
             <button
               type="submit"
-              disabled={loading}
+              disabled={loading || uploadingImage}
               className="w-2/3 cursor-pointer rounded-xl bg-[#006b5b] px-4 py-3 text-sm font-bold text-white shadow-sm transition hover:bg-[#005a4c]"
             >
               {loading ? (

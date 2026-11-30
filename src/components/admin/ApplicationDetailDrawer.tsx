@@ -75,6 +75,7 @@ export default function ApplicationDetailDrawer({
   const [assessment, setAssessment] = useState<any | null>(null);
   const [sensitiveData, setSensitiveData] = useState<any | null>(null);
   const [loadingSensitive, setLoadingSensitive] = useState(false);
+  const [sensitiveError, setSensitiveError] = useState("");
   const [confirmingIdentity, setConfirmingIdentity] = useState(false);
   const [identityConfirmed, setIdentityConfirmed] = useState(false);
   const [detail, setDetail] = useState<any | null>(null);
@@ -117,6 +118,7 @@ export default function ApplicationDetailDrawer({
     if (!isOpen || !loan?.id) return;
     setDetail(null);
     setSensitiveData(null);
+    setSensitiveError("");
     setIdentityConfirmed(false);
     setActiveTab(initialTab || "cashflow");
     void refreshDetail();
@@ -144,20 +146,26 @@ export default function ApplicationDetailDrawer({
   const revealSensitiveData = async () => {
     if (!loan?.id || loadingSensitive) return;
     setLoadingSensitive(true);
+    setSensitiveError("");
     try {
       const response = await adminFetch(`/api/admin/loans/${loan.id}?reveal=1`);
       const json = await response.json();
       if (!response.ok) throw new Error(json.error || "Unable to reveal sensitive data");
-      setSensitiveData(json.data?.user || null);
+      const revealed = json.data?.user;
+      if (!revealed) throw new Error("Applicant identity details were not returned.");
+      setSensitiveData(revealed);
+      if (!revealed.bvn || !revealed.ninNumber) {
+        setSensitiveError("BVN or NIN is not on file. The applicant must submit both numbers from the identity screen before you can confirm a match.");
+      }
     } catch (error) {
-      console.error("Sensitive applicant data could not be loaded", error);
+      setSensitiveError(error instanceof Error ? error.message : "Sensitive applicant data could not be loaded.");
     } finally {
       setLoadingSensitive(false);
     }
   };
 
   const confirmIdentityManually = async () => {
-    const userId = loan?.userId || loan?.user?.id;
+    const userId = currentLoan?.userId || currentLoan?.user?.id;
     if (!userId || confirmingIdentity) return;
     if (!sensitiveData?.bvn || !sensitiveData?.ninNumber) {
       window.alert("Reveal the applicant's BVN and NIN first so you can inspect them before confirming.");
@@ -171,7 +179,7 @@ export default function ApplicationDetailDrawer({
       return;
     setConfirmingIdentity(true);
     try {
-    const response = await adminFetch(`/api/admin/identity-verification/${userId}`, { method: "POST" });
+      const response = await adminFetch(`/api/admin/identity-verification/${encodeURIComponent(userId)}`, { method: "POST" });
       const json = await response.json();
       if (!response.ok) throw new Error(json.error || "Unable to confirm identity");
       setIdentityConfirmed(true);
@@ -350,23 +358,24 @@ export default function ApplicationDetailDrawer({
               <button
                 type="button"
                 onClick={revealSensitiveData}
-                disabled={loadingSensitive || Boolean(sensitiveData)}
+                disabled={loadingSensitive}
                 className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#26fedc] text-[#0A1B46] font-extrabold hover:bg-[#6efbe7] transition disabled:opacity-50 cursor-pointer text-xs"
               >
                 {sensitiveData ? <Unlock className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
-                {loadingSensitive ? "Decrypting..." : sensitiveData ? "Decrypted" : "Reveal BVN/NIN"}
+                {loadingSensitive ? "Decrypting..." : sensitiveData ? "Refresh BVN/NIN" : "Reveal BVN/NIN"}
               </button>
 
               <button
                 type="button"
                 onClick={confirmIdentityManually}
-                disabled={confirmingIdentity || identityConfirmed}
+                disabled={confirmingIdentity || identityConfirmed || !sensitiveData?.bvn || !sensitiveData?.ninNumber}
                 className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-white/20 bg-white/10 hover:bg-white/20 text-white font-bold transition disabled:opacity-50 cursor-pointer text-xs"
               >
                 <CheckCircle2 className="w-3.5 h-3.5 text-[#26fedc]" />
                 {identityConfirmed ? "KYC Confirmed ✓" : confirmingIdentity ? "Confirming..." : "Confirm Match"}
               </button>
             </div>
+            {sensitiveError && <p role="alert" className="w-full text-xs font-semibold text-amber-200">{sensitiveError}</p>}
           </div>
         </div>
 
@@ -994,20 +1003,20 @@ export default function ApplicationDetailDrawer({
                     <div className="p-4 rounded-xl border border-emerald-100 bg-emerald-50/50">
                       <span className="text-xs font-bold text-emerald-900 block">Bank Verification Number (BVN)</span>
                       <span className="text-base font-black text-slate-900 block mt-1 font-mono">
-                        {sensitiveData?.bvn || "•••••••••••"}
+                        {sensitiveData ? (sensitiveData.bvn || "Not on file") : "•••••••••••"}
                       </span>
                       <span className="inline-flex items-center gap-1 text-[11px] font-bold text-emerald-700 mt-2">
-                        <Check className="w-3.5 h-3.5" /> NIBSS Verified
+                        {identityConfirmed ? "Manually confirmed" : "Requires review"}
                       </span>
                     </div>
 
                     <div className="p-4 rounded-xl border border-emerald-100 bg-emerald-50/50">
                       <span className="text-xs font-bold text-emerald-900 block">National Identity Number (NIN)</span>
                       <span className="text-base font-black text-slate-900 block mt-1 font-mono">
-                        {sensitiveData?.ninNumber || "•••••••••••"}
+                        {sensitiveData ? (sensitiveData.ninNumber || "Not on file") : "•••••••••••"}
                       </span>
                       <span className="inline-flex items-center gap-1 text-[11px] font-bold text-emerald-700 mt-2">
-                        <Check className="w-3.5 h-3.5" /> NIMC Verified
+                        {identityConfirmed ? "Manually confirmed" : "Requires review"}
                       </span>
                     </div>
 
@@ -1097,12 +1106,12 @@ export default function ApplicationDetailDrawer({
                           <div key={doc.id || idx} className="p-4 rounded-xl border border-slate-200 bg-slate-50 space-y-3">
                             <div className="flex items-center justify-between">
                               <span className="font-bold text-xs text-slate-900 truncate">
-                                {doc.type === "work_id"
-                                  ? "Courier Earnings Screenshot"
+                                {doc.type === "earning_dashboard"
+                                  ? "Courier Earnings Proof"
                                   : doc.type?.replace(/_/g, " ").toUpperCase() || "DOCUMENT"}
                               </span>
                               <span className="text-[10px] font-bold text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded-full border border-emerald-200">
-                                ✓ Verified
+                                {doc.verificationStatus || "pending"}
                               </span>
                             </div>
 

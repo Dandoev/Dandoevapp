@@ -452,7 +452,7 @@ export default function RealDashboardScreen({
             >
               <View style={styles.productImgWrap}>
                 <Image
-                  source={getProductAsset(product.model || product.name)}
+                  source={product.images?.[0]?.startsWith('https://') ? { uri: product.images[0] } : getProductAsset(product.model || product.name)}
                   style={styles.productImg}
                   resizeMode="contain"
                 />

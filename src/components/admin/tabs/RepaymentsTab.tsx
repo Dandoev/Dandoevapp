@@ -134,7 +134,7 @@ export default function RepaymentsTab({ loans, onOpenDetailDrawer }: RepaymentsT
               <TableRow>
                 <TableHead>Rider / Loan</TableHead>
                 <TableHead>E-Bike Model</TableHead>
-                <TableHead>Bi-Daily EMI</TableHead>
+                <TableHead>Repayment instalment</TableHead>
                 <TableHead>Total Financed</TableHead>
                 <TableHead>Locked Savings (₦)</TableHead>
                 <TableHead>Schedule Status</TableHead>

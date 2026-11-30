@@ -668,7 +668,7 @@ class DbService {
           availability: (bikeData.availability as any) || 'in_stock',
           bnplEligible: bikeData.bnplEligible ?? true,
           bnplMinDownPayment: bikeData.bnplMinDownPayment || 20,
-          stockQuantity: bikeData.stockQuantity || 1,
+          stockQuantity: bikeData.stockQuantity ?? 0,
           rating: bikeData.rating || 4.8,
           reviewCount: bikeData.reviewCount || 0,
           features: bikeData.features || [],

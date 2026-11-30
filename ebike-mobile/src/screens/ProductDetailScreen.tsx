@@ -407,7 +407,7 @@ export default function ProductDetailScreen({
             </Text>
           </View>
           <Image
-            source={getProductAsset(product.model || product.name)}
+            source={product.images?.[0]?.startsWith('https://') ? { uri: product.images[0] } : getProductAsset(product.model || product.name)}
             style={[
               styles.heroImage,
               product.id === "bike-g90" && styles.heroImageLarge,

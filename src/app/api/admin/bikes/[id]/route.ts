@@ -28,6 +28,7 @@ const putHandler = withValidation(updateBikeSchema, async (req, ctx) => {
       ...(data.bnplMinDownPayment !== undefined && { bnplMinDownPayment: Number(data.bnplMinDownPayment) }),
       ...(data.features !== undefined && { features: data.features }),
       ...(data.colors !== undefined && { colors: data.colors }),
+      ...(data.images !== undefined && { images: data.images }),
     });
 
     if (!updated) {

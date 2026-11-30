@@ -220,7 +220,7 @@ export default function BikesScreen({ onSelectProduct, token, cartCount = 0, onO
               {/* Product Image */}
               <View style={styles.imageWrapper}>
                 <Image
-                  source={getProductAsset(product.model || product.name)}
+                  source={product.images?.[0]?.startsWith('https://') ? { uri: product.images[0] } : getProductAsset(product.model || product.name)}
                   style={styles.bikeImage}
                   resizeMode="contain"
                 />

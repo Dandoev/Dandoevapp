@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   Bike,
   Plus,
@@ -17,7 +17,8 @@ import { Card, CardHeader, CardTitle, CardDescription, CardContent } from '@/com
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Table, TableHeader, TableBody, TableHead, TableRow, TableCell } from '@/components/ui/table';
-import { formatNaira, capitalize, getStatusColor } from '@/lib/utils';
+import { formatNaira } from '@/lib/utils';
+import { adminFetch } from '@/lib/admin-fetch';
 
 interface FleetTabProps {
   bikes: any[];
@@ -36,6 +37,22 @@ export default function FleetTab({
 }: FleetTabProps) {
   const [filter, setFilter] = useState<'all' | 'in_stock' | 'out_of_stock'>('all');
   const [search, setSearch] = useState('');
+  const [records, setRecords] = useState<{ orders: any[]; loans: any[] }>({ orders: [], loans: [] });
+  const [recordsError, setRecordsError] = useState('');
+  const [loadingRecords, setLoadingRecords] = useState(true);
+
+  useEffect(() => {
+    let active = true;
+    adminFetch('/api/admin/fleet-records', { cache: 'no-store' })
+      .then(async (response) => {
+        const body = await response.json();
+        if (!response.ok) throw new Error(body.error || 'Fleet records could not be loaded');
+        if (active) setRecords(body.data);
+      })
+      .catch((error) => { if (active) setRecordsError(error instanceof Error ? error.message : 'Fleet records could not be loaded'); })
+      .finally(() => { if (active) setLoadingRecords(false); });
+    return () => { active = false; };
+  }, []);
 
   const filteredBikes = bikes.filter((b) => {
     if (filter === 'in_stock' && b.stockQuantity <= 0) return false;
@@ -52,7 +69,10 @@ export default function FleetTab({
   });
 
   const totalUnits = bikes.reduce((acc, b) => acc + (b.stockQuantity || 0), 0);
-  const totalFinancedUnits = bikes.filter(b => b.availability === 'out_of_stock' || !b.stockQuantity).length;
+  const paidOrders = records.orders.filter((order) => order.status !== 'pending');
+  const soldUnits = paidOrders.filter((order) => !order.isPreorder).reduce((sum, order) => sum + order.quantity, 0);
+  const assignedUnits = records.loans.filter((loan) => Boolean(loan.bikeSerialNumber)).length;
+  const preorderUnits = records.orders.filter((order) => order.isPreorder).reduce((sum, order) => sum + order.quantity, 0);
 
   return (
     <div className="space-y-6 animate-in fade-in duration-200">
@@ -68,33 +88,33 @@ export default function FleetTab({
               <Bike className="h-5 w-5" />
             </div>
           </div>
-          <p className="text-xs text-slate-500 mt-2">Available across Lagos &amp; Abuja fulfillment hubs</p>
+          <p className="text-xs text-slate-500 mt-2">Current product inventory</p>
         </Card>
 
         <Card className="p-5">
           <div className="flex items-center justify-between">
             <div>
-              <p className="text-xs font-medium text-slate-500 uppercase tracking-wider">Swappable Battery Packs</p>
-              <h3 className="text-2xl font-bold text-teal-700 mt-1">{totalUnits * 2} Packs</h3>
+              <p className="text-xs font-medium text-slate-500 uppercase tracking-wider">Sold outright</p>
+              <h3 className="text-2xl font-bold text-teal-700 mt-1">{soldUnits} bikes</h3>
             </div>
             <div className="rounded-lg p-2.5 bg-teal-50 text-teal-700">
               <BatteryCharging className="h-5 w-5" />
             </div>
           </div>
-          <p className="text-xs text-slate-500 mt-2">Dual 48V/60V fast-swapping Li-ion standard</p>
+          <p className="text-xs text-slate-500 mt-2">Paid, non-preorder bike orders</p>
         </Card>
 
         <Card className="p-5">
           <div className="flex items-center justify-between">
             <div>
-              <p className="text-xs font-medium text-slate-500 uppercase tracking-wider">BNPL Active Allocation</p>
-              <h3 className="text-2xl font-bold text-emerald-700 mt-1">94%</h3>
+              <p className="text-xs font-medium text-slate-500 uppercase tracking-wider">Assigned / preordered</p>
+              <h3 className="text-2xl font-bold text-emerald-700 mt-1">{assignedUnits} / {preorderUnits}</h3>
             </div>
             <div className="rounded-lg p-2.5 bg-emerald-50 text-emerald-700">
               <Zap className="h-5 w-5" />
             </div>
           </div>
-          <p className="text-xs text-slate-500 mt-2">Fleet utilization on active delivery financing</p>
+          <p className="text-xs text-slate-500 mt-2">Bike serials assigned / preorder units requested</p>
         </Card>
       </div>
 
@@ -150,7 +170,7 @@ export default function FleetTab({
                 <TableHead>Category</TableHead>
                 <TableHead>Cash Price</TableHead>
                 <TableHead>Stock Level</TableHead>
-                <TableHead>Battery System</TableHead>
+                <TableHead>Battery</TableHead>
                 <TableHead>BNPL Status</TableHead>
                 <TableHead className="text-right">Actions</TableHead>
               </TableRow>
@@ -173,8 +193,8 @@ export default function FleetTab({
                   <TableRow key={bike.id}>
                     <TableCell>
                       <div className="flex items-center gap-3">
-                        <div className="h-10 w-10 rounded-lg bg-slate-100 flex items-center justify-center text-[#021064]">
-                          <Bike className="h-5 w-5" />
+                        <div className="h-10 w-10 overflow-hidden rounded-lg bg-slate-100 flex items-center justify-center text-[#021064]">
+                          {bike.images?.[0] ? <img src={bike.images[0]} alt="" className="h-full w-full object-contain" /> : <Bike className="h-5 w-5" />}
                         </div>
                         <div>
                           <div className="font-bold text-slate-900">{bike.name}</div>
@@ -206,7 +226,7 @@ export default function FleetTab({
                     <TableCell>
                       <div className="flex items-center gap-1.5 text-xs text-teal-800 font-medium">
                         <BatteryCharging className="h-3.5 w-3.5 text-teal-600" />
-                        <span>Dual Swappable (60V)</span>
+                        <span>{bike.batteryCapacity ? `${bike.batteryCapacity} Wh` : 'Not specified'}</span>
                       </div>
                     </TableCell>
                     <TableCell>
@@ -243,6 +263,32 @@ export default function FleetTab({
             </TableBody>
           </Table>
         </CardContent>
+      </Card>
+      <Card className="p-5">
+        <h3 className="text-lg font-bold text-slate-900">Sold, assigned &amp; preordered bikes</h3>
+        <p className="mb-4 text-sm text-slate-500">Live customer records from paid orders and approved BNPL assignments. Pending preorders are shown separately.</p>
+        {loadingRecords ? <p className="text-sm text-slate-500">Loading records…</p> : recordsError ? <p role="alert" className="text-sm text-red-700">{recordsError}</p> : (
+          <div className="overflow-x-auto">
+            <table className="w-full min-w-[650px] text-left text-sm">
+              <thead><tr className="border-b text-xs uppercase tracking-wide text-slate-500"><th className="py-3">Bike</th><th>Customer</th><th>Record</th><th>Status</th><th>Quantity / serial</th><th>Date</th></tr></thead>
+              <tbody>
+                {records.orders.map((order) => <tr key={`order-${order.id}`} className="border-b border-slate-100">
+                  <td className="py-3 font-semibold">{order.items.length ? order.items.map((item: any) => `${item.bike?.name || 'Bike'} ×${item.quantity}`).join(', ') : order.bike?.name}</td>
+                  <td>{order.user.firstName} {order.user.lastName}<span className="block text-xs text-slate-500">{order.user.email}</span></td>
+                  <td>{order.isPreorder ? 'Preorder' : 'Outright sale'}</td><td className="capitalize">{order.status === 'pending' ? 'Awaiting payment' : order.status}</td>
+                  <td>{order.quantity}</td><td>{new Date(order.createdAt).toLocaleDateString()}</td>
+                </tr>)}
+                {records.loans.map((loan) => <tr key={`loan-${loan.id}`} className="border-b border-slate-100">
+                  <td className="py-3 font-semibold">{loan.bike.name}</td>
+                  <td>{loan.user.firstName} {loan.user.lastName}<span className="block text-xs text-slate-500">{loan.user.email}</span></td>
+                  <td>BNPL assignment</td><td className="capitalize">{loan.status}</td>
+                  <td>{loan.bikeSerialNumber || 'Serial pending'}</td><td>{loan.approvedAt ? new Date(loan.approvedAt).toLocaleDateString() : '—'}</td>
+                </tr>)}
+                {!records.orders.length && !records.loans.length && <tr><td colSpan={6} className="py-8 text-center text-slate-500">No paid bike orders, assignments, or preorders yet.</td></tr>}
+              </tbody>
+            </table>
+          </div>
+        )}
       </Card>
     </div>
   );

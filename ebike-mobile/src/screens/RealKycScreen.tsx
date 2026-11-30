@@ -5,6 +5,7 @@ import {
   ScrollView,
   StyleSheet,
   Text,
+  TextInput,
   TouchableOpacity,
   View,
 } from "react-native";
@@ -39,6 +40,10 @@ export default function RealKycScreen({
   const [message, setMessage] = useState<string | null>(null);
   const [addressDocument, setAddressDocument] = useState<any | null>(null);
   const [uploadingAddress, setUploadingAddress] = useState(false);
+  const [identityNumbersOnFile, setIdentityNumbersOnFile] = useState({ bvn: false, nin: false });
+  const [bvn, setBvn] = useState("");
+  const [nin, setNin] = useState("");
+  const [savingIdentity, setSavingIdentity] = useState(false);
   const refresh = useCallback(async () => {
     setLoading(true);
     try {
@@ -48,6 +53,7 @@ export default function RealKycScreen({
       setStatus(profile?.faceVerified === true ? "verified" : profile?.kycStatus === "failed" ? "failed" : "pending");
       setStage(profile?.kycStage || "identity_lookup");
       setNextAction(profile?.kycNextAction || "verify_identity");
+      setIdentityNumbersOnFile(profile?.identityNumbersOnFile || { bvn: false, nin: false });
       if (profile?.proofOfAddress?.fileUrl) {
         setAddressDocument({
           ...profile.proofOfAddress,
@@ -153,6 +159,25 @@ export default function RealKycScreen({
     }
   };
   const verified = status === "verified";
+  const saveMissingIdentity = async () => {
+    if (!/^\d{11}$/.test(bvn) || !/^\d{11}$/.test(nin)) {
+      setMessage("Enter an 11-digit BVN and NIN for the missing fields.");
+      return;
+    }
+    setSavingIdentity(true);
+    setMessage(null);
+    try {
+      await MobileApi.submitIdentityForReview({ bvn, nin }, token);
+      setBvn("");
+      setNin("");
+      await refresh();
+      setMessage("Identity numbers saved securely for admin review. The face check remains recorded separately.");
+    } catch (error) {
+      setMessage(error instanceof Error ? error.message : "Could not save identity numbers. Please retry.");
+    } finally {
+      setSavingIdentity(false);
+    }
+  };
   return (
     <ScrollView style={styles.screen} contentContainerStyle={styles.content}>
       <TouchableOpacity
@@ -210,6 +235,17 @@ export default function RealKycScreen({
           </>
         )}
       </View>
+      {verified && (!identityNumbersOnFile.bvn || !identityNumbersOnFile.nin) && (
+        <View style={styles.addressCard}>
+          <Text style={styles.addressTitle}>Complete identity details</Text>
+          <Text style={styles.addressBody}>Mono confirmed your face check but did not return both identity numbers. Enter your BVN and NIN for manual admin review. This does not mark the numbers as verified.</Text>
+          <TextInput style={styles.identityInput} value={bvn} onChangeText={setBvn} placeholder="11-digit BVN" keyboardType="number-pad" maxLength={11} accessibilityLabel="BVN" />
+          <TextInput style={styles.identityInput} value={nin} onChangeText={setNin} placeholder="11-digit NIN" keyboardType="number-pad" maxLength={11} accessibilityLabel="NIN" />
+          <TouchableOpacity style={[styles.uploadButton, savingIdentity && styles.disabled]} onPress={() => void saveMissingIdentity()} disabled={savingIdentity} accessibilityRole="button">
+            {savingIdentity ? <ActivityIndicator color="#102152" /> : <Text style={styles.uploadButtonText}>Save for admin review</Text>}
+          </TouchableOpacity>
+        </View>
+      )}
       {verified && <View style={styles.addressCard}>
         <Text style={styles.addressTitle}>Proof of address</Text>
         <Text style={styles.addressBody}>Upload a recent utility bill, bank statement, tenancy document, or official correspondence showing your residential address.</Text>
@@ -345,6 +381,7 @@ const styles = StyleSheet.create({
   addressCard: { backgroundColor: "#FFFFFF", borderRadius: 20, padding: 20, borderWidth: 1, borderColor: "#DDE8ED", marginTop: 14 },
   addressTitle: { color: "#102152", fontFamily: "PlusJakartaSans_700Bold", fontSize: 17 },
   addressBody: { color: "#607384", fontFamily: 'Inter_500Medium', fontSize: 15, lineHeight: 20, marginTop: 7 },
+  identityInput: { marginTop: 12, borderWidth: 1, borderColor: "#CAD8E2", borderRadius: 12, paddingHorizontal: 14, minHeight: 48, color: "#102152", fontSize: 16, backgroundColor: "#FFFFFF" },
   uploadButton: { minHeight: 48, borderRadius: 13, backgroundColor: "#DDF7F0", alignItems: "center", justifyContent: "center", paddingHorizontal: 14, marginTop: 14 },
   uploadButtonText: { color: "#102152", fontFamily: "Inter_600SemiBold", fontSize: 16 },
   pendingText: { color: "#117F78", fontFamily: "Inter_600SemiBold", fontSize: 14, lineHeight: 18, marginTop: 9 },

@@ -87,6 +87,7 @@ enum GuarantorStatus {
 }
 
 enum DocumentType {
+  earning_dashboard
   national_id
   passport
   drivers_license
@@ -409,6 +410,7 @@ model Order {
   totalAmount     Decimal       @db.Decimal(15, 2)
   paymentMethod   PaymentMethod
   status          OrderStatus   @default(pending)
+  isPreorder      Boolean       @default(false)
   deliveryType    String?       @default("pickup")
   deliveryFee     Decimal?      @default(0) @db.Decimal(15, 2)
   insuranceFee    Decimal?      @default(0) @db.Decimal(15, 2)

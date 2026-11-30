@@ -371,7 +371,7 @@ function DemoDashboardScreen({
             >
               <View style={styles.featuredImgWrapper}>
                 <Image
-                  source={getProductAsset(product.model || product.name || product.id)}
+                  source={product.images?.[0]?.startsWith('https://') ? { uri: product.images[0] } : getProductAsset(product.model || product.name || product.id)}
                   style={styles.featuredImg}
                   resizeMode="contain"
                 />

@@ -128,7 +128,7 @@ export const createLoanSchema = z.object({
   })).optional(),
   // Documents
   documents: z.array(z.object({
-    type: z.enum(['national_id', 'passport', 'drivers_license', 'bvn_slip', 'utility_bill', 'bank_statement', 'selfie', 'signature', 'work_id']),
+    type: z.enum(['earning_dashboard', 'national_id', 'passport', 'drivers_license', 'bvn_slip', 'utility_bill', 'bank_statement', 'selfie', 'signature', 'work_id']),
     fileUrl: z.string(),
     fileName: z.string().max(255),
   })).optional(),
@@ -188,6 +188,7 @@ export const createBikeSchema = z.object({
   bnplMinDownPayment: z.number().min(0).max(100).default(0),
   features: z.array(z.string()).optional(),
   colors: z.array(z.string()).optional(),
+  images: z.array(z.string().max(2048).refine((value) => value.startsWith('/bikes/') || /^https:\/\/[^\s]+$/i.test(value), 'Use an uploaded image or a bike catalog image')).max(8).optional(),
 });
 
 export const updateBikeSchema = createBikeSchema.partial();

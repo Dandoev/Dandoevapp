@@ -195,8 +195,8 @@ export default function ApplicationsTab({
                       <div className="font-bold text-[#021064] mt-0.5">{formatNaira(loan.totalAmount || loan.loanAmount || 0)}</div>
                     </div>
                     <div>
-                      <div className="text-[11px] text-slate-500 font-medium">Bi-Daily EMI</div>
-                      <div className="font-bold text-slate-900 mt-0.5">{formatNaira(Math.round(Number(loan.monthlyRepayment || 0) / 15))} / 2 days</div>
+                      <div className="text-[11px] text-slate-500 font-medium">Weekly instalment</div>
+                      <div className="font-bold text-slate-900 mt-0.5">{formatNaira(Math.round(Number(loan.monthlyRepayment || 0) / 4))} / week</div>
                     </div>
                     <div>
                       <div className="text-[11px] text-slate-500 font-medium">Credit Risk Tier</div>

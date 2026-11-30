@@ -51,6 +51,7 @@ export const POST = withAuth(
           const bikeItems: Array<{ bike: any; quantity: number }> = [];
           let bikeUnitPrice = 0;
           let bikeTotal = 0;
+          let isPreorder = false;
 
           // ---- 1. Verify bike if provided ----
           const requestedBikeItems = data.items?.length ? data.items : data.bikeId ? [{ bikeId: data.bikeId, quantity: data.quantity }] : [];
@@ -62,9 +63,11 @@ export const POST = withAuth(
                 resolvedBike = await prisma.bike.findFirst({ where: { OR: [{ model: { equals: modelMatch, mode: 'insensitive' } }, { name: { contains: modelMatch, mode: 'insensitive' } }] } });
               }
               if (!resolvedBike) return NextResponse.json({ error: 'Bike not found' }, { status: 404 });
-              if (resolvedBike.availability !== 'in_stock' || resolvedBike.stockQuantity < requested.quantity) {
+              if (resolvedBike.availability === 'out_of_stock' ||
+                  (resolvedBike.availability === 'in_stock' && resolvedBike.stockQuantity < requested.quantity)) {
                 return NextResponse.json({ error: `${resolvedBike.name} is not available in the requested quantity` }, { status: 409 });
               }
+              if (resolvedBike.availability === 'pre_order') isPreorder = true;
               bikeItems.push({ bike: resolvedBike, quantity: requested.quantity });
               bikeTotal += Number(resolvedBike.price) * requested.quantity;
             }
@@ -168,6 +171,7 @@ export const POST = withAuth(
           const order = await prisma.$transaction(async (tx: TxClient) => {
             // Decrement bike stock if applicable with strict stock availability check
             for (const item of bikeItems) {
+              if (item.bike.availability === 'pre_order') continue;
               const bikeUpdate = await tx.bike.updateMany({ where: { id: item.bike.id, stockQuantity: { gte: item.quantity } }, data: { stockQuantity: { decrement: item.quantity } } });
               if (bikeUpdate.count === 0) throw new Error(`${item.bike.name} is no longer in stock in the requested quantity`);
             }
@@ -197,6 +201,7 @@ export const POST = withAuth(
                 totalAmount,
                 paymentMethod: data.paymentMethod,
                 status: 'pending',
+                isPreorder,
                 deliveryType,
                 deliveryFee,
                 insuranceFee,

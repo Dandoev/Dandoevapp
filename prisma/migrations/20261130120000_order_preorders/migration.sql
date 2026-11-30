@@ -1,0 +1,1 @@
+ALTER TABLE "orders" ADD COLUMN "isPreorder" BOOLEAN NOT NULL DEFAULT false;

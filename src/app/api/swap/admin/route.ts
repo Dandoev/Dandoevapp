@@ -6,7 +6,7 @@ import {reconcileSwap,refundFailedWalletSwap,syncCabinets,verifySwapPayment} fro
 
 const readers=['super_admin','operations_admin','finance_admin'];
 export const GET=withRoles(readers,async()=>{
- try{const [cabinets,orders]=await Promise.all([prisma.swapCabinet.findMany({orderBy:{name:'asc'},include:{tiers:true}}),prisma.swapPurchase.findMany({orderBy:{createdAt:'desc'},take:100,include:{cabinet:{select:{name:true}}}})]);return NextResponse.json({cabinets,orders,configured:{yunku:!!process.env.YUNKU_APP_ID&&!!process.env.YUNKU_API_KEY,operations:process.env.YUNKU_OPERATIONS_ENABLED==='true',payments:process.env.SWAP_PAYMENTS_ENABLED==='true'}});}catch{return NextResponse.json({error:'Swap records unavailable. Apply the swap migration and check the database.'},{status:503});}
+ try{const [cabinets,orders]=await Promise.all([prisma.swapCabinet.findMany({orderBy:{name:'asc'},include:{tiers:true}}),prisma.swapPurchase.findMany({orderBy:{createdAt:'desc'},take:100,include:{cabinet:{select:{name:true}}}})]);return NextResponse.json({cabinets,orders,configured:{yunku:!!process.env.YUNKU_APP_ID&&!!process.env.YUNKU_API_KEY,operations:process.env.YUNKU_OPERATIONS_ENABLED==='true',payments:process.env.SWAP_PAYMENTS_ENABLED==='true'&&!!process.env.PAYSTACK_SECRET_KEY}});}catch{return NextResponse.json({error:'Swap records unavailable. Apply the swap migration and check the database.'},{status:503});}
 });
 const input=z.discriminatedUnion('action',[
  z.object({action:z.literal('sync'),page:z.number().int().positive().default(1)}),

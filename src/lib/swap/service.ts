@@ -1,6 +1,6 @@
 import prisma from '@/lib/prisma';
 import {createHmac} from 'node:crypto';
-import {initiateMonoPayment,isMonoProductConfigured,verifyMonoPayment} from '@/lib/mono';
+import {initializePaystackTransaction,verifyPaystackTransaction} from '@/lib/paystack';
 import {providerRows,swapOutcome,yunku} from './yunku';
 import {postLedgerEntries} from '@/lib/ledger';
 
@@ -45,7 +45,7 @@ export async function quoteSwap(userId:string,cabinetId:string,batterySn:string)
 }
 
 export async function checkoutSwap(userId:string,cabinetId:string,batterySn:string,requestKey:string){
- if(process.env.SWAP_PAYMENTS_ENABLED!=='true'||!isMonoProductConfigured('payments'))throw new Error('Swap payments are not enabled');
+ if(process.env.SWAP_PAYMENTS_ENABLED!=='true'||!process.env.PAYSTACK_SECRET_KEY)throw new Error('Swap Paystack payments are not enabled');
  if(process.env.YUNKU_OPERATIONS_ENABLED!=='true')throw new Error('Swap cabinet operations are not enabled');
  const origin=process.env.SWAP_PUBLIC_URL;if(!origin?.startsWith('https://'))throw new Error('Swap payment return URL is not configured');
  const [user,cabinet]=await Promise.all([prisma.user.findUnique({where:{id:userId}}),prisma.swapCabinet.findUnique({where:{id:cabinetId}})]);
@@ -64,9 +64,9 @@ export async function checkoutSwap(userId:string,cabinetId:string,batterySn:stri
  });
  const {order}=claim;if(!claim.created)return order;
  try{
-  const payment=await initiateMonoPayment({amount:order.amountKobo/100,type:'onetime-debit',reference:order.id,description:`DandoEv battery swap at ${quote.cabinet.name}`,customer:{name:`${user.firstName} ${user.lastName}`,email:user.email},redirect_url:`${origin.replace(/\/$/,'')}/swap-payment-return`});
-  if(!payment.payment_link.startsWith('https://'))throw new Error('Invalid Mono checkout URL');
-  return await prisma.swapPurchase.update({where:{id:order.id},data:{paymentUrl:payment.payment_link,paymentStatus:'pending'}});
+  const payment=await initializePaystackTransaction({email:user.email,amount:order.amountKobo,reference:order.id,metadata:{type:'battery_swap',swapPurchaseId:order.id,cabinetId:quote.cabinet.id},callback_url:`${origin.replace(/\/$/,'')}/swap-payment-return?reference=${encodeURIComponent(order.id)}`});
+  if(!payment.authorization_url.startsWith('https://'))throw new Error('Invalid Paystack checkout URL');
+  return await prisma.swapPurchase.update({where:{id:order.id},data:{paymentUrl:payment.authorization_url,paymentStatus:'pending',paymentMethod:'paystack'}});
  }catch{await prisma.swapPurchase.update({where:{id:order.id},data:{paymentStatus:'unknown'}});throw new Error('Payment initialization needs reconciliation; do not start a second payment');}
 }
 
@@ -94,11 +94,11 @@ export async function paySwapFromWallet(userId:string,cabinetId:string,batterySn
 export async function verifySwapPayment(id:string){
  const order=await prisma.swapPurchase.findUniqueOrThrow({where:{id}});
  if(order.paymentStatus==='paid')return order;
- if(!isMonoProductConfigured('payments'))throw new Error('Mono payments are not configured');
- const result=await verifyMonoPayment(order.id);
+ if(!process.env.PAYSTACK_SECRET_KEY)throw new Error('Paystack payments are not configured');
+ const result=await verifyPaystackTransaction(order.id);
  if(result.reference!==order.id)throw new Error('Payment reference mismatch');
- if(result.status==='successful'&&(result.currency!=='NGN'||Math.round(result.amount*100)!==order.amountKobo))throw new Error('Payment amount or currency mismatch');
- await prisma.swapPurchase.updateMany({where:{id,paymentStatus:{not:'paid'}},data:{paymentStatus:result.status==='successful'?'paid':result.status}});
+ if(result.status==='success'&&(result.currency!=='NGN'||result.amount!==order.amountKobo))throw new Error('Payment amount or currency mismatch');
+ await prisma.swapPurchase.updateMany({where:{id,paymentStatus:{not:'paid'}},data:{paymentStatus:result.status==='success'?'paid':result.status}});
  return prisma.swapPurchase.findUniqueOrThrow({where:{id}});
 }
 

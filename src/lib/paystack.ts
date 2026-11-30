@@ -44,6 +44,7 @@ export interface PaystackTransaction {
   reference: string;
   amount: number;
   status: string;
+  currency: string;
   authorization: PaystackAuthorization;
   customer: {
     customer_code: string;

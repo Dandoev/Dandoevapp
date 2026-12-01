@@ -1,11 +1,11 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useEffect, useState, Suspense } from 'react';
 import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
 import { CheckCircle2, XCircle, Loader2 } from 'lucide-react';
 
-export default function CheckoutCallbackPage() {
+function CheckoutCallbackPageContent() {
     const searchParams = useSearchParams();
     const reference = searchParams.get('reference');
     const [status, setStatus] = useState<'verifying' | 'success' | 'failed'>('verifying');
@@ -103,5 +103,13 @@ export default function CheckoutCallbackPage() {
                 )}
             </div>
         </div>
+    );
+}
+
+export default function CheckoutCallbackPage() {
+    return (
+        <Suspense fallback={null}>
+            <CheckoutCallbackPageContent />
+        </Suspense>
     );
 }

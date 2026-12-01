@@ -4,6 +4,7 @@ import * as Device from 'expo-device';
 import * as Notifications from 'expo-notifications';
 import Constants from 'expo-constants';
 import { supabase } from '../lib/supabase';
+import { apiUrl } from './config';
 
 Notifications.setNotificationHandler({
   handleNotification: async () => ({
@@ -55,9 +56,7 @@ async function syncTokenWithBackend(token: string) {
   if (!session) return;
 
   try {
-    const API_BASE = Platform.OS === 'android' ? 'http://10.0.2.2:3000' : 'http://localhost:3000';
-    
-    await fetch(`${API_BASE}/api/user/push-token`, {
+    await fetch(apiUrl('/api/user/push-token'), {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',

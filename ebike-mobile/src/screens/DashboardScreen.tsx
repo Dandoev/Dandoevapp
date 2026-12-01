@@ -1,8 +1,8 @@
 import React, { useEffect, useState } from 'react';
-import { View, Text, StyleSheet, TouchableOpacity, ScrollView, Platform, ActivityIndicator } from 'react-native';
+import { View, Text, StyleSheet, TouchableOpacity, ScrollView, ActivityIndicator } from 'react-native';
+import { ChevronRight, Trash2 } from 'lucide-react-native';
 import { supabase } from '../lib/supabase';
-
-const API_BASE = Platform.OS === 'android' ? 'http://10.0.2.2:3000' : 'http://localhost:3000';
+import { apiUrl } from '../lib/config';
 
 import { ScreenType } from '../../App';
 
@@ -16,7 +16,7 @@ export default function DashboardScreen({ navigateTo, token, setToken }: { navig
     const fetchSavings = async () => {
       setLoading(true);
       try {
-        const res = await fetch(`${API_BASE}/api/wallet/savings`, {
+        const res = await fetch(apiUrl('/api/wallet/savings'), {
           headers: { 'Authorization': `Bearer ${token}` }
         });
         if (res.ok) {
@@ -152,6 +152,17 @@ export default function DashboardScreen({ navigateTo, token, setToken }: { navig
         </View>
       </View>
 
+      <View style={styles.card}>
+        <Text style={styles.cardTitle}>Account Settings</Text>
+        <TouchableOpacity style={styles.settingsRow} onPress={() => navigateTo('DeleteAccount')}>
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
+            <Trash2 size={18} color="#EF4444" />
+            <Text style={styles.deleteAccountText}>Delete Account</Text>
+          </View>
+          <ChevronRight size={18} color="#9CA3AF" />
+        </TouchableOpacity>
+      </View>
+
     </ScrollView>
   );
 }
@@ -175,5 +186,7 @@ const styles = StyleSheet.create({
   bikeInfo: { padding: 16, flex: 1 },
   bikeName: { fontSize: 16, fontWeight: '700', fontFamily: 'InterTight_700Bold', color: '#111827', marginBottom: 4 },
   bikePrice: { fontSize: 14, color: '#4B5563', fontWeight: '500', fontFamily: 'InterTight_500Medium' },
-  bikeMonthly: { fontSize: 12, color: '#10B981', fontWeight: '700', fontFamily: 'InterTight_700Bold', marginTop: 4 }
+  bikeMonthly: { fontSize: 12, color: '#10B981', fontWeight: '700', fontFamily: 'InterTight_700Bold', marginTop: 4 },
+  settingsRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', paddingVertical: 12, borderTopWidth: 1, borderTopColor: '#F3F4F6' },
+  deleteAccountText: { fontSize: 15, color: '#EF4444', fontWeight: '600', fontFamily: 'InterTight_600SemiBold' }
 });

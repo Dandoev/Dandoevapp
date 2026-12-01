@@ -9,6 +9,9 @@ export interface JwtPayload {
   sub: string;      // user ID (Supabase UUID)
   email: string;
   role: string;
+  // Profile hints from signup metadata — used only to create a missing profile.
+  firstName?: string;
+  lastName?: string;
 }
 
 /**
@@ -24,6 +27,8 @@ export async function verifySupabaseToken(token: string): Promise<JwtPayload | n
     sub: user.id,
     email: user.email || '',
     role: (user.app_metadata?.role as string) || 'customer',
+    firstName: typeof user.user_metadata?.firstName === 'string' ? user.user_metadata.firstName : undefined,
+    lastName: typeof user.user_metadata?.lastName === 'string' ? user.user_metadata.lastName : undefined,
   };
 }
 

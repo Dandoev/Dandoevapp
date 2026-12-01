@@ -6,10 +6,10 @@ import Link from 'next/link';
 import { mockLoans, mockBikes, mockDashboardStats, mockAuditLogs } from '@/lib/mock-data';
 import { formatNaira, formatDate, capitalize, getStatusColor, timeAgo } from '@/lib/utils';
 import { APP_NAME } from '@/lib/constants';
-import { LayoutDashboard, ClipboardList, Bike, Wallet, AlertTriangle, TrendingUp, Users, Zap, X, Menu, XCircle, Mail, Scale, MessageSquare, UserCheck, Lock, Calendar, CheckCircle, Clock, BarChart2, Star } from 'lucide-react';
+import { LayoutDashboard, ClipboardList, Bike, Wallet, AlertTriangle, TrendingUp, Users, Zap, X, Menu, XCircle, Mail, Scale, MessageSquare, UserCheck, Lock, Calendar, CheckCircle, Clock, BarChart2, Star, UserX } from 'lucide-react';
 import BikeModal from '@/components/admin/BikeModal';
 
-type Tab = 'overview' | 'applications' | 'bikes' | 'payments' | 'defaults' | 'reports' | 'users' | 'settings' | 'reconciliation' | 'compliance' | 'activity';
+type Tab = 'overview' | 'applications' | 'bikes' | 'payments' | 'defaults' | 'reports' | 'users' | 'settings' | 'reconciliation' | 'compliance' | 'deletions' | 'activity';
 
 export default function AdminDashboard() {
     const [activeTab, setActiveTab] = useState<Tab>('overview');
@@ -32,6 +32,8 @@ export default function AdminDashboard() {
     const [userList, setUserList] = useState<any[]>([]);
     const [reconData, setReconData] = useState<any>({ logs: [], settlements: [] });
     const [kycDocs, setKycDocs] = useState<any[]>([]);
+    const [deletionRequests, setDeletionRequests] = useState<any[]>([]);
+    const [deletionActionId, setDeletionActionId] = useState<string | null>(null);
     const [auditLogs, setAuditLogs] = useState<any[]>([]);
     const [statsLoading, setStatsLoading] = useState(true);
 
@@ -74,6 +76,36 @@ export default function AdminDashboard() {
                 setKycDocs(d.data);
             }
         } catch (e) {}
+    };
+
+    const fetchDeletionRequests = async () => {
+        try {
+            const r = await fetch('/api/admin/deletion-requests?status=pending');
+            if (r.ok) {
+                const d = await r.json();
+                setDeletionRequests(d.data);
+            }
+        } catch (e) {}
+    };
+
+    const reviewDeletionRequest = async (id: string, body: Record<string, string>) => {
+        setDeletionActionId(id);
+        try {
+            const res = await fetch(`/api/admin/deletion-requests/${id}`, {
+                method: 'PATCH',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify(body)
+            });
+            const d = await res.json().catch(() => ({}));
+            if (!res.ok) {
+                const details = Array.isArray(d.blockers) ? '\n\n' + d.blockers.map((b: any) => `• ${b.message}`).join('\n') : '';
+                alert(`${d.error || 'Action failed'}${details}`);
+            }
+            fetchDeletionRequests();
+            fetchAuditLogs();
+        } finally {
+            setDeletionActionId(null);
+        }
     };
 
     const fetchAuditLogs = async () => {
@@ -164,6 +196,7 @@ export default function AdminDashboard() {
         fetchUserList();
         fetchReconData();
         fetchKycDocs();
+        fetchDeletionRequests();
         fetchAuditLogs();
     }, []);
 
@@ -186,6 +219,7 @@ export default function AdminDashboard() {
         { id: 'overview', icon: <LayoutDashboard size={18} />, label: 'Dashboard' },
         { id: 'applications', icon: <ClipboardList size={18} />, label: 'Applications' },
         { id: 'compliance', icon: <UserCheck size={18} />, label: 'Compliance' },
+        { id: 'deletions', icon: <UserX size={18} />, label: 'Account Deletions' },
         { id: 'bikes', icon: <Bike size={18} />, label: 'Bikes' },
         { id: 'payments', icon: <Wallet size={18} />, label: 'Payments' },
         { id: 'reconciliation', icon: <Scale size={18} />, label: 'Reconciliation' },
@@ -271,6 +305,7 @@ export default function AdminDashboard() {
                                 {activeTab === 'users' && 'Manage customer accounts'}
                                 {activeTab === 'reconciliation' && 'Monitor payment settlements and matching'}
                                 {activeTab === 'compliance' && 'Verify customer identity documents'}
+                                {activeTab === 'deletions' && 'Review customer account deletion requests'}
                                 {activeTab === 'activity' && 'System audit trail and security logs'}
                                 {activeTab === 'settings' && 'Manage Global System Parameters'}
                             </p>
@@ -827,6 +862,82 @@ export default function AdminDashboard() {
                                     </div>
                                 </div>
                             ))}
+                        </div>
+                    </div>
+                )}
+
+                {/* ========== ACCOUNT DELETIONS TAB ========== */}
+                {activeTab === 'deletions' && (
+                    <div className="animate-fade-in">
+                        <div className="flex flex-col gap-4">
+                            {deletionRequests.length === 0 && <div className="text-center py-10 text-gray-400">No pending account deletion requests.</div>}
+                            {deletionRequests.map((r: any) => {
+                                const blockers: any[] = r.eligibility?.blockers || [];
+                                const summary = r.eligibility?.summary;
+                                const busy = deletionActionId === r.id;
+                                return (
+                                    <div key={r.id} className="card card-elevated" style={{ padding: '1.5rem' }}>
+                                        <div className="flex justify-between items-start" style={{ gap: '1rem', flexWrap: 'wrap' }}>
+                                            <div>
+                                                <h4 style={{ fontWeight: 700 }}>{r.user.firstName} {r.user.lastName}</h4>
+                                                <p style={{ fontSize: 'var(--text-sm)', color: 'var(--gray-500)' }}>
+                                                    {r.user.email}{r.user.phone ? ` · ${r.user.phone}` : ''}
+                                                </p>
+                                                <p style={{ fontSize: 'var(--text-xs)', color: 'var(--gray-400)', marginTop: '0.25rem' }}>
+                                                    Requested {timeAgo(r.requestedAt)} · Customer since {formatDate(r.user.createdAt)}
+                                                </p>
+                                            </div>
+                                            <div className="flex gap-2">
+                                                <button
+                                                    disabled={busy || blockers.length > 0}
+                                                    title={blockers.length > 0 ? 'Resolve the issues below before approving' : 'Permanently delete this account'}
+                                                    onClick={() => {
+                                                        if (confirm(`Permanently delete ${r.user.firstName} ${r.user.lastName}'s account? This cannot be undone.`)) {
+                                                            reviewDeletionRequest(r.id, { action: 'approve' });
+                                                        }
+                                                    }}
+                                                    className="btn btn-danger btn-sm">{busy ? 'Working…' : 'Approve & Delete'}</button>
+                                                <button
+                                                    disabled={busy}
+                                                    onClick={() => {
+                                                        const reason = prompt('Reason for rejecting (sent to the customer):', blockers.map((b: any) => b.message).join(' '));
+                                                        if (reason) reviewDeletionRequest(r.id, { action: 'reject', rejectionReason: reason });
+                                                    }}
+                                                    className="btn btn-ghost btn-sm">Reject</button>
+                                            </div>
+                                        </div>
+
+                                        {r.reason && (
+                                            <p style={{ marginTop: '1rem', fontSize: 'var(--text-sm)', color: 'var(--gray-600)' }}>
+                                                <strong>Customer&apos;s reason:</strong> {r.reason}
+                                            </p>
+                                        )}
+
+                                        {summary && (
+                                            <div className="flex gap-4" style={{ marginTop: '1rem', flexWrap: 'wrap', fontSize: 'var(--text-sm)' }}>
+                                                <span>Owed: <strong>{formatNaira(summary.outstandingAmount)}</strong></span>
+                                                <span>Overdue installments: <strong>{summary.overdueInstallments}</strong></span>
+                                                <span>Open loans: <strong>{summary.openLoans.length}</strong></span>
+                                                <span>Wallet: <strong>{formatNaira(summary.mainBalance + summary.lockedSaving)}</strong></span>
+                                                <span>Status: <span className={`badge ${getStatusColor(summary.customerStatus || '')}`}>{capitalize(summary.customerStatus || 'unknown')}</span></span>
+                                            </div>
+                                        )}
+
+                                        <div style={{ marginTop: '1rem', padding: '0.75rem 1rem', borderRadius: 'var(--radius-lg)', background: blockers.length > 0 ? '#FEF2F2' : '#ECFDF5', color: blockers.length > 0 ? '#991B1B' : '#065F46', fontSize: 'var(--text-sm)' }}>
+                                            {blockers.length > 0 ? (
+                                                <>
+                                                    <strong>Cannot approve yet:</strong>
+                                                    <ul style={{ margin: '0.25rem 0 0 1.25rem', listStyle: 'disc' }}>
+                                                        {blockers.map((b: any) => <li key={b.code}>{b.message}</li>)}
+                                                    </ul>
+                                                </>
+                                            ) : (
+                                                <strong>Clear — no money owed, no open loans, not in default, empty wallet.</strong>
+                                            )}
+                                        </div>
+                                    </div>
+                                );
+                            })}
                         </div>
                     </div>
                 )}

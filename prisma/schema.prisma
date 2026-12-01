@@ -123,6 +123,13 @@ enum DailySavingStatus {
   missed
 }
 
+enum DeletionRequestStatus {
+  pending    // submitted by the user, awaiting admin review
+  completed  // approved by an admin and the account was deleted
+  rejected   // declined by an admin (e.g. outstanding balance)
+  cancelled  // withdrawn by the user
+}
+
 // ---- Models ----
 
 model User {
@@ -179,6 +186,7 @@ model User {
   guarantorsCreated Guarantor[]    @relation("ApplicantGuarantors")
   wallet            Wallet?
   guarantorAccount  Guarantor?    @relation("GuarantorUser")
+  deletionRequests  AccountDeletionRequest[]
 
   @@index([email])
   @@index([role])
@@ -546,6 +554,27 @@ model DailySaving {
   @@index([userId])
   @@index([loanId])
   @@map("daily_savings")
+}
+
+// ---- Account Deletion (App Store 5.1.1(v), admin-reviewed) ----
+
+model AccountDeletionRequest {
+  id              String                @id @default(uuid())
+  userId          String
+  status          DeletionRequestStatus @default(pending)
+  reason          String?               // optional reason given by the user
+  rejectionReason String?               // shown to the user when rejected
+  adminNotes      String?
+  reviewedBy      String?               // admin user ID
+  reviewedAt      DateTime?
+  requestedAt     DateTime              @default(now())
+  completedAt     DateTime?
+
+  user User @relation(fields: [userId], references: [id])
+
+  @@index([userId])
+  @@index([status])
+  @@map("account_deletion_requests")
 }
 
 // ---- Ledger & Wallet ----

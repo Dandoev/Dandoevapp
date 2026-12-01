@@ -6,9 +6,10 @@ import SignUpScreen from './src/screens/SignUpScreen';
 import DashboardScreen from './src/screens/DashboardScreen';
 import TermsScreen from './src/screens/TermsScreen';
 import SplashScreen from './src/screens/SplashScreen';
+import DeleteAccountScreen from './src/screens/DeleteAccountScreen';
 import { usePushNotifications } from './src/lib/usePushNotifications';
 
-export type ScreenType = 'SignIn' | 'SignUp' | 'Dashboard' | 'Terms';
+export type ScreenType = 'SignIn' | 'SignUp' | 'Dashboard' | 'Terms' | 'DeleteAccount';
 
 export default function App() {
   const [currentScreen, setCurrentScreen] = useState<ScreenType>('SignIn');
@@ -59,6 +60,7 @@ export default function App() {
       {currentScreen === 'SignUp' && <SignUpScreen navigateTo={navigateTo} setToken={setToken} />}
       {currentScreen === 'Dashboard' && <DashboardScreen navigateTo={navigateTo} token={token} setToken={setToken} />}
       {currentScreen === 'Terms' && <TermsScreen onBack={() => navigateTo('SignUp')} />}
+      {currentScreen === 'DeleteAccount' && <DeleteAccountScreen navigateTo={navigateTo} token={token} setToken={setToken} />}
     </SafeAreaView>
   );
 }

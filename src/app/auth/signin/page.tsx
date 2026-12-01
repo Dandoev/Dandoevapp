@@ -1,6 +1,6 @@
 'use client';
 
-import { useState } from 'react';
+import { useState, Suspense } from 'react';
 import Link from 'next/link';
 import { APP_NAME } from '@/lib/constants';
 
@@ -9,7 +9,7 @@ import { User, Eye, EyeOff, Lock } from 'lucide-react';
 
 import { useSearchParams } from 'next/navigation';
 
-export default function SignInPage() {
+function SignInPageContent() {
     const router = useRouter();
     const searchParams = useSearchParams();
     const redirectTo = searchParams.get('redirect') || '/dashboard';
@@ -147,5 +147,13 @@ export default function SignInPage() {
                 </div>
             </div>
         </div>
+    );
+}
+
+export default function SignInPage() {
+    return (
+        <Suspense fallback={null}>
+            <SignInPageContent />
+        </Suspense>
     );
 }

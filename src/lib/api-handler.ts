@@ -12,6 +12,7 @@ import { checkRateLimit, rateLimitResponse, type RateLimitConfig } from './rate-
 import { validateRequest } from './validate';
 import { checkIdempotencyKey, storeIdempotencyResponse } from './idempotency';
 import { createRequestLogger } from './logger';
+import { ensureUserProfile } from './user-profile';
 import { ZodSchema } from 'zod';
 import crypto from 'crypto';
 
@@ -43,16 +44,24 @@ export function withAuth(handler: ApiHandler): (req: NextRequest, nextCtx?: any)
       );
     }
 
+    let payload: JwtPayload | null = null;
     try {
-      const payload = await verifySupabaseToken(token);
-      if (!payload) throw new Error('Invalid token');
-      return handler(req, { user: payload, requestId, params: nextCtx?.params });
+      payload = await verifySupabaseToken(token);
     } catch {
+      payload = null;
+    }
+
+    if (!payload) {
       return NextResponse.json(
         { error: 'Invalid or expired session' },
         { status: 401 }
       );
     }
+
+    // Logins created outside /api/auth/signup (e.g. mobile) need a profile row.
+    await ensureUserProfile(payload);
+
+    return handler(req, { user: payload, requestId, params: nextCtx?.params });
   };
 }
 

@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { verifySupabaseToken, extractBearerToken } from '@/lib/auth';
 import prisma from '@/lib/prisma';
+import { ensureUserProfile } from '@/lib/user-profile';
 
 export async function GET(req: NextRequest) {
   try {
@@ -15,6 +16,8 @@ export async function GET(req: NextRequest) {
     if (!decoded) {
       return NextResponse.json({ error: 'Invalid or expired session' }, { status: 401 });
     }
+
+    await ensureUserProfile(decoded);
 
     const user = await prisma.user.findUnique({
       where: { id: decoded.sub },

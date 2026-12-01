@@ -69,3 +69,31 @@ export async function uploadFile(
     provider: 'mock'
   };
 }
+
+const STORAGE_BUCKET = 'dandoev-docs';
+
+/**
+ * Delete previously uploaded files, given the public URLs returned by uploadFile().
+ * URLs that don't belong to our Supabase bucket (e.g. mock uploads) are skipped.
+ * Best effort: returns the number of files removed and never throws.
+ */
+export async function deleteStoredFiles(fileUrls: string[]): Promise<number> {
+  const marker = `/storage/v1/object/public/${STORAGE_BUCKET}/`;
+  const paths = fileUrls
+    .map((url) => {
+      const idx = url.indexOf(marker);
+      return idx === -1 ? null : decodeURIComponent(url.slice(idx + marker.length));
+    })
+    .filter((p): p is string => !!p);
+
+  if (paths.length === 0) return 0;
+
+  try {
+    const { data, error } = await supabaseAdmin.storage.from(STORAGE_BUCKET).remove(paths);
+    if (error) throw error;
+    return data?.length ?? 0;
+  } catch (error: any) {
+    console.error('Supabase file deletion error:', error.message);
+    return 0;
+  }
+}

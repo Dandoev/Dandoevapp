@@ -314,7 +314,10 @@ export const POST = withAuth(
             return created;
           });
 
-          notifyLoanSubmitted(loan.id).catch((err) =>
+          // Complete the initial invite dispatch before acknowledging the
+          // application so SMS/email delivery is not abandoned if the request
+          // worker is recycled immediately after returning the response.
+          await notifyLoanSubmitted(loan.id).catch((err) =>
             logger.warn({ err: err.message, loanId: loan.id }, "Failed to dispatch loan submitted notifications")
           );
 

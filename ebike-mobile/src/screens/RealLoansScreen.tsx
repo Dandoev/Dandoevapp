@@ -9,6 +9,7 @@ import {
   View,
   RefreshControl,
   Linking,
+  Share,
 } from "react-native";
 import { MobileApi } from "../lib/api";
 import * as WebBrowser from "expo-web-browser";
@@ -25,6 +26,9 @@ type Guarantor = {
   fullName: string;
   status: string;
   inviteExpiresAt?: string;
+  inviteUrl?: string;
+  inviteDeliveryStatus?: string;
+  inviteDeliveryChannel?: string;
 };
 type Transaction = {
   id: string;
@@ -258,10 +262,27 @@ export default function RealLoansScreen({ token, onFundWallet }: { token: string
                 <Text style={styles.title}>Guarantor verification</Text>
                 {loan.guarantors.map((guarantor) => (
                   <View key={guarantor.id} style={styles.guarantorRow}>
-                    <Text style={styles.body}>{guarantor.fullName}</Text>
-                    <Text style={styles.guarantorStatus}>
-                      {guarantor.status.replace(/_/g, " ")}
-                    </Text>
+                    <View style={styles.guarantorDetails}>
+                      <Text style={styles.body}>{guarantor.fullName}</Text>
+                      <Text style={styles.deliveryStatus}>
+                        Invite: {(guarantor.inviteDeliveryStatus || "pending").replace(/_/g, " ")}
+                        {guarantor.inviteDeliveryChannel ? ` · ${guarantor.inviteDeliveryChannel.replace(/,/g, " + ")}` : ""}
+                      </Text>
+                    </View>
+                    <View style={styles.guarantorActions}>
+                      <Text style={styles.guarantorStatus}>
+                        {guarantor.status.replace(/_/g, " ")}
+                      </Text>
+                      {!!guarantor.inviteUrl && guarantor.status !== "accepted" && (
+                        <TouchableOpacity
+                          style={styles.shareInviteAction}
+                          onPress={() => void Share.share({ message: `DandoEv guarantor verification link for ${guarantor.fullName}: ${guarantor.inviteUrl}` })}
+                          accessibilityLabel={`Share ${guarantor.fullName}'s guarantor invitation`}
+                        >
+                          <Text style={styles.shareInviteActionText}>Share link</Text>
+                        </TouchableOpacity>
+                      )}
+                    </View>
                   </View>
                 ))}
               </View>
@@ -474,6 +495,26 @@ const styles = StyleSheet.create({
     paddingVertical: 8,
     borderBottomWidth: 1,
     borderBottomColor: "#EDF2FA",
+  },
+  guarantorDetails: { flex: 1, paddingRight: 12 },
+  guarantorActions: { alignItems: "flex-end", gap: 6 },
+  deliveryStatus: {
+    color: "#7A879B",
+    fontFamily: "Inter_500Medium",
+    fontSize: 12,
+    marginTop: 3,
+    textTransform: "capitalize",
+  },
+  shareInviteAction: {
+    backgroundColor: "#EEF0FF",
+    borderRadius: 8,
+    paddingHorizontal: 10,
+    paddingVertical: 7,
+  },
+  shareInviteActionText: {
+    color: "#2E3192",
+    fontFamily: "Inter_700Bold",
+    fontSize: 12,
   },
   guarantorStatus: {
     color: "#117F78",

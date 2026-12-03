@@ -122,7 +122,7 @@ export const createLoanSchema = z.object({
   // Guarantors (submitted separately)
   guarantors: z.array(z.object({
     fullName: z.string().min(2).max(200).trim(),
-    email: z.string().email().optional().or(z.literal('')),
+    email: z.string().email('Enter a valid guarantor email address').max(254).trim(),
     phone: z.string().min(7).max(20).trim(),
     relationship: z.string().min(2).max(50).trim(),
   })).optional(),

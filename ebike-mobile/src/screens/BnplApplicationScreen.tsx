@@ -722,10 +722,11 @@ export default function BnplApplicationScreen({
     const valid = guarantors.every(
       (g) =>
         g.fullName.trim().length >= 2 &&
+        /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(g.email.trim()) &&
         /^\+?\d{7,15}$/.test(g.phone.replace(/[\s()-]/g, "")) &&
         g.relationship.trim().length >= 2,
     );
-    return valid ? null : "Please provide names, phone numbers, and relationships for both guarantors.";
+    return valid ? null : "Please provide a valid name, email address, phone number, and relationship for both guarantors.";
   };
 
   const updateGuarantor = (index: number, key: keyof Guarantor, value: string) => {
@@ -740,6 +741,8 @@ export default function BnplApplicationScreen({
     if (personalError) { setStep(0); setError(personalError); return; }
     const bankError = validateStep2();
     if (bankError) { setStep(2); setError(bankError); return; }
+    const guarantorError = validateStep3();
+    if (guarantorError) { setStep(3); setError(guarantorError); return; }
     setBusy(true);
     setError("");
     try {
@@ -840,7 +843,7 @@ export default function BnplApplicationScreen({
             <Text style={styles.successSub}>
               Your BNPL application for{" "}
               <Text style={{ fontWeight: "800", color: "#0A154F" }}>{submittedLoan.bikeName}</Text>{" "}
-              has been securely logged. Guarantor verification SMS & WhatsApp notices are being dispatched.
+              has been securely logged. Guarantor verification links are being dispatched by SMS and email.
             </Text>
 
             <View style={styles.refPill}>
@@ -860,7 +863,7 @@ export default function BnplApplicationScreen({
               <Users size={18} color="#2E3192" />
               <Text style={styles.cardTitle}>Guarantor Verification</Text>
             </View>
-            <Text style={styles.helperText}>Links sent to both nominated guarantors for digital sign-off:</Text>
+            <Text style={styles.helperText}>Links are sent by SMS and email. You can also copy or share each secure link directly:</Text>
             {submittedLoan.guarantors.map((g, idx) => (
               <View key={idx} style={styles.guarantorItem}>
                 <View style={styles.guarantorAvatar}>
@@ -1614,7 +1617,7 @@ export default function BnplApplicationScreen({
                 </View>
               </View>
               <Text style={styles.bodyText}>
-                Guarantors will receive an automated SMS & WhatsApp verification request. No upfront collateral required from them.
+                Each guarantor will receive the secure verification link by SMS and email. You can also copy or share the link after submitting.
               </Text>
             </View>
 
@@ -1638,6 +1641,18 @@ export default function BnplApplicationScreen({
                   keyboardType="phone-pad"
                   value={g.phone}
                   onChangeText={(v) => updateGuarantor(i, "phone", v)}
+                />
+
+                <Text style={styles.inputLabel}>Email Address</Text>
+                <TextInput
+                  style={styles.input}
+                  placeholder="guarantor@example.com"
+                  placeholderTextColor="#94A3B8"
+                  keyboardType="email-address"
+                  autoCapitalize="none"
+                  autoCorrect={false}
+                  value={g.email}
+                  onChangeText={(v) => updateGuarantor(i, "email", v)}
                 />
 
                 <Text style={styles.inputLabel}>Relationship</Text>

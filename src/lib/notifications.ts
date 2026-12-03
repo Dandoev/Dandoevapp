@@ -777,32 +777,61 @@ export async function notifyLoanSubmitted(loanId: string) {
       );
     }
 
-    // 4. Guarantor invite delivery: SMS, then WhatsApp, then email fallback.
+    // 4. Guarantor invite delivery: always attempt SMS and email. WhatsApp is
+    // retained as a fallback when the transactional SMS route fails.
     for (const guarantor of loan.guarantors) {
       if (!guarantor.inviteUrl) continue;
-      const message = `[DandoEv] ${customerName} listed you as a guarantor for ${bikeName}. Complete verification securely: ${guarantor.inviteUrl}`;
-      let channel: string | null = null;
+      const inviteUrl = guarantor.inviteUrl;
+      const message = `[DandoEv] ${customerName} listed you as a guarantor for ${bikeName}. Complete verification securely: ${inviteUrl}`;
+      const successfulChannels: string[] = [];
       const deliveryErrors: string[] = [];
-      try {
-        if (!guarantor.phone) throw new Error('No guarantor phone number');
-        await sendSms(guarantor.phone, message); channel = 'sms';
-      } catch (err) {
-        deliveryErrors.push(`sms: ${err instanceof Error ? err.message : 'unknown error'}`);
+
+      const smsDelivery = (async () => {
         try {
           if (!guarantor.phone) throw new Error('No guarantor phone number');
-          await sendWhatsApp(guarantor.phone, message); channel = 'whatsapp';
-        } catch (whatsappError) {
-          deliveryErrors.push(`whatsapp: ${whatsappError instanceof Error ? whatsappError.message : 'unknown error'}`);
-          if (guarantor.email) {
-            try {
-              await sendEmail(guarantor.email, 'DandoEv guarantor verification required', `<p>${message}</p>`); channel = 'email';
-            } catch (emailError) {
-              deliveryErrors.push(`email: ${emailError instanceof Error ? emailError.message : 'unknown error'}`);
-            }
+          await sendSms(guarantor.phone, message);
+          successfulChannels.push('sms');
+        } catch (smsError) {
+          deliveryErrors.push(`sms: ${smsError instanceof Error ? smsError.message : 'unknown error'}`);
+          try {
+            if (!guarantor.phone) throw new Error('No guarantor phone number');
+            await sendWhatsApp(guarantor.phone, message);
+            successfulChannels.push('whatsapp');
+          } catch (whatsappError) {
+            deliveryErrors.push(`whatsapp: ${whatsappError instanceof Error ? whatsappError.message : 'unknown error'}`);
           }
         }
-      }
-      await prisma.guarantor.update({ where: { id: guarantor.id }, data: channel ? { inviteDeliveryStatus: 'sent', inviteDeliveryChannel: channel, inviteSentAt: new Date(), inviteFailedAt: null, inviteFailureReason: null } : { inviteDeliveryStatus: 'failed', inviteFailedAt: new Date(), inviteFailureReason: deliveryErrors.join('; ').slice(0, 1000) || 'SMS, WhatsApp and email delivery failed' } });
+      })();
+
+      const emailDelivery = (async () => {
+        try {
+          if (!guarantor.email) throw new Error('No guarantor email address');
+          const escapeHtml = (value: string) => value.replace(/[<>&"']/g, (char) => ({ '<': '&lt;', '>': '&gt;', '&': '&amp;', '"': '&quot;', "'": '&#39;' })[char] || char);
+          const safeUrl = inviteUrl.replace(/"/g, '&quot;');
+          await sendEmail(
+            guarantor.email,
+            `${customerName} invited you to be a DandoEv guarantor`,
+            `<div style="font-family:Arial,sans-serif;max-width:600px;margin:auto;color:#0A154F"><h2>DandoEv guarantor verification</h2><p>Hello ${escapeHtml(guarantor.fullName)},</p><p><strong>${escapeHtml(customerName)}</strong> listed you as a guarantor for ${escapeHtml(bikeName)}. Review the request, verify your identity, and provide your consent using the secure link below.</p><p style="margin:28px 0"><a href="${safeUrl}" style="background:#2E3192;color:#fff;padding:14px 22px;border-radius:10px;text-decoration:none;font-weight:700">Review guarantor request</a></p><p style="font-size:13px;color:#64748B">If the button does not open, copy this link into your browser:<br><a href="${safeUrl}">${escapeHtml(inviteUrl)}</a></p><p style="font-size:12px;color:#64748B">Do not forward this private verification link. If you do not know the applicant, ignore this message and contact DandoEv support.</p></div>`,
+          );
+          successfulChannels.push('email');
+        } catch (emailError) {
+          deliveryErrors.push(`email: ${emailError instanceof Error ? emailError.message : 'unknown error'}`);
+        }
+      })();
+
+      await Promise.all([smsDelivery, emailDelivery]);
+      const bothRequiredChannelsSent = successfulChannels.includes('sms') && successfulChannels.includes('email');
+      const deliveryStatus = successfulChannels.length === 0 ? 'failed' : bothRequiredChannelsSent ? 'sent' : 'partial';
+      await prisma.guarantor.update({
+        where: { id: guarantor.id },
+        data: {
+          inviteDeliveryStatus: deliveryStatus,
+          inviteDeliveryChannel: successfulChannels.join(',') || null,
+          inviteSentAt: successfulChannels.length > 0 ? new Date() : null,
+          inviteFailedAt: deliveryStatus === 'failed' ? new Date() : null,
+          inviteFailureReason: deliveryErrors.length > 0 ? deliveryErrors.join('; ').slice(0, 1000) : null,
+        },
+      });
     }
 
     // 5. Admin / Underwriter Alert

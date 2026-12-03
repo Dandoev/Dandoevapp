@@ -9,7 +9,7 @@
 	<key>PLIST_VERSION</key>
 	<string>1</string>
 	<key>BUNDLE_ID</key>
-	<string>com.dandoev.app</string>
+	<string>com.dandoev.mobile</string>
 	<key>PROJECT_ID</key>
 	<string>dandoev</string>
 	<key>STORAGE_BUCKET</key>
@@ -25,6 +25,6 @@
 	<key>IS_SIGNIN_ENABLED</key>
 	<true></true>
 	<key>GOOGLE_APP_ID</key>
-	<string>1:922750137872:ios:2c11e08b2d36939b65fc95</string>
+	<string>1:922750137872:ios:aeb45d3b84f5709565fc95</string>
 </dict>
 </plist>

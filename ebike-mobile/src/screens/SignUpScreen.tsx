@@ -25,6 +25,7 @@ export default function SignUpScreen() {
   const [email, setEmail] = useState('');
   const [phone, setPhone] = useState('');
   const [password, setPassword] = useState('');
+  const [confirm, setConfirm] = useState('');
   const [accepted, setAccepted] = useState(false);
   const [loading, setLoading] = useState(false);
   const [errors, setErrors] = useState<Record<string, string>>({});
@@ -38,6 +39,7 @@ export default function SignUpScreen() {
     if (lastName.trim().length < 2) e.lastName = 'Enter your last name';
     if (!/^\S+@\S+\.\S+$/.test(email.trim())) e.email = 'Enter a valid email address';
     if (password.length < 8) e.password = 'Use at least 8 characters';
+    else if (confirm !== password) e.confirm = "The passwords don't match";
     setErrors(e);
     if (Object.keys(e).length) return;
     if (!accepted) {
@@ -108,6 +110,9 @@ export default function SignUpScreen() {
               <Text style={{ fontFamily: font.medium, fontSize: 12, color: meterColor, marginTop: 6 }}>{pw.label}</Text>
             </View>
           ) : null}
+          <Field label="Confirm password" value={confirm} onChangeText={t => { setConfirm(t); if (errors.confirm) setErrors({ ...errors, confirm: '' }); }}
+            placeholder="Type it again" secure autoCapitalize="none" autoComplete="new-password" textContentType="newPassword"
+            error={errors.confirm || (confirm.length >= password.length && confirm && confirm !== password ? "The passwords don't match" : undefined)} />
           <Checkbox checked={accepted} onChange={setAccepted}>
             <Text style={{ fontFamily: font.regular, fontSize: 13.5, lineHeight: 19, color: c.ink2 }}>
               I agree to the <Text onPress={() => nav.push('Terms')} style={{ color: c.brandOnSurface, fontFamily: font.semibold }}>Terms &amp; Conditions</Text> and Privacy Policy.

@@ -5,7 +5,7 @@ import { sendEmail } from '../resend';
 import { sendSms } from '../termii';
 
 export async function processNotificationJob(job: Job) {
-  const { userId, type, title, message, channels = ['email'], inApp = true, payload } = job.data as {
+  const { userId, type, title, message, channels = ['email'], inApp = true, payload, to } = job.data as {
     userId: string;
     type: string;
     title: string;
@@ -13,9 +13,23 @@ export async function processNotificationJob(job: Job) {
     channels?: ('email' | 'sms' | 'push' | 'whatsapp')[];
     inApp?: boolean;
     payload?: Record<string, unknown>;
+    to?: { email?: string | null; phone?: string | null };
   };
 
-  logger.info({ jobId: job.id, userId, type }, 'Processing notification job');
+  logger.info({ jobId: job.id, userId, type, direct: !!to }, 'Processing notification job');
+
+  // Someone without an account here (e.g. a guarantor): email / SMS / WhatsApp only.
+  if (to) {
+    for (const channel of channels) {
+      if (channel === 'email' && to.email) await sendEmail(to.email, title, message);
+      if (channel === 'sms' && to.phone) await sendSms(to.phone, message);
+      if (channel === 'whatsapp' && to.phone) {
+        const { sendWhatsApp } = await import('../termii');
+        await sendWhatsApp(to.phone, message);
+      }
+    }
+    return;
+  }
 
   try {
     // 1. Fetch user to get email/phone

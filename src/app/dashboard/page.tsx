@@ -1,7 +1,7 @@
 'use client';
 
 import Link from 'next/link';
-import { mockLoans, mockRepayments, mockOrders, mockBikes } from '@/lib/mock-data';
+import { mockLoans, mockRepayments, mockOrders } from '@/lib/mock-data';
 import { formatNaira, formatDate, capitalize, getStatusColor } from '@/lib/utils';
 import { APP_NAME } from '@/lib/constants';
 import { Wallet, Calendar, CheckCircle, Bike, ClipboardList, Phone, Settings, Zap, Package, Receipt } from 'lucide-react';

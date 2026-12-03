@@ -3,6 +3,7 @@ import logger from './logger';
 import { lockSavings, debitWalletForRepayment } from './wallet';
 import { chargePaystackAuthorization } from './paystack';
 import { enqueueNotification } from './queue';
+import { naira } from './customer-notice';
 
 /**
  * Sweeps all pending DailySaving records for a given date (default today).
@@ -187,9 +188,9 @@ export async function collectRepaymentById(repayment: any) {
             await enqueueNotification({
                 userId: user.id,
                 type: 'payment_success',
-                title: 'Loan Repayment Successful',
-                message: `Your installment #${repayment.installmentNumber} of ${amount} was successfully debited from your wallet.`,
-                channels: ['email', 'whatsapp']
+                title: 'Payment received',
+                message: `${naira(amount)} was taken from your wallet for payment ${repayment.installmentNumber} on your plan. Thank you.`,
+                channels: ['push', 'email', 'whatsapp']
             });
             return { success: true, method: 'wallet' };
         }
@@ -215,9 +216,9 @@ export async function collectRepaymentById(repayment: any) {
                     await enqueueNotification({
                         userId: user.id,
                         type: 'payment_success',
-                        title: 'Loan Repayment Successful',
-                        message: `Your installment #${repayment.installmentNumber} of ${amount} was successfully charged to your card.`,
-                        channels: ['email', 'whatsapp']
+                        title: 'Payment received',
+                        message: `${naira(amount)} was charged to your card for payment ${repayment.installmentNumber} on your plan. Thank you.`,
+                        channels: ['push', 'email', 'whatsapp']
                     });
                     return { success: true, method: 'card' };
                 } else {
@@ -240,9 +241,9 @@ export async function collectRepaymentById(repayment: any) {
         await enqueueNotification({
             userId: user.id,
             type: 'payment_failed',
-            title: 'Action Required: Loan Repayment Failed',
-            message: `We were unable to collect your installment of ${amount}. Please fund your wallet or update your card to avoid late fees.`,
-            channels: ['email', 'whatsapp', 'sms']
+            title: "We couldn't take your payment",
+            message: `We couldn't collect your ${naira(amount)} payment. Top up your wallet or update your card in the app to avoid a late fee.`,
+            channels: ['push', 'email', 'whatsapp', 'sms']
         });
 
         return { success: false, status: newStatus };

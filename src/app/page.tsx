@@ -2,14 +2,15 @@
 
 import { useState, useEffect } from 'react';
 import Link from 'next/link';
-import { mockBikes } from '@/lib/mock-data';
+import { useCatalogue } from '@/lib/catalogue';
 import { formatNaira, calculateEMI } from '@/lib/utils';
 import { BNPL_CONFIG, APP_NAME } from '@/lib/constants';
 import { ShieldCheck, Bike, Star, Zap, Battery, Gauge, Lock, CheckCircle, Truck, Search, FileText } from 'lucide-react';
 
 export default function HomePage() {
   const [mounted, setMounted] = useState(false);
-  const featuredBikes = mockBikes.slice(0, 3);
+  const catalogue = useCatalogue();
+  const featuredBikes = catalogue.data.slice(0, 3);
 
   useEffect(() => { setMounted(true); }, []);
 
@@ -153,6 +154,10 @@ export default function HomePage() {
             </div>
             <Link href="/bikes" className="btn btn-outline btn-sm hide-mobile">View All →</Link>
           </div>
+          {catalogue.loading && <div style={{ color: 'var(--gray-500)', padding: '2rem 0' }}>Loading bikes…</div>}
+          {!catalogue.loading && featuredBikes.length === 0 && (
+            <div style={{ color: 'var(--gray-500)', padding: '2rem 0' }}>{catalogue.error ? 'Bikes could not be loaded right now. Please refresh the page.' : 'New bikes are coming soon.'}</div>
+          )}
           <div className="grid grid-3" style={{ gap: 'var(--space-6)' }}>
             {featuredBikes.map((bike) => {
               const monthlyEMI = calculateEMI(

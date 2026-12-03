@@ -36,8 +36,8 @@ export async function runRepaymentReminders() {
             await enqueueNotification({
                 userId: repayment.userId,
                 type: 'repayment_reminder',
-                title: 'Upcoming Repayment 💳',
-                message: `Friendly reminder: Your bi-daily installment of ₦${Number(repayment.amount).toLocaleString()} is due tomorrow (${repayment.dueDate.toLocaleDateString()}). Please ensure your wallet is funded.`,
+                title: 'Payment due tomorrow',
+                message: `Your ₦${Number(repayment.amount).toLocaleString()} payment is due tomorrow, ${repayment.dueDate.toLocaleDateString('en-NG', { weekday: 'long', day: 'numeric', month: 'long' })}. Top up your wallet today so it's paid automatically.`,
                 channels: ['push', 'email']
             });
         }

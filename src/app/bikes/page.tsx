@@ -2,7 +2,7 @@
 
 import { useState, useMemo } from 'react';
 import Link from 'next/link';
-import { mockBikes } from '@/lib/mock-data';
+import { useCatalogue } from '@/lib/catalogue';
 import { formatNaira, calculateEMI, capitalize } from '@/lib/utils';
 import { BNPL_CONFIG, APP_NAME, BIKE_CATEGORIES } from '@/lib/constants';
 import { Zap, Battery, Gauge, Star } from 'lucide-react';
@@ -11,9 +11,10 @@ import type { BikeFilters } from '@/lib/types';
 export default function BikeCatalogPage() {
     const [filters, setFilters] = useState<BikeFilters>({});
     const [showFilters, setShowFilters] = useState(false);
+    const catalogue = useCatalogue();
 
     const filteredBikes = useMemo(() => {
-        let bikes = [...mockBikes];
+        let bikes = [...catalogue.data];
         if (filters.search) {
             const s = filters.search.toLowerCase();
             bikes = bikes.filter(b => b.name.toLowerCase().includes(s) || b.brand.toLowerCase().includes(s) || b.category.toLowerCase().includes(s));
@@ -28,7 +29,7 @@ export default function BikeCatalogPage() {
         else if (filters.sortBy === 'price_desc') bikes.sort((a, b) => b.price - a.price);
         else if (filters.sortBy === 'rating') bikes.sort((a, b) => b.rating - a.rating);
         return bikes;
-    }, [filters]);
+    }, [filters, catalogue.data]);
 
     return (
         <div style={{ minHeight: '100vh', background: 'var(--gray-50)' }}>
@@ -54,7 +55,7 @@ export default function BikeCatalogPage() {
                 <div className="flex items-end justify-between flex-wrap gap-4" style={{ marginBottom: '2rem' }}>
                     <div>
                         <h1 style={{ fontSize: 'var(--text-3xl)', fontWeight: 800 }}>Electric Bikes</h1>
-                        <p style={{ color: 'var(--gray-600)', marginTop: '0.25rem' }}>{filteredBikes.length} bikes available</p>
+                        <p style={{ color: 'var(--gray-600)', marginTop: '0.25rem' }}>{catalogue.loading ? 'Loading bikes…' : catalogue.error ? 'Bikes could not be loaded right now' : `${filteredBikes.length} bikes available`}</p>
                     </div>
                     <button className="btn btn-outline btn-sm" onClick={() => setShowFilters(!showFilters)} style={{ display: 'flex', gap: '0.5rem' }}>
                         🔍 Filters {showFilters ? '▲' : '▼'}
@@ -156,7 +157,7 @@ export default function BikeCatalogPage() {
                     })}
                 </div>
 
-                {filteredBikes.length === 0 && (
+                {!catalogue.loading && filteredBikes.length === 0 && (
                     <div className="text-center" style={{ padding: '4rem 0' }}>
                         <div style={{ fontSize: '3rem', marginBottom: '1rem' }}>🔍</div>
                         <h3 style={{ fontWeight: 700, marginBottom: '0.5rem' }}>No bikes found</h3>

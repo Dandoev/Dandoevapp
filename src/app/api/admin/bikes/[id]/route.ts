@@ -3,6 +3,7 @@ import { withRoles, withValidation } from '@/lib/api-handler';
 import { updateBikeSchema } from '@/lib/schemas';
 import prisma from '@/lib/prisma';
 import logger from '@/lib/logger';
+import { deleteProductImages } from '@/lib/storage';
 
 // ---- PUT: Update Bike ----
 const putHandler = withValidation(updateBikeSchema, async (req, ctx) => {
@@ -33,6 +34,13 @@ const putHandler = withValidation(updateBikeSchema, async (req, ctx) => {
         bnplMinDownPayment: data.bnplMinDownPayment !== undefined ? data.bnplMinDownPayment : undefined,
         features: data.features !== undefined ? data.features : undefined,
         colors: data.colors !== undefined ? data.colors : undefined,
+        motorPower: data.motorPower,
+        batteryCapacity: data.batteryCapacity,
+        rangeKm: data.rangeKm,
+        topSpeed: data.topSpeed,
+        weight: data.weight,
+        chargingTime: data.chargingTime,
+        warranty: data.warranty,
       },
     });
 
@@ -70,6 +78,7 @@ const deleteHandler = async (req: NextRequest) => {
         }
 
         await prisma.bike.delete({ where: { id } });
+        await deleteProductImages(existing.images);
         log.info('Bike deleted successfully');
 
         await prisma.auditLog.create({

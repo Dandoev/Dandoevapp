@@ -83,7 +83,15 @@ export async function settleSuccessfulCharge(charge: PaystackCharge): Promise<Se
     }
 
     if (transaction.orderId) {
-      await tx.order.updateMany({ where: { id: transaction.orderId, status: 'pending' }, data: { status: 'confirmed' } });
+      const confirmed = await tx.order.updateMany({ where: { id: transaction.orderId, status: 'pending' }, data: { status: 'confirmed' } });
+      if (confirmed.count > 0) {
+        await saveNotice(tx, {
+          userId: transaction.userId,
+          type: 'order_confirmed',
+          title: 'Order confirmed',
+          message: `We've received your ${naira(amount)} payment and confirmed your order. We'll let you know when your bike is ready for handover.`,
+        }, outbox);
+      }
       log.info({ orderId: transaction.orderId }, 'Order confirmed');
       return { applied: true, kind: 'order' } as SettleResult;
     }

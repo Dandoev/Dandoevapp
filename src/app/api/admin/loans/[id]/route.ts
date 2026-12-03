@@ -123,10 +123,10 @@ export const PATCH = withRoles(
 
         // ---- Notify applicant ----
         const notificationType = action === 'approve' ? 'loan_approved' : 'loan_rejected';
-        const notificationTitle = action === 'approve' ? 'Loan Approved! 🎉' : 'Loan Application Update';
+        const notificationTitle = action === 'approve' ? 'Your application is approved' : 'Update on your application';
         const notificationMessage = action === 'approve'
-          ? 'Your BNPL application has been approved. Your bike will be processed for delivery.'
-          : `Your BNPL application was not approved. ${rejectionReason || 'Please contact support for details.'}`;
+          ? "Good news: your bike plan is approved. We're getting your bike ready and will let you know when it's ready for handover."
+          : `We couldn't approve your bike plan this time. ${rejectionReason || 'Contact us and we can talk you through why.'}`;
 
         await enqueueNotification({
           userId: loan.userId,

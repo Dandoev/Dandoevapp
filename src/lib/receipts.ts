@@ -205,6 +205,7 @@ export async function issueReceipt(input: {
     }
   }
 
+  let handedOver = false; // set when the order moves to "shipped"
   const receiptId = await prisma.$transaction(async (tx) => {
     const unit = await tx.bikeUnit.findUnique({ where: { id: input.bikeUnitId }, include: { bike: true } });
     if (!unit) throw new ReceiptError('Bike unit not found', 404);
@@ -337,6 +338,7 @@ export async function issueReceipt(input: {
       // Handover: the order moves to "shipped" so the customer can confirm delivery.
       if (order && ['confirmed', 'processing'].includes(order.status)) {
         await tx.order.update({ where: { id: order.id }, data: { status: 'shipped' } });
+        handedOver = true;
       }
     }
 
@@ -358,11 +360,15 @@ export async function issueReceipt(input: {
   // Let the customer know their receipt is in their account (in-app + push).
   const issued = await prisma.receipt.findUnique({ where: { id: receiptId }, select: { userId: true, number: true, type: true } });
   if (issued && input.type !== 'ownership_transfer') {
+    const number = formatReceiptNumber(issued.number);
     await enqueueNotification({
       userId: issued.userId,
-      type: 'receipt_issued',
-      title: 'Your bike receipt is ready',
-      message: `Receipt ${formatReceiptNumber(issued.number)} for your bike is now in your account under My receipts.`,
+      // At handover the order is on its way to them: say so, and ask them to confirm it.
+      type: handedOver ? 'order_shipped' : 'receipt_issued',
+      title: handedOver ? 'Your bike is on its way' : 'Your bike receipt is ready',
+      message: handedOver
+        ? `Your bike has been assigned to you and receipt ${number} is in My receipts. Once you have it, tap "Confirm delivery" on your order in the app.`
+        : `Receipt ${number} for your bike is now in your account under My receipts.`,
       channels: ['push'],
       payload: { receiptId },
     }).catch((err) => logger.warn({ error: err.message, receiptId }, 'Could not queue receipt notification'));

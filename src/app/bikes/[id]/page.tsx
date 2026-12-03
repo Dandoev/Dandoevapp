@@ -3,17 +3,21 @@
 import { useState } from 'react';
 import Link from 'next/link';
 import { useParams } from 'next/navigation';
-import { mockBikes } from '@/lib/mock-data';
+import { useCatalogueBike, rememberSelectedBike } from '@/lib/catalogue';
 import { formatNaira, calculateInstallment, calculateDownPayment } from '@/lib/utils';
 import { BNPL_CONFIG, APP_NAME } from '@/lib/constants';
 import { Zap, Battery, Activity, Gauge, Clock, Scale, ShieldCheck, Truck } from 'lucide-react';
 
 export default function BikeDetailPage() {
     const params = useParams();
-    const bike = mockBikes.find(b => b.id === params.id);
+    const { data: bike, loading: bikeLoading } = useCatalogueBike(typeof params.id === 'string' ? params.id : null);
     const [selectedColor, setSelectedColor] = useState(0);
     const [selectedTenure, setSelectedTenure] = useState(BNPL_CONFIG.defaultTenure);
     const [paymentChoice, setPaymentChoice] = useState<'buy' | 'bnpl'>('bnpl');
+
+    if (bikeLoading) {
+        return <div style={{ minHeight: '100vh', display: 'flex', alignItems: 'center', justifyContent: 'center', color: 'var(--gray-500)' }}>Loading bike…</div>;
+    }
 
     if (!bike) {
         return (
@@ -139,7 +143,7 @@ export default function BikeDetailPage() {
                                 <div>
                                     <div style={{ fontSize: 'var(--text-3xl)', fontWeight: 800, color: 'var(--primary)', marginBottom: '0.5rem' }}>{formatNaira(bike.price)}</div>
                                     <p style={{ fontSize: 'var(--text-sm)', color: 'var(--gray-500)' }}>One-time payment. Free delivery included.</p>
-                                    <Link href="/checkout" className="btn btn-primary btn-full" style={{ marginTop: '1rem' }}>Buy Now →</Link>
+                                    <Link href={`/checkout?bike=${bike.id}`} onClick={() => rememberSelectedBike(bike.id)} className="btn btn-primary btn-full" style={{ marginTop: '1rem' }}>Buy Now →</Link>
                                 </div>
                             ) : (
                                 <div>
@@ -182,7 +186,7 @@ export default function BikeDetailPage() {
                                             <span style={{ fontWeight: 700 }}>Total Repayable</span><span style={{ fontWeight: 700, color: 'var(--primary)' }}>{formatNaira(totalRepayable)}</span>
                                         </div>
                                     </div>
-                                    <Link href="/bnpl/rider" className="btn btn-accent btn-full" style={{ marginTop: '1rem' }}>Apply for BNPL →</Link>
+                                    <Link href={`/bnpl/rider?bike=${bike.id}`} onClick={() => rememberSelectedBike(bike.id)} className="btn btn-accent btn-full" style={{ marginTop: '1rem' }}>Apply for BNPL →</Link>
                                 </div>
                             )}
                         </div>

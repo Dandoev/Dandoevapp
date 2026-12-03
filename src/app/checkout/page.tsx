@@ -2,13 +2,13 @@
 
 import { useState } from 'react';
 import Link from 'next/link';
-import { mockBikes } from '@/lib/mock-data';
+import { useSelectedBike } from '@/lib/catalogue';
 import { formatNaira } from '@/lib/utils';
 import { APP_NAME, PAYMENT_METHODS, NIGERIAN_STATES } from '@/lib/constants';
 import { Bike, ShieldCheck, CheckCircle2 } from 'lucide-react';
 
 export default function CheckoutPage() {
-    const bike = mockBikes[0];
+    const { data: selectedBike, loading: bikeLoading } = useSelectedBike();
     const [step, setStep] = useState(1);
     const [paymentMethod, setPaymentMethod] = useState('card');
     const [deliveryType, setDeliveryType] = useState<'pickup' | 'home'>('home');
@@ -16,6 +16,20 @@ export default function CheckoutPage() {
     const [delivery, setDelivery] = useState({ address: '', city: '', state: '' });
     const [loading, setLoading] = useState(false);
     const [orderId, setOrderId] = useState('');
+
+    if (bikeLoading) {
+        return <div style={{ minHeight: '100vh', display: 'flex', alignItems: 'center', justifyContent: 'center', color: 'var(--gray-500)' }}>Loading your bike…</div>;
+    }
+    if (!selectedBike) {
+        return (
+            <div style={{ minHeight: '100vh', display: 'flex', alignItems: 'center', justifyContent: 'center', flexDirection: 'column', gap: '1rem', padding: '1rem', textAlign: 'center' }}>
+                <h2>Choose a bike first</h2>
+                <p style={{ color: 'var(--gray-500)' }}>Pick the bike you want to buy, then tap Buy Now.</p>
+                <Link href="/bikes" className="btn btn-primary">Browse Bikes</Link>
+            </div>
+        );
+    }
+    const bike = selectedBike;
 
     // Calculate delivery fee
     const deliveryFee = deliveryType === 'pickup' ? 0 : (delivery.state === 'Lagos' ? 10000 : (delivery.state ? 20000 : 0));

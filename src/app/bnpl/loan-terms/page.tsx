@@ -5,7 +5,7 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { formatNaira, calculateInstallment } from '@/lib/utils';
 import { BNPL_CONFIG, NIGERIAN_STATES } from '@/lib/constants';
-import { mockBikes } from '@/lib/mock-data';
+import { useSelectedBike } from '@/lib/catalogue';
 import { Bike, AlertTriangle } from 'lucide-react';
 
 const BNPL_STEPS = ['Rider', 'Personal Info', 'Identity (KYC)', 'Financial', 'Guarantor', 'Loan Terms', 'Submit'];
@@ -42,7 +42,7 @@ function Stepper({ current }: { current: number }) {
 
 export default function LoanTermsPage() {
     const router = useRouter();
-    const bike = mockBikes[0];
+    const { data: selectedBike, loading: bikeLoading } = useSelectedBike();
     const [selectedTenure, setSelectedTenure] = useState(BNPL_CONFIG.defaultTenure);
     const [accepted, setAccepted] = useState(false);
     const [shareLocation, setShareLocation] = useState(false);
@@ -52,6 +52,20 @@ export default function LoanTermsPage() {
     const [deliveryType, setDeliveryType] = useState<'pickup' | 'home'>('home');
     const [deliveryState, setDeliveryState] = useState('');
     const [deliveryAddress, setDeliveryAddress] = useState('');
+
+    if (bikeLoading) {
+        return <div style={{ minHeight: '100vh', display: 'flex', alignItems: 'center', justifyContent: 'center', color: 'var(--gray-500)' }}>Loading your bike…</div>;
+    }
+    if (!selectedBike) {
+        return (
+            <div style={{ minHeight: '100vh', display: 'flex', alignItems: 'center', justifyContent: 'center', flexDirection: 'column', gap: '1rem', padding: '1rem', textAlign: 'center' }}>
+                <h2>Which bike are you applying for?</h2>
+                <p style={{ color: 'var(--gray-500)' }}>Choose a bike and tap Apply for BNPL. Your details so far are saved.</p>
+                <Link href="/bikes" className="btn btn-primary">Browse Bikes</Link>
+            </div>
+        );
+    }
+    const bike = selectedBike;
 
     const downPayment = 0; // No down payment
     const loanAmount = bike.price;

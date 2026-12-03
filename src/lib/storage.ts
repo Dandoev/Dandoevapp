@@ -210,3 +210,57 @@ export async function deletePrivateFiles(stored: (string | null | undefined)[]):
   const { error } = await supabaseAdmin.storage.from(PRIVATE_BUCKET).remove(paths);
   if (error) console.error('Private file deletion error:', error.message);
 }
+
+// ============================================================
+// Product images (public) — bike photos shown in the shop
+// Stored in a PUBLIC bucket, separate from the private KYC bucket.
+// The bucket is created automatically the first time an image is uploaded.
+// ============================================================
+
+export const PRODUCT_BUCKET = 'dandoev-products';
+const PRODUCT_IMAGE_MAX_BYTES = 5 * 1024 * 1024;
+
+async function ensureProductBucket(): Promise<void> {
+  const { data } = await supabaseAdmin.storage.getBucket(PRODUCT_BUCKET);
+  if (data) return;
+  const { error } = await supabaseAdmin.storage.createBucket(PRODUCT_BUCKET, {
+    public: true,
+    fileSizeLimit: PRODUCT_IMAGE_MAX_BYTES,
+    allowedMimeTypes: ['image/jpeg', 'image/png', 'image/webp'],
+  });
+  if (error && !/already exists/i.test(error.message)) throw new Error(`Could not create the product image bucket: ${error.message}`);
+}
+
+/** Upload one bike photo and return its public URL. Throws UploadRejectedError for bad files. */
+export async function uploadProductImage(buffer: Buffer, bikeId: string): Promise<string> {
+  if (buffer.length === 0) throw new UploadRejectedError('The image is empty.');
+  if (buffer.length > PRODUCT_IMAGE_MAX_BYTES) throw new UploadRejectedError('Each image must be 5 MB or smaller.');
+  const mimeType = detectFileType(buffer);
+  if (!mimeType || KIND_FOR_MIME[mimeType] !== 'image') {
+    throw new UploadRejectedError('Please upload JPG, PNG or WebP images.');
+  }
+  if (!(process.env.NEXT_PUBLIC_SUPABASE_URL && process.env.SUPABASE_SERVICE_ROLE_KEY)) {
+    throw new Error('Image storage is not configured (Supabase credentials missing).');
+  }
+
+  await ensureProductBucket();
+  const path = `bikes/${bikeId.replace(/[^a-zA-Z0-9-]/g, '')}/${crypto.randomUUID()}.${EXTENSION_FOR_MIME[mimeType]}`;
+  const { error } = await supabaseAdmin.storage.from(PRODUCT_BUCKET).upload(path, buffer, {
+    contentType: mimeType,
+    upsert: false,
+    cacheControl: '31536000', // images never change once uploaded (new uploads get new names)
+  });
+  if (error) throw new Error(`Image upload failed: ${error.message}`);
+  return supabaseAdmin.storage.from(PRODUCT_BUCKET).getPublicUrl(path).data.publicUrl;
+}
+
+/** Delete bike photos previously returned by uploadProductImage (others are ignored). */
+export async function deleteProductImages(urls: string[]): Promise<void> {
+  const marker = `/storage/v1/object/public/${PRODUCT_BUCKET}/`;
+  const paths = urls
+    .map((u) => (u.includes(marker) ? decodeURIComponent(u.slice(u.indexOf(marker) + marker.length)) : null))
+    .filter((p): p is string => !!p);
+  if (paths.length === 0) return;
+  const { error } = await supabaseAdmin.storage.from(PRODUCT_BUCKET).remove(paths);
+  if (error) console.error('Product image deletion error:', error.message);
+}

@@ -28,6 +28,17 @@ export async function GET() {
         availability: true,
         bnplEligible: true,
         features: true,
+        // Also used by the website catalogue
+        batteryCapacity: true,
+        weight: true,
+        warranty: true,
+        colors: true,
+        stockQuantity: true,
+        rating: true,
+        reviewCount: true,
+        bnplMinDownPayment: true,
+        createdAt: true,
+        updatedAt: true,
       },
     });
     return NextResponse.json({ success: true, data: bikes });

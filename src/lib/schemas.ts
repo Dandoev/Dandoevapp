@@ -127,8 +127,16 @@ export const createBikeSchema = z.object({
   availability: z.enum(['in_stock', 'out_of_stock', 'pre_order']).default('in_stock'),
   bnplEligible: z.boolean().default(true),
   bnplMinDownPayment: z.number().min(0).max(100).default(0),
-  features: z.array(z.string()).optional(),
-  colors: z.array(z.string()).optional(),
+  features: z.array(z.string().trim().max(120)).max(30).optional(),
+  colors: z.array(z.string().trim().max(40)).max(20).optional(),
+  // Specifications shown on the bike pages
+  motorPower: z.number().int().min(0).max(100_000).optional(),      // watts
+  batteryCapacity: z.number().int().min(0).max(100_000).optional(), // Wh
+  rangeKm: z.number().int().min(0).max(2_000).optional(),
+  topSpeed: z.number().int().min(0).max(300).optional(),            // km/h
+  weight: z.number().min(0).max(1_000).optional(),                  // kg
+  chargingTime: z.number().min(0).max(99).optional(),               // hours
+  warranty: z.string().trim().max(100).optional(),
 });
 
 export const updateBikeSchema = createBikeSchema.partial();

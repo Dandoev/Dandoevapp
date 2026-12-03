@@ -105,9 +105,15 @@ export async function enqueueNotification(data: {
   payload?: Record<string, any>; // Pass extra data
   /** false when the caller already saved the in-app Activity entry (push/email only). */
   inApp?: boolean;
+  /**
+   * Send to these contacts instead of the user's own (e.g. a guarantor who
+   * has no account). userId is then only for context: nothing is shown in
+   * that user's app.
+   */
+  to?: { email?: string | null; phone?: string | null };
 }): Promise<string> {
   // 1. Fire and forget real-time broadcast for active sessions
-  broadcastNotification({
+  if (!data.to) broadcastNotification({
     userId: data.userId,
     type: data.type,
     title: data.title,

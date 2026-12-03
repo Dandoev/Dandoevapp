@@ -55,6 +55,18 @@ export const POST = withAuth(
           });
         }
 
+        // They just did this themselves, so it goes in Activity without a push.
+        await tx.notification.create({
+          data: {
+            userId: ctx.user.sub,
+            type: 'order_delivered',
+            title: 'Delivery confirmed',
+            message: order.loanId
+              ? 'Enjoy your new bike. Your payment plan continues as scheduled, and you can see upcoming payments in the app.'
+              : 'Enjoy your new bike. Thanks for choosing DandoEv.',
+          },
+        });
+
         await tx.auditLog.create({
           data: {
             userId: ctx.user.sub,

@@ -44,8 +44,8 @@ export async function runOverdueSweep(now: Date = new Date()) {
                     await enqueueNotification({
                         userId: repayment.userId,
                         type: 'overdue_payment',
-                        title: 'Payment OVERDUE ⚠️',
-                        message: `Your installment of ₦${amount.toLocaleString()} is now overdue. A late fee of ₦${lateFee.toLocaleString()} has been applied. Please fund your wallet to avoid further penalties.`,
+                        title: 'Your payment is overdue',
+                        message: `Your ₦${amount.toLocaleString()} payment is overdue, and a ₦${lateFee.toLocaleString()} late fee has been added. Pay now in the app to avoid further fees.`,
                         channels: ['email', 'push', 'sms']
                     });
 
@@ -71,8 +71,8 @@ export async function runOverdueSweep(now: Date = new Date()) {
                         await enqueueNotification({
                             userId: repayment.userId,
                             type: 'loan_defaulted',
-                            title: 'Loan Status: DEFAULTED 🆘',
-                            message: `Due to 3+ consecutive missed installments, your BNPL loan has been marked as DEFAULTED. Your guarantors have been notified and recovery processes may be initiated.`,
+                            title: 'Your plan is in default',
+                            message: 'You have missed 3 or more payments, so your plan is now in default. Your guarantors have been told, and recovery may follow. Pay now in the app, or contact us to agree a way forward.',
                             channels: ['email', 'push', 'sms']
                         });
 
@@ -82,12 +82,14 @@ export async function runOverdueSweep(now: Date = new Date()) {
                         });
 
                         for (const guarantor of assignedGuarantors) {
-                            if (guarantor.email) {
+                            if (guarantor.email || guarantor.phone) {
+                                const borrower = repayment.loanRelation.user.firstName || 'the customer you vouched for';
                                 await enqueueNotification({
-                                    userId: repayment.userId, // Link back to applicant userId for context
+                                    userId: repayment.userId, // context only: delivered to the guarantor below
+                                    to: { email: guarantor.email, phone: guarantor.phone },
                                     type: 'guarantor_notice',
-                                    title: 'IMPORTANT: Borrower Default Notice',
-                                    message: `As a guarantor for ${repayment.loanRelation.user.firstName || 'this applicant'}, please note that their loan is now DEFAULTED due to multiple missed payments. We may reach out to you shortly for support in resolving this account.`,
+                                    title: `${borrower}'s DandoEv plan is in default`,
+                                    message: `Hello ${guarantor.fullName.split(' ')[0]}, you're a guarantor for ${borrower}. They have missed 3 or more payments on their DandoEv bike plan, so it is now in default. Please speak with them about bringing it up to date. Our team may contact you about this.`,
                                     channels: ['email', 'sms']
                                 });
                             }

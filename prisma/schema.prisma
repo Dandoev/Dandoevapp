@@ -342,6 +342,16 @@ model Loan {
   deliveryFee           Decimal @default(0) @db.Decimal(15, 2) // added to the plan total
   status             LoanStatus @default(pending)
   riskScore          Int?
+  /// Mono affordability across the bank accounts the customer connected.
+  /// null = not assessed yet | needs_more_evidence | passed | exhausted
+  affordability            String?
+  affordabilityRequestedAt DateTime? // when we last asked for another account
+  affordabilityRequestedBy String?   // "auto", or the staff member's user id
+  /// A plan staff offered the customer, waiting for them to accept:
+  /// { tenure, interestRate, installmentAmount, numberOfInstallments, totalRepayable, note, offeredBy, offeredAt }
+  planOffer                Json?
+  planChanges              Int       @default(0) // times the customer switched plan on this application
+  planChangedAt            DateTime?
   kycVerified        Boolean    @default(false)
   guarantorsVerified Boolean    @default(false)
   adminNotes         String?
@@ -1052,6 +1062,8 @@ model LoanSettings {
   // Buying outright (paid in full): home delivery fee by state
   outrightDeliveryFeeLagos       Decimal @default(30000) @db.Decimal(15, 2)
   outrightDeliveryFeeOtherStates Decimal @default(70000) @db.Decimal(15, 2)
+  // Plan suggestions: most of a customer's monthly bank inflow a plan may take
+  maxRepaymentToIncomePercent    Decimal @default(30) @db.Decimal(5, 2)
   updatedBy             String?
   updatedAt             DateTime @updatedAt
 
@@ -1106,6 +1118,7 @@ model CreditCheck {
   // Mono's answer
   canAfford        Boolean?
   monthlyPaymentKobo BigInt?               // what Mono worked out the monthly payment to be
+  monthlyInflowKobo  BigInt?               // average paid into the account per month (for plan suggestions)
   totalDebtKobo    BigInt?                 // from the credit bureaus, when bureauCheck ran
   debtByInstitution Json?                  // [{ institution, amount_owed (kobo) }]
   assessedFrom     DateTime?

@@ -46,6 +46,10 @@ export type Loan = {
   rejectionReason?: string | null;
   createdAt: string;
   approvedAt?: string | null;
+  /** Set the day the customer received the bike: repayments start that day. */
+  disbursedAt?: string | null;
+  /** Mono affordability across the bank accounts they connected. */
+  affordability?: Affordability | null;
   bike: { name: string; brand: string; price: Num; images: string[] };
   guarantors: Guarantor[];
   repayments: Repayment[];
@@ -123,3 +127,22 @@ export type KycOverview = {
 };
 
 export type FundingAccount = { available: true; bankName: string; accountNumber: string; accountName: string };
+
+export type Affordability = 'needs_more_evidence' | 'passed' | 'exhausted';
+
+/** GET /api/credit-check: bank-check progress and plan options for an application. */
+export type CreditCheckInfo = {
+  status: 'not_started' | 'not_finished' | 'checking' | 'done' | 'failed';
+  bankName: string | null;
+  accountLast4: string | null;
+  affordability: Affordability | null;
+  accountsChecked: number;
+  accountsAllowed: number;
+  accounts: { bankName: string | null; accountLast4: string | null; state: 'checked' | 'checking' | 'failed'; message: string | null }[];
+  planChangesLeft: number;
+  suggestions: {
+    sameBike: { tenure: number; installmentAmount: number; numberOfInstallments: number; totalRepayable: number; fits: boolean }[];
+    otherBikes: { bikeId: string; name: string; image: string | null; price: number; tenure: number; installmentAmount: number; numberOfInstallments: number }[];
+  } | null;
+  offer: { tenure: number; installmentAmount: number; numberOfInstallments: number; totalRepayable: number; repaymentIntervalDays: number; note: string | null } | null;
+};

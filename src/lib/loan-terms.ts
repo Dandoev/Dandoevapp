@@ -45,6 +45,8 @@ export interface LoanTerms {
   /** Buying outright (paid in full): home delivery by state. */
   outrightDeliveryFeeLagos: number;
   outrightDeliveryFeeOtherStates: number;
+  /** Plan suggestions: the most of a customer's monthly bank inflow a plan may take. */
+  maxRepaymentToIncomePercent: number;
 }
 
 /** Used until an admin saves Loan Settings. */
@@ -66,6 +68,7 @@ export const DEFAULT_LOAN_TERMS: LoanTerms = {
   deliveryFeeOtherStates: 20000,
   outrightDeliveryFeeLagos: 30000,
   outrightDeliveryFeeOtherStates: 70000,
+  maxRepaymentToIncomePercent: 30,
 };
 
 /** Home delivery fee by state (pick-up is free). Added to the plan total. */
@@ -130,9 +133,22 @@ export function fromAmount(price: number, terms: LoanTerms = DEFAULT_LOAN_TERMS)
  * Due dates for a plan. Weekly / fortnightly plans with a set weekday start on the first
  * such weekday at least one full interval after the start; others run every N days
  * (monthly: same date each month).
+ *
+ * firstOnStart: the first payment falls on the start date itself and the rest follow every
+ * interval from there (the set weekday is ignored). Used when the customer receives their
+ * bike: the first weekly payment is due that day.
  */
-export function repaymentDueDates(start: Date, count: number, intervalDays: number, dayOfWeek: number | null): Date[] {
+export function repaymentDueDates(start: Date, count: number, intervalDays: number, dayOfWeek: number | null, firstOnStart = false): Date[] {
   const dates: Date[] = [];
+  if (firstOnStart) {
+    for (let i = 0; i < count; i++) {
+      const d = new Date(start);
+      if (intervalDays === 30) d.setMonth(d.getMonth() + i);
+      else d.setDate(d.getDate() + i * intervalDays);
+      dates.push(d);
+    }
+    return dates;
+  }
   if (intervalDays === 30) {
     for (let i = 1; i <= count; i++) {
       const d = new Date(start);

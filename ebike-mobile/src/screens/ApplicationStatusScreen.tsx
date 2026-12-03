@@ -1,12 +1,13 @@
-import React from 'react';
-import { RefreshControl, View } from 'react-native';
-import { Bike, CircleCheck, Clock, Info } from 'lucide-react-native';
+import React, { useEffect, useState } from 'react';
+import { Alert, RefreshControl, View } from 'react-native';
+import * as Notifications from 'expo-notifications';
+import { Bike, CalendarClock, CircleCheck, Clock, Info } from 'lucide-react-native';
 import { BikeImage, Button, Card, Cell, ErrorState, Group, Hairline, Pad, Row, Screen, Skeleton, StatusHeader, T, Timeline, TopBar } from '../components/ui';
 import { useNav, useParams, useFocusEffect } from '../navigation';
 import { api } from '../lib/api';
 import { useAsync } from '../lib/useAsync';
 import { dayMonthYear, naira, time } from '../lib/format';
-import type { Loan } from '../lib/types';
+import type { Bike as BikeT, CreditCheckInfo, Loan } from '../lib/types';
 import { everyLabel } from '../lib/bnpl';
 import { BankCheckCard } from '../components/BankCheckCard';
 
@@ -18,8 +19,20 @@ export default function ApplicationStatusScreen() {
     const loans = (await api<{ data: Loan[] }>('/api/loans')).data ?? [];
     return loans.find(l => l.id === params?.loanId) ?? loans[0] ?? null;
   });
-  useFocusEffect(() => { if (q.data) q.reload(); });
   const loan = q.data;
+  const open = loan?.status === 'pending' || loan?.status === 'under_review';
+  const bank = useAsync(
+    () => (loan && open ? api<{ data: CreditCheckInfo }>(`/api/credit-check?loanId=${loan.id}`).then(r => r.data) : Promise.resolve(null)),
+    [loan?.id, open],
+  );
+  const reload = () => { q.reload(); bank.reload(); };
+  useFocusEffect(() => { if (q.data) reload(); });
+  // A push about this application (another account, a plan offer, the decision) updates the screen.
+  useEffect(() => {
+    const sub = Notifications.addNotificationReceivedListener(() => reload());
+    return () => sub.remove();
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  const [switching, setSwitching] = useState(false);
   const home = () => nav.reset('Main');
 
   if (q.loading) {
@@ -53,7 +66,9 @@ export default function ApplicationStatusScreen() {
       <Screen topBar={<TopBar onClose={home} />} footer={<Button title="Back to home" onPress={home} />}>
         <Pad style={{ paddingTop: 20 }}>
           <StatusHeader icon={CircleCheck} tone="pos" title="You're approved">
-            {`Your ${loan.bike.name} is reserved for you. We'll contact you to arrange delivery, and you can track it from Home.`}
+            {loan.disbursedAt
+              ? `Your ${loan.bike.name} plan is running. Your payments are on Home.`
+              : `Your ${loan.bike.name} is reserved for you. We'll contact you to arrange delivery. Your first payment is due the day you receive your bike, then ${everyLabel(loan.repaymentIntervalDays)}.`}
           </StatusHeader>
           {summary}
         </Pad>
@@ -78,25 +93,119 @@ export default function ApplicationStatusScreen() {
     );
   }
 
+  const info = bank.data;
+  const every = everyLabel(loan.repaymentIntervalDays);
+
+  /** Move this application to another plan, or accept the plan staff offered. */
+  const choosePlan = (body: { tenure: number } | { acceptOffer: true }, what: string) => {
+    Alert.alert('Change your plan?', `${what}. We'll check it again and let you know.`, [
+      { text: 'Cancel', style: 'cancel' },
+      {
+        text: 'Change plan',
+        onPress: async () => {
+          setSwitching(true);
+          try {
+            await api(`/api/loans/${loan.id}/plan`, { method: 'POST', body });
+            reload();
+          } catch (e) {
+            Alert.alert("Couldn't change your plan", e instanceof Error ? e.message : 'Please try again.');
+          } finally {
+            setSwitching(false);
+          }
+        },
+      },
+    ]);
+  };
+
+  const openBike = async (bikeId: string) => {
+    try {
+      const { data } = await api<{ data: BikeT }>(`/api/bikes/${bikeId}`, { auth: false });
+      nav.push('BikeDetail', { bike: data });
+    } catch {
+      nav.reset('Main', { tab: 'Shop' });
+    }
+  };
+
+  const offerCard = info?.offer && (
+    <Card style={{ padding: 18, marginTop: 20 }}>
+      <Cell icon={CalendarClock} tone="info" title="We have a plan for you" />
+      <T v="body" style={{ marginTop: 4 }}>
+        {`A ${info.offer.tenure}‑month plan for the ${loan.bike.name}.`}{info.offer.note ? ` ${info.offer.note}` : ''}
+      </T>
+      <Row label="Repayment" value={`${naira(info.offer.installmentAmount)} ${everyLabel(info.offer.repaymentIntervalDays)}`} />
+      <Row label="Payments" value={String(info.offer.numberOfInstallments)} />
+      <Row label="Total repayable" value={naira(info.offer.totalRepayable)} />
+      <T v="caption" style={{ marginTop: 8 }}>First payment on the day you receive your bike.</T>
+      <Button title="Accept this plan" loading={switching} style={{ marginTop: 14 }}
+        onPress={() => choosePlan({ acceptOffer: true }, `Your plan becomes ${info.offer!.tenure} months at ${naira(info.offer!.installmentAmount)} ${everyLabel(info.offer!.repaymentIntervalDays)}`)} />
+    </Card>
+  );
+
+  const sameBike = info?.suggestions?.sameBike ?? [];
+  const otherBikes = info?.suggestions?.otherBikes ?? [];
+  const suggestions = (sameBike.length > 0 || otherBikes.length > 0) && (
+    <>
+      <T v="overline" style={{ marginTop: 28, marginBottom: 10 }}>{sameBike.some(p => p.fits) || otherBikes.length ? 'Plans that fit your income' : 'Smaller payments'}</T>
+      <Group>
+        {sameBike.map(p => (
+          <Cell key={p.tenure} icon={Clock} title={`${p.tenure}‑month plan`} chevron
+            subtitle={`${naira(p.installmentAmount)} ${every} · ${p.numberOfInstallments} payments`}
+            onPress={() => choosePlan({ tenure: p.tenure }, `Your ${loan.bike.name} plan becomes ${p.tenure} months at ${naira(p.installmentAmount)} ${every}`)} />
+        ))}
+        {otherBikes.map(b => (
+          <Cell key={b.bikeId} icon={Bike} title={b.name} chevron
+            subtitle={`${naira(b.installmentAmount)} ${every} on a ${b.tenure}‑month plan`}
+            onPress={() => openBike(b.bikeId)} />
+        ))}
+      </Group>
+      {otherBikes.length > 0 && <T v="caption" style={{ marginTop: 8 }}>Choosing another bike starts a new application.</T>}
+    </>
+  );
+
+  const bankCard = info && <BankCheckCard loanId={loan.id} info={info} onChanged={reload} />;
+
+  // Mono says this plan is more than they can afford: show what they can do instead of waiting.
+  if (info?.affordability === 'needs_more_evidence') {
+    return (
+      <Screen
+        topBar={<TopBar onClose={home} />}
+        footer={<Button variant="secondary" title="See bikes that fit" onPress={() => nav.reset('Main', { tab: 'Shop' })} />}
+        refresh={<RefreshControl refreshing={q.refreshing} onRefresh={reload} />}
+      >
+        <Pad style={{ paddingTop: 12 }}>
+          <StatusHeader icon={Info} tone="warn" title="We can't approve this plan yet">
+            {`Based on the income in the bank account you connected, the payments for the ${loan.bike.name} would be more than we can responsibly lend. Connect the account you get paid into, or choose a plan with smaller payments.`}
+          </StatusHeader>
+          {offerCard}
+          {bankCard}
+          {suggestions}
+          {summary}
+        </Pad>
+      </Screen>
+    );
+  }
+
   const submitted = new Date(loan.createdAt);
   return (
     <Screen
       topBar={<TopBar onClose={home} />}
       footer={<Button variant="secondary" title="Back to home" onPress={home} />}
-      refresh={<RefreshControl refreshing={q.refreshing} onRefresh={q.refresh} />}
+      refresh={<RefreshControl refreshing={q.refreshing} onRefresh={reload} />}
     >
       <Pad style={{ paddingTop: 20 }}>
         <StatusHeader icon={Clock} tone="warn" title="Application received">
           {`We're reviewing your application for the ${loan.bike.name}. Most decisions take 1–2 working days. We'll send you a notification when it's done.`}
         </StatusHeader>
+        {offerCard}
         <Card style={{ padding: 20, marginTop: 28 }}>
           <Timeline steps={[
             { title: 'Submitted', subtitle: `${dayMonthYear(submitted)}, ${time(submitted)}`, state: 'done' },
-            { title: 'Under review', subtitle: loan.status === 'under_review' ? 'In progress' : 'Waiting to start', state: loan.status === 'under_review' ? 'now' : 'now' },
+            { title: 'Under review', subtitle: loan.status === 'under_review' ? 'In progress' : 'Waiting to start', state: 'now' },
             { title: 'Decision', state: 'todo' },
           ]} />
         </Card>
-        <BankCheckCard loanId={loan.id} />
+        {bankCard}
+        {info?.affordability === 'exhausted' && suggestions}
         {summary}
       </Pad>
     </Screen>

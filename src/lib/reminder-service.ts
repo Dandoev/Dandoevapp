@@ -22,7 +22,9 @@ export async function runRepaymentReminders() {
                 dueDate: {
                     gte: now,
                     lte: tomorrow
-                }
+                },
+                // Only plans whose bike the customer has received (repayments start that day).
+                loanRelation: { disbursedAt: { not: null } },
             },
             include: {
                 loan: true, // This is the 'User' relation on Repayment

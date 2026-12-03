@@ -21,7 +21,9 @@ export async function runOverdueSweep(now: Date = new Date()) {
         const pastDueRepayments = await prisma.repayment.findMany({
             where: {
                 status: 'upcoming',
-                dueDate: { lt: cutoffDate }
+                dueDate: { lt: cutoffDate },
+                // Only plans whose bike the customer has received (repayments start that day).
+                loanRelation: { disbursedAt: { not: null } },
             },
             include: {
                 loanRelation: {

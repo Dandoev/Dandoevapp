@@ -157,6 +157,16 @@ export default function LoanSettingsPanel({ canEdit = true }: { canEdit?: boolea
                 </div>
 
                 <div className="card card-elevated" style={{ padding: '1.5rem', marginBottom: '1rem' }}>
+                    <h3 style={{ fontWeight: 700, marginBottom: '0.25rem' }}>Plan suggestions</h3>
+                    <p style={{ ...hint, marginBottom: '1rem' }}>When Mono says a customer can&apos;t afford their plan, the app suggests plans that cost no more than this share of what is paid into their bank account each month.</p>
+                    <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: '1rem' }}>
+                        <label style={field}><span className="form-label">Most of monthly income a plan may take (%)</span>
+                            <input className="form-input" type="number" min={5} max={100} value={form.maxRepaymentToIncomePercent} onChange={num('maxRepaymentToIncomePercent')} />
+                            <span style={hint}>30% is a common limit.</span></label>
+                    </div>
+                </div>
+
+                <div className="card card-elevated" style={{ padding: '1.5rem', marginBottom: '1rem' }}>
                     <h3 style={{ fontWeight: 700, marginBottom: '1rem' }}>Late payments and limits</h3>
                     <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: '1rem' }}>
                         <label style={field}><span className="form-label">Late fee (% of the payment)</span>

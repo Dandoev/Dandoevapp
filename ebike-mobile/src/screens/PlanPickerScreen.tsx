@@ -42,6 +42,7 @@ export default function PlanPickerScreen() {
           <T v="caption">You'll pay</T>
           <T v="amount" style={{ marginTop: 2 }}>{naira(q.installmentAmount)}</T>
           <T v="caption">{everyLabel()} · {q.numberOfInstallments} payments</T>
+          <T v="caption" style={{ marginTop: 4 }}>First payment on the day you receive your bike</T>
         </View>
 
         <Card style={{ marginTop: 22, paddingHorizontal: 18, paddingVertical: 6 }}>

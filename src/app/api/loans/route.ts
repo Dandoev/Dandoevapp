@@ -38,7 +38,7 @@ export const GET = withAuth(
                   },
                 },
                 // Mono's affordability check on their bank account
-                creditChecks: { orderBy: { createdAt: 'desc' as const }, take: 1 },
+                creditChecks: { orderBy: { createdAt: 'desc' as const } },
               }
             : {}),
         },
@@ -47,7 +47,14 @@ export const GET = withAuth(
 
       // Amounts are stored in kobo as BigInt, which JSON can't carry: send staff the naira view.
       const data = loans.map(({ creditChecks, ...loan }: any) =>
-        isAdmin ? { ...loan, creditCheck: creditChecks?.[0] ? staffView(creditChecks[0]) : null } : loan
+        isAdmin
+          ? {
+              ...loan,
+              // Every account the customer connected (unfinished links left out), newest first.
+              creditChecks: (creditChecks ?? []).filter((c: any) => c.status !== 'link_started').map(staffView),
+              creditCheck: creditChecks?.[0] ? staffView(creditChecks[0]) : null,
+            }
+          : loan
       );
 
       return NextResponse.json({ success: true, data });

@@ -287,3 +287,24 @@ export interface CreditworthinessResult {
     debt_by_institution?: { institution: string; amount_owed: number }[];
   };
 }
+
+/**
+ * Average money paid into an account per month (in kobo, as Mono sends amounts), over the
+ * months Mono assessed, or the last 6 months. Used to suggest a plan the customer can afford
+ * when Mono says they can't afford the one they chose.
+ */
+export async function getMonthlyInflowKobo(accountId: string, from?: Date | null, to?: Date | null): Promise<number | null> {
+  const res = await monoFetch<{ data?: { amount: number; type: string; date: string }[] }>(
+    `/accounts/${accountId}/transactions?paginate=false&type=credit`
+  );
+  const end = to && !isNaN(+to) ? to : new Date();
+  const start = from && !isNaN(+from) ? from : new Date(end.getTime() - 182 * 86_400_000);
+  const credits = (res.data ?? []).filter((t) => {
+    if (t.type !== 'credit' || typeof t.amount !== 'number') return false;
+    const d = new Date(t.date);
+    return d >= start && d <= end;
+  });
+  if (credits.length === 0) return null;
+  const months = Math.max(1, (end.getTime() - start.getTime()) / (30 * 86_400_000));
+  return Math.round(credits.reduce((s, t) => s + t.amount, 0) / months);
+}

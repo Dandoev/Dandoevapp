@@ -14,9 +14,11 @@ import prisma from './prisma';
 import logger from './logger';
 import { decryptField } from './field-encryption';
 import { getSetting } from './integration-settings';
+import { enqueueNotification } from './queue';
 import {
   initiateAccountLink,
   requestCreditworthiness,
+  getMonthlyInflowKobo,
   type CreditworthinessResult,
 } from './mono';
 
@@ -24,6 +26,12 @@ export type CreditCheckStatus = 'link_started' | 'bank_linked' | 'processing' | 
 
 /** Loans still being decided can be checked. */
 const CHECKABLE_LOAN_STATUSES = ['pending', 'under_review'];
+
+/** Bank accounts with a completed result per application. Failed or unfinished links don't count. */
+export const MAX_BANK_ACCOUNTS = 3;
+
+/** Where the application stands across all the accounts the customer connected. */
+export type Affordability = 'needs_more_evidence' | 'passed' | 'exhausted';
 
 export class CreditCheckError extends Error {
   constructor(message: string, public readonly status: number, public readonly code?: string) {
@@ -69,16 +77,28 @@ export async function latestCheck(loanId: string) {
 export async function startCreditCheck(userId: string, loanId: string): Promise<{ status: CreditCheckStatus; monoUrl?: string }> {
   const loan = await prisma.loan.findUnique({
     where: { id: loanId },
-    select: { id: true, userId: true, status: true },
+    select: { id: true, userId: true, status: true, affordability: true },
   });
   if (!loan || loan.userId !== userId) throw new CreditCheckError('Application not found.', 404);
   if (!CHECKABLE_LOAN_STATUSES.includes(loan.status)) {
     throw new CreditCheckError('This application has already been decided.', 409);
   }
 
+  // One check at a time.
   const existing = await latestCheck(loanId);
-  if (existing && ['bank_linked', 'processing', 'completed'].includes(existing.status)) {
+  if (existing && ['bank_linked', 'processing'].includes(existing.status)) {
     return { status: existing.status as CreditCheckStatus };
+  }
+
+  // After a completed check, another account is only taken when we've asked for one.
+  const completed = await prisma.creditCheck.count({ where: { loanId, status: 'completed' } });
+  if (completed > 0) {
+    if (completed >= MAX_BANK_ACCOUNTS) {
+      throw new CreditCheckError("You've connected the most bank accounts we can check for this application.", 409, 'bank_limit_reached');
+    }
+    if (loan.affordability !== 'needs_more_evidence') {
+      return { status: 'completed' };
+    }
   }
 
   if (!(await getSetting('MONO_SECRET_KEY'))) {
@@ -104,7 +124,8 @@ export async function startCreditCheck(userId: string, loanId: string): Promise<
     where: { loanId, status: 'link_started' },
     data: { status: 'failed', message: 'Bank linking was not finished.', completedAt: new Date() },
   });
-  await prisma.creditCheck.create({ data: { userId, loanId, reference, status: 'link_started' } });
+  // Bureau debt belongs to the person (BVN), not the account: only check it on the first account.
+  await prisma.creditCheck.create({ data: { userId, loanId, reference, status: 'link_started', bureauCheck: completed === 0 } });
   logger.info({ userId, loanId, reference }, 'Credit check started: customer linking bank');
   return { status: 'link_started', monoUrl: link.mono_url };
 }
@@ -117,6 +138,19 @@ export async function onAccountConnected(data: Record<string, any>) {
 
   const check = await prisma.creditCheck.findUnique({ where: { reference: String(ref) } });
   if (!check) return; // a link made for something else
+
+  // The same account again: don't pay Mono to assess it twice.
+  const already = await prisma.creditCheck.findFirst({
+    where: { loanId: check.loanId, monoAccountId: String(accountId), status: 'completed', id: { not: check.id } },
+    select: { id: true },
+  });
+  if (already) {
+    await prisma.creditCheck.updateMany({
+      where: { id: check.id, status: 'link_started' },
+      data: { status: 'failed', monoAccountId: String(accountId), message: ALREADY_CHECKED, completedAt: new Date() },
+    });
+    return;
+  }
 
   await prisma.creditCheck.updateMany({
     where: { id: check.id, status: 'link_started' },
@@ -176,6 +210,16 @@ function isReady(meta: Record<string, any> | undefined) {
 
 /** Sends the assessment request to Mono, once per attempt. */
 export async function requestAssessment(checkId: string) {
+  // The account may reach us through account_updated before account_connected: check for repeats here too.
+  const pending = await prisma.creditCheck.findUnique({ where: { id: checkId }, select: { loanId: true, monoAccountId: true } });
+  if (pending?.monoAccountId) {
+    const already = await prisma.creditCheck.findFirst({
+      where: { loanId: pending.loanId, monoAccountId: pending.monoAccountId, status: 'completed', id: { not: checkId } },
+      select: { id: true },
+    });
+    if (already) return fail(checkId, ALREADY_CHECKED);
+  }
+
   // Claim it: only one webhook gets to ask Mono (each request is billed).
   const claimed = await prisma.creditCheck.updateMany({
     where: { id: checkId, status: 'bank_linked', monoAccountId: { not: null } },
@@ -255,6 +299,107 @@ export async function onCreditworthiness(data: CreditworthinessResult) {
     },
   });
   logger.info({ checkId: check.id, canAfford: data.summary?.can_afford }, 'Creditworthiness result saved');
+
+  // Can't afford this plan: find out how much comes into the account each month, so the app
+  // can suggest a plan that fits (see plan-recommendation.ts).
+  if (data.summary?.can_afford !== true && check.monoAccountId) {
+    try {
+      const inflow = await getMonthlyInflowKobo(check.monoAccountId, start, end);
+      if (inflow != null) await prisma.creditCheck.update({ where: { id: check.id }, data: { monthlyInflowKobo: BigInt(inflow) } });
+    } catch (error: any) {
+      logger.warn({ checkId: check.id, error: error.message }, 'Could not read monthly inflow from Mono');
+    }
+  }
+  await evaluateAffordability(check.loanId);
+}
+
+const ALREADY_CHECKED = 'This account was already checked. Connect a different one.';
+
+/**
+ * Looks at every account the customer connected for this application:
+ *   one can afford the plan     → passed (back to normal staff review)
+ *   none yet, room for another  → needs_more_evidence (we ask for another account)
+ *   none, and the limit reached → exhausted (staff decide; we stop asking)
+ * Never touches an application that has already been decided.
+ */
+export async function evaluateAffordability(loanId: string): Promise<Affordability | null> {
+  const loan = await prisma.loan.findUnique({
+    where: { id: loanId },
+    select: { id: true, userId: true, status: true, affordability: true, bike: { select: { name: true } } },
+  });
+  if (!loan || !CHECKABLE_LOAN_STATUSES.includes(loan.status)) return null;
+
+  const checks = await prisma.creditCheck.findMany({ where: { loanId, status: 'completed' }, select: { canAfford: true } });
+  if (checks.length === 0) return null;
+
+  const next: Affordability = checks.some((c) => c.canAfford === true)
+    ? 'passed'
+    : checks.length < MAX_BANK_ACCOUNTS ? 'needs_more_evidence' : 'exhausted';
+
+  // Ask once per change of state, not on every webhook.
+  const changed = await prisma.loan.updateMany({
+    where: { id: loanId, OR: [{ affordability: null }, { affordability: { not: next } }] },
+    data: {
+      affordability: next,
+      ...(next === 'needs_more_evidence' ? { affordabilityRequestedAt: new Date(), affordabilityRequestedBy: 'auto' } : {}),
+    },
+  });
+  if (changed.count > 0 && next === 'needs_more_evidence') await askForAnotherAccount(loan.userId, loanId, loan.bike.name);
+  logger.info({ loanId, affordability: next, accounts: checks.length }, 'Affordability evaluated');
+  return next;
+}
+
+/** Push: their plan couldn't be approved from the account they connected. */
+async function askForAnotherAccount(userId: string, loanId: string, bikeName: string) {
+  await enqueueNotification({
+    userId,
+    type: 'affordability_more_evidence',
+    title: 'Connect another bank account',
+    message: `We couldn't approve your ${bikeName} plan from the account you connected. If you're paid into another account, connect it and we'll check again.`,
+    channels: ['push'],
+    payload: { loanId },
+  }).catch((error) => logger.warn({ error: error.message, loanId }, 'Could not queue affordability notification'));
+}
+
+/** Staff action: ask the customer for another bank account (e.g. Mono couldn't read the first). */
+export async function requestAnotherAccount(loanId: string, staffId: string) {
+  const loan = await prisma.loan.findUnique({
+    where: { id: loanId },
+    select: { userId: true, status: true, bike: { select: { name: true } } },
+  });
+  if (!loan) throw new CreditCheckError('Application not found.', 404);
+  if (!CHECKABLE_LOAN_STATUSES.includes(loan.status)) throw new CreditCheckError('This application has already been decided.', 409);
+  const completed = await prisma.creditCheck.count({ where: { loanId, status: 'completed' } });
+  if (completed >= MAX_BANK_ACCOUNTS) {
+    throw new CreditCheckError(`The customer has already connected ${MAX_BANK_ACCOUNTS} accounts.`, 409, 'bank_limit_reached');
+  }
+  await prisma.loan.update({
+    where: { id: loanId },
+    data: { affordability: 'needs_more_evidence', affordabilityRequestedAt: new Date(), affordabilityRequestedBy: staffId },
+  });
+  await askForAnotherAccount(loan.userId, loanId, loan.bike.name);
+}
+
+/** What the customer sees about their connected accounts: progress, never Mono's verdict. */
+export async function customerView(loanId: string) {
+  const [loan, checks] = await Promise.all([
+    prisma.loan.findUnique({ where: { id: loanId }, select: { affordability: true } }),
+    prisma.creditCheck.findMany({ where: { loanId }, orderBy: { createdAt: 'asc' } }),
+  ]);
+  const accounts = checks
+    .filter((c) => c.status !== 'link_started' && c.message !== 'Bank linking was not finished.')
+    .map((c) => ({
+      bankName: c.bankName,
+      accountLast4: c.accountLast4,
+      state: c.status === 'completed' ? 'checked' : c.status === 'failed' ? 'failed' : 'checking',
+      message: c.status === 'failed' && c.message === ALREADY_CHECKED ? ALREADY_CHECKED : null,
+    }));
+  return {
+    affordability: (loan?.affordability ?? null) as Affordability | null,
+    accountsChecked: checks.filter((c) => c.status === 'completed').length,
+    accountsAllowed: MAX_BANK_ACCOUNTS,
+    accounts,
+  };
 }
 
 async function fail(checkId: string, message: string) {
@@ -288,6 +433,9 @@ export function staffView(c: NonNullable<Awaited<ReturnType<typeof latestCheck>>
     bureauCheck: c.bureauCheck,
     canAfford: c.canAfford,
     monthlyPayment: naira(c.monthlyPaymentKobo),
+    monthlyInflow: naira(c.monthlyInflowKobo),
+    /** Plan length (months) Mono assessed; differs from the loan's after a plan change. */
+    term: c.term,
     totalDebt: naira(c.totalDebtKobo),
     debtByInstitution: Array.isArray(c.debtByInstitution)
       ? (c.debtByInstitution as { institution: string; amount_owed: number }[]).map((d) => ({ institution: d.institution, amountOwed: d.amount_owed / 100 }))

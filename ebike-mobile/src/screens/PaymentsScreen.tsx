@@ -47,7 +47,7 @@ export default function PaymentsScreen() {
         ) : null}
         {!a ? <ErrorState title="Couldn't load your payments" message={acc.error?.message ?? ''} onRetry={acc.refresh} /> : !loan ? (
           <Card style={{ padding: 24, alignItems: 'center' }}>
-            <T v="headline">{a.application ? 'Your plan starts after approval' : 'No plan yet'}</T>
+            <T v="headline">{a.application ? 'Your plan starts when you receive your bike' : 'No plan yet'}</T>
             <T v="caption" style={{ marginTop: 6, textAlign: 'center' }}>
               {a.application ? 'Your payment schedule appears here once your application is approved and your bike is delivered.' : 'Choose a bike and a plan, and your payment schedule will appear here.'}
             </T>

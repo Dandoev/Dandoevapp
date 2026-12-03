@@ -1,7 +1,7 @@
 import React, { useEffect } from 'react';
 import { RefreshControl, Text, View, Pressable } from 'react-native';
 import * as Notifications from 'expo-notifications';
-import { Bell, Bike, CircleCheck, Clock, Lock, Megaphone, ShieldAlert, ShieldCheck, Wallet, LucideIcon } from 'lucide-react-native';
+import { Bell, Bike, CalendarClock, CircleCheck, Clock, Landmark, Lock, Megaphone, ShieldAlert, ShieldCheck, Wallet, LucideIcon } from 'lucide-react-native';
 import { ErrorState, Group, IconTile, Pad, Screen, Skeleton, T, TopBar, Tone } from '../components/ui';
 import { font, useTheme } from '../theme';
 import { useNav } from '../navigation';
@@ -12,6 +12,9 @@ import type { Notification } from '../lib/types';
 
 function iconFor(type: string): { icon: LucideIcon; tone: Tone } {
   if (/welcome/.test(type)) return { icon: Bike, tone: 'info' };
+  if (/affordability/.test(type)) return { icon: Landmark, tone: 'warn' };
+  if (/plan_offered/.test(type)) return { icon: CalendarClock, tone: 'info' };
+  if (/plan_started/.test(type)) return { icon: CalendarClock, tone: 'pos' };
   if (/security/.test(type)) return { icon: ShieldAlert, tone: 'crit' };
   if (/topup/.test(type)) return { icon: Wallet, tone: 'pos' };
   if (/announcement/.test(type)) return { icon: Megaphone, tone: 'info' };
@@ -39,6 +42,8 @@ export default function ActivityScreen() {
     q.reload();
   };
   const markOne = (n: Notification) => {
+    // About their application: open it, where they can act on it.
+    if (/affordability|plan_offered/.test(n.type)) nav.push('ApplicationStatus');
     if (n.isRead) return;
     api('/api/user/notifications', { method: 'PATCH', body: { id: n.id } }).then(q.reload).catch(() => null);
   };

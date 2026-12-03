@@ -9,8 +9,9 @@ import { APP_NAME } from '@/lib/constants';
 import { LayoutDashboard, ClipboardList, Bike, Wallet, AlertTriangle, TrendingUp, Users, Zap, X, Menu, XCircle, Mail, Scale, MessageSquare, UserCheck, Lock, Calendar, CheckCircle, Clock, BarChart2, Star, UserX, MapPin, KeyRound, Bell } from 'lucide-react';
 import BikeModal from '@/components/admin/BikeModal';
 import NotificationsPanel from '@/components/admin/NotificationsPanel';
-import { CreditCheckPanel } from '@/components/admin/CreditCheckPanel';
+import { CreditChecksPanel } from '@/components/admin/CreditCheckPanel';
 import LoanSettingsPanel from '@/components/admin/LoanSettingsPanel';
+import LoanPlanPanel from '@/components/admin/LoanPlanPanel';
 import GuarantorReview from '@/components/admin/GuarantorReview';
 import dynamic from 'next/dynamic';
 import { PAYMENT_STATE_COLORS, type FleetPoint } from '@/components/admin/FleetMap';
@@ -792,14 +793,23 @@ export default function AdminDashboard() {
                                         );
                                     })()}
 
-                                    <CreditCheckPanel
-                                        check={loan.creditCheck ?? null}
+                                    <CreditChecksPanel
+                                        loanId={loan.id}
+                                        loanStatus={loan.status}
+                                        checks={loan.creditChecks ?? []}
+                                        affordability={loan.affordability ?? null}
                                         planMonthly={Number(loan.totalRepayable || 0) / Math.max(1, Number(loan.tenure || 1))}
+                                        loanTenure={loan.tenure}
                                         onChanged={async () => {
                                             const lRes = await fetch('/api/loans');
                                             if (lRes.ok) { const d = await lRes.json(); setLoans(d.data || []); }
                                         }}
                                     />
+
+                                    <LoanPlanPanel loan={loan} onChanged={async () => {
+                                        const lRes = await fetch('/api/loans');
+                                        if (lRes.ok) { const d = await lRes.json(); setLoans(d.data || []); }
+                                    }} />
 
                                     <div className="flex items-center gap-3" style={{ marginBottom: '1rem' }}>
                                         <span className={`badge ${loan.kycVerified ? 'badge-success' : 'badge-warning'}`}>

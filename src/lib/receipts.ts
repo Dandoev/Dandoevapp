@@ -11,6 +11,7 @@ import logger from './logger';
 import { sendEmail } from './resend';
 import { getKycProgress } from './kyc-levels';
 import { enqueueNotification } from './queue';
+import { startRepayments, notifyPlanStarted } from './plan-start';
 import type { Prisma, ReceiptType } from '@prisma/client';
 
 export const COMPANY_NAME = 'DandoEv Limited';
@@ -206,6 +207,7 @@ export async function issueReceipt(input: {
   }
 
   let handedOver = false; // set when the order moves to "shipped"
+  let planStarted: Awaited<ReturnType<typeof startRepayments>> = null;
   const receiptId = await prisma.$transaction(async (tx) => {
     const unit = await tx.bikeUnit.findUnique({ where: { id: input.bikeUnitId }, include: { bike: true } });
     if (!unit) throw new ReceiptError('Bike unit not found', 404);
@@ -340,6 +342,12 @@ export async function issueReceipt(input: {
         await tx.order.update({ where: { id: order.id }, data: { status: 'shipped' } });
         handedOver = true;
       }
+      // A plan bike handed over in person (no home delivery to wait for): the customer has it
+      // now, so their repayments start today. Home deliveries start when they confirm delivery.
+      const inPerson = !order || (order as { deliveryType?: string }).deliveryType === 'pickup';
+      if (input.type === 'bnpl_sale' && loan && inPerson) {
+        planStarted = await startRepayments(tx, loan.id);
+      }
     }
 
     await tx.auditLog.create({
@@ -356,6 +364,7 @@ export async function issueReceipt(input: {
   });
 
   if (RECEIPT_EMAILS_ENABLED) await sendReceiptEmail(receiptId);
+  await notifyPlanStarted(planStarted);
 
   // Let the customer know their receipt is in their account (in-app + push).
   const issued = await prisma.receipt.findUnique({ where: { id: receiptId }, select: { userId: true, number: true, type: true } });

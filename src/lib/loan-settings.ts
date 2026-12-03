@@ -29,6 +29,7 @@ function fromRow(row: NonNullable<Row>): LoanTerms {
     deliveryFeeOtherStates: Number(row.deliveryFeeOtherStates),
     outrightDeliveryFeeLagos: Number(row.outrightDeliveryFeeLagos),
     outrightDeliveryFeeOtherStates: Number(row.outrightDeliveryFeeOtherStates),
+    maxRepaymentToIncomePercent: Number(row.maxRepaymentToIncomePercent),
   };
 }
 
@@ -66,6 +67,7 @@ export const loanTermsSchema = z
     deliveryFeeOtherStates: money(1_000_000),
     outrightDeliveryFeeLagos: money(1_000_000),
     outrightDeliveryFeeOtherStates: money(1_000_000),
+    maxRepaymentToIncomePercent: z.number().min(5).max(100),
   })
   .refine((t) => t.tenureOptions.includes(t.defaultTenure), { message: 'The default plan length must be one of the options.', path: ['defaultTenure'] })
   .refine((t) => t.minLoanAmount <= t.maxLoanAmount, { message: 'The minimum loan must not be more than the maximum.', path: ['minLoanAmount'] });

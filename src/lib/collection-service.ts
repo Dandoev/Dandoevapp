@@ -138,7 +138,9 @@ export async function runRepaymentCollectionSweep(targetDate: Date = new Date())
             where: {
                 status: { in: ['upcoming', 'failed'] },
                 dueDate: { lte: endOfToday },
-                retryCount: { lt: 3 }
+                retryCount: { lt: 3 },
+                // Only plans whose bike the customer has received (repayments start that day).
+                loanRelation: { disbursedAt: { not: null } },
             },
             include: {
                 loanRelation: {

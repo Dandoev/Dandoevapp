@@ -4,6 +4,7 @@ import { withAuth, withValidation, type ApiContext } from '@/lib/api-handler';
 import { capturedLocationSchema } from '@/lib/location';
 import prisma from '@/lib/prisma';
 import logger from '@/lib/logger';
+import { startRepayments, notifyPlanStarted } from '@/lib/plan-start';
 
 const confirmDeliverySchema = z.object({
   location: capturedLocationSchema.optional(),
@@ -38,8 +39,11 @@ export const POST = withAuth(
         return NextResponse.json({ error: 'This order has not been shipped yet.' }, { status: 409 });
       }
 
-      await prisma.$transaction(async (tx) => {
+      const started = await prisma.$transaction(async (tx) => {
         await tx.order.update({ where: { id }, data: { status: 'delivered' } });
+
+        // A bike on a payment plan: repayments start today, the day they received it.
+        const plan = order.loanId ? await startRepayments(tx, order.loanId) : null;
 
         if (location) {
           await tx.locationCheckpoint.create({
@@ -62,7 +66,7 @@ export const POST = withAuth(
             type: 'order_delivered',
             title: 'Delivery confirmed',
             message: order.loanId
-              ? 'Enjoy your new bike. Your payment plan continues as scheduled, and you can see upcoming payments in the app.'
+              ? 'Enjoy your new bike. Your payments start today, and you can see them in the app.'
               : 'Enjoy your new bike. Thanks for choosing DandoEv.',
           },
         });
@@ -76,7 +80,9 @@ export const POST = withAuth(
             details: location ? 'Customer confirmed delivery with location.' : 'Customer confirmed delivery without location.',
           },
         });
+        return plan;
       });
+      await notifyPlanStarted(started);
 
       log.info({ withLocation: !!location }, 'Delivery confirmed');
       return NextResponse.json({ success: true, message: 'Thanks! Your delivery has been confirmed.' });

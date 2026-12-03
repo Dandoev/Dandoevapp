@@ -93,7 +93,8 @@ export const PATCH = withRoles(
           });
 
           if (action === 'approve') {
-            // Generate full schedule (Repayments + Daily Savings)
+            // Generate the schedule so the customer can see their payments. Its dates are provisional:
+            // they're moved to start on the day the bike is received (see plan-start.ts).
             // Uses the terms this loan was applied for on (its own copy), not today's settings.
             const { totalInstallments, totalDays } = await generateSchedule(tx, loan);
 
@@ -118,7 +119,7 @@ export const PATCH = withRoles(
         const notificationType = action === 'approve' ? 'loan_approved' : 'loan_rejected';
         const notificationTitle = action === 'approve' ? 'Your application is approved' : 'Update on your application';
         const notificationMessage = action === 'approve'
-          ? "Good news: your bike plan is approved. We're getting your bike ready and will let you know when it's ready for handover."
+          ? "Good news: your bike plan is approved. We're getting your bike ready and will let you know when it's ready for handover. Your first payment is due the day you receive your bike."
           : `We couldn't approve your bike plan this time. ${rejectionReason || 'Contact us and we can talk you through why.'}`;
 
         await enqueueNotification({

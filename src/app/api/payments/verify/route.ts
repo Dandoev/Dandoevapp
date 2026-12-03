@@ -1,7 +1,9 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { getSetting } from '@/lib/integration-settings';
 import { withAuth, type ApiContext } from '@/lib/api-handler';
 import prisma from '@/lib/prisma';
 import logger from '@/lib/logger';
+import { settleSuccessfulCharge } from '@/lib/payment-settlement';
 
 const PAYSTACK_BASE_URL = 'https://api.paystack.co';
 
@@ -24,7 +26,7 @@ export const GET = withAuth(
         `${PAYSTACK_BASE_URL}/transaction/verify/${encodeURIComponent(reference)}`,
         {
           headers: {
-            Authorization: `Bearer ${process.env.PAYSTACK_SECRET_KEY}`,
+            Authorization: `Bearer ${(await getSetting('PAYSTACK_SECRET_KEY')) ?? ''}`,
           },
         }
       );
@@ -40,30 +42,18 @@ export const GET = withAuth(
 
       const txData = paystackData.data;
 
-      // ---- Update local transaction ----
+      // ---- Apply locally (no-op if the webhook already did) ----
       const transaction = await prisma.paymentTransaction.findFirst({
-        where: {
-          OR: [
-            { providerRef: reference },
-            { id: reference },
-          ],
-        },
+        where: { OR: [{ providerRef: reference }, { id: reference }] },
+        select: { id: true, userId: true, status: true },
       });
-
-      if (transaction) {
-        const newStatus = txData.status === 'success' ? 'success' : 'failed';
-        await prisma.paymentTransaction.update({
-          where: { id: transaction.id },
-          data: { status: newStatus },
-        });
-
-        // If successful and linked to an order, update order status
-        if (newStatus === 'success' && transaction.orderId) {
-          await prisma.order.update({
-            where: { id: transaction.orderId },
-            data: { status: 'confirmed' },
-          });
-        }
+      if (transaction && transaction.userId !== ctx.user.sub) {
+        return NextResponse.json({ error: 'Transaction not found' }, { status: 404 });
+      }
+      if (txData.status === 'success') {
+        await settleSuccessfulCharge(txData);
+      } else if (transaction && ['failed', 'abandoned', 'reversed'].includes(txData.status) && transaction.status !== 'success') {
+        await prisma.paymentTransaction.update({ where: { id: transaction.id }, data: { status: 'failed' } });
       }
 
       log.info({ reference, status: txData.status }, 'Payment verified');

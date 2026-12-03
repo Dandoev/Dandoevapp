@@ -1,0 +1,145 @@
+import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
+import { BackHandler, StyleSheet, View } from 'react-native';
+import type { Bike, Loan, Order, Repayment } from './lib/types';
+
+export type TabName = 'Home' | 'Shop' | 'Payments' | 'Savings' | 'Profile';
+
+/** Every screen and the params it takes. */
+export type Routes = {
+  Welcome: undefined;
+  SignIn: undefined;
+  SignUp: undefined;
+  ForgotPassword: undefined;
+  Terms: undefined;
+  Main: { tab?: TabName } | undefined;
+  BikeDetail: { bike: Bike };
+  PlanPicker: { bike: Bike };
+  Apply: { bike: Bike; tenure: number };
+  ApplicationStatus: { loanId?: string } | undefined;
+  Schedule: { loan: Loan };
+  PayNow: { loan: Loan; repayment: Repayment };
+  Activity: undefined;
+  Order: { order: Order };
+  DeleteAccount: undefined;
+  // Setup after signing up / in (each takes `setup: true` when part of the sequence)
+  VerifyPhone: { setup?: boolean } | undefined;
+  EnableBiometrics: { setup?: boolean } | undefined;
+  NotificationPermission: { setup?: boolean } | undefined;
+  SetNewPassword: { email?: string } | undefined;
+  // Account
+  VerifyIdentity: undefined;
+  VerifyBvn: undefined;
+  TopUp: { amount?: number } | undefined;
+  Transactions: undefined;
+  SignInActivity: undefined;
+};
+export type RouteName = keyof Routes;
+type Entry = { key: string; name: RouteName; params: any };
+
+export type Nav = {
+  push: <N extends RouteName>(name: N, ...params: undefined extends Routes[N] ? [] | [Routes[N]] : [Routes[N]]) => void;
+  replace: <N extends RouteName>(name: N, ...params: undefined extends Routes[N] ? [] | [Routes[N]] : [Routes[N]]) => void;
+  reset: <N extends RouteName>(name: N, ...params: undefined extends Routes[N] ? [] | [Routes[N]] : [Routes[N]]) => void;
+  back: () => void;
+  canGoBack: boolean;
+};
+
+const NavContext = createContext<Nav | null>(null);
+const RouteContext = createContext<Entry | null>(null);
+
+let seq = 0;
+const entry = (name: RouteName, params: any): Entry => ({ key: `${name}-${++seq}`, name, params });
+
+export function useNav(): Nav {
+  const ctx = useContext(NavContext);
+  if (!ctx) throw new Error('useNav must be used inside <Navigator>');
+  return ctx;
+}
+
+export function useParams<N extends RouteName>(_name?: N): Routes[N] {
+  return useContext(RouteContext)?.params as Routes[N];
+}
+
+/**
+ * True when this screen is the one on screen: top of the stack and, inside
+ * the tab bar, the selected tab. Hidden screens stay mounted, so anything
+ * global (status bar style, refetching) must check this first.
+ */
+export const VisibleContext = createContext(true);
+const TopContext = VisibleContext;
+export const useIsVisible = () => useContext(VisibleContext);
+
+/** Runs `effect` each time this screen becomes the visible one (e.g. to refresh data after going back). */
+export function useFocusEffect(effect: () => void) {
+  const isTop = useContext(TopContext);
+  const ref = useRef(effect);
+  ref.current = effect;
+  useEffect(() => { if (isTop) ref.current(); }, [isTop]);
+}
+
+const styles = StyleSheet.create({ hidden: { display: 'none' } });
+
+/**
+ * A minimal stack navigator: renders the top screen only and handles the
+ * Android back button. Enough for this app without adding a navigation library.
+ */
+/** Lets code outside the screens (e.g. a tapped notification) navigate. */
+export type NavHandle = { nav: Nav; routes: () => RouteName[] };
+
+export function Navigator({ initial, initialParams, screens, handle, onChange }: {
+  initial: RouteName;
+  initialParams?: any;
+  screens: Record<RouteName, React.ComponentType>;
+  handle?: React.MutableRefObject<NavHandle | null>;
+  /** Called with the open screens, bottom to top, whenever they change. */
+  onChange?: (routes: RouteName[]) => void;
+}) {
+  const [stack, setStack] = useState<Entry[]>(() => [entry(initial, initialParams)]);
+  const stackRef = useRef(stack);
+  stackRef.current = stack;
+
+  const back = useCallback(() => setStack(s => (s.length > 1 ? s.slice(0, -1) : s)), []);
+
+  const nav = useMemo<Nav>(() => ({
+    push: (name: RouteName, params?: any) => setStack(s => [...s, entry(name, params)]),
+    replace: (name: RouteName, params?: any) => setStack(s => [...s.slice(0, -1), entry(name, params)]),
+    reset: (name: RouteName, params?: any) => setStack([entry(name, params)]),
+    back,
+    canGoBack: stack.length > 1,
+  }) as Nav, [back, stack.length]);
+
+  useEffect(() => {
+    if (handle) handle.current = { nav, routes: () => stackRef.current.map(e => e.name) };
+  }, [handle, nav]);
+
+  const onChangeRef = useRef(onChange);
+  onChangeRef.current = onChange;
+  useEffect(() => { onChangeRef.current?.(stack.map(e => e.name)); }, [stack]);
+
+  useEffect(() => {
+    const sub = BackHandler.addEventListener('hardwareBackPress', () => {
+      if (stackRef.current.length > 1) { back(); return true; }
+      return false;
+    });
+    return () => sub.remove();
+  }, [back]);
+
+  // Screens below the top stay mounted (hidden) so going back keeps their state.
+  return (
+    <NavContext.Provider value={nav}>
+      {stack.map((e, i) => {
+        const Screen = screens[e.name];
+        const isTop = i === stack.length - 1;
+        return (
+          <View key={e.key} style={[StyleSheet.absoluteFill, !isTop && styles.hidden]} pointerEvents={isTop ? 'auto' : 'none'}>
+            <RouteContext.Provider value={e}>
+              <TopContext.Provider value={isTop}>
+                <Screen />
+              </TopContext.Provider>
+            </RouteContext.Provider>
+          </View>
+        );
+      })}
+    </NavContext.Provider>
+  );
+}

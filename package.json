@@ -6,7 +6,11 @@
     "dev": "next dev --turbopack",
     "build": "prisma generate && next build",
     "start": "next start",
-    "lint": "eslint"
+    "lint": "eslint",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "encrypt:fields": "node scripts/encrypt-sensitive-fields.mjs",
+    "seed:rider-platforms": "node scripts/seed-rider-platforms.mjs"
   },
   "dependencies": {
     "@prisma/adapter-pg": "^7.5.0",
@@ -42,6 +46,7 @@
     "eslint-config-next": "16.1.6",
     "prisma": "^7.5.0",
     "tailwindcss": "^4",
-    "typescript": "^5"
+    "typescript": "^5",
+    "vitest": "^3.2.7"
   }
 }

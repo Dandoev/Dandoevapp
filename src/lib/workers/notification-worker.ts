@@ -5,12 +5,14 @@ import { sendEmail } from '../resend';
 import { sendSms } from '../termii';
 
 export async function processNotificationJob(job: Job) {
-  const { userId, type, title, message, channels = ['email'] } = job.data as {
+  const { userId, type, title, message, channels = ['email'], inApp = true, payload } = job.data as {
     userId: string;
     type: string;
     title: string;
     message: string;
     channels?: ('email' | 'sms' | 'push' | 'whatsapp')[];
+    inApp?: boolean;
+    payload?: Record<string, unknown>;
   };
 
   logger.info({ jobId: job.id, userId, type }, 'Processing notification job');
@@ -34,7 +36,7 @@ export async function processNotificationJob(job: Job) {
           break;
         case 'push':
           if ((user as any).pushToken) {
-            await sendPushNotification((user as any).pushToken, title, message);
+            await sendPushNotification((user as any).pushToken, title, message, { type, ...(payload ?? {}) });
           } else {
             logger.info({ userId }, 'Push notification triggered but no token found');
           }
@@ -50,8 +52,8 @@ export async function processNotificationJob(job: Job) {
       }
     }
 
-    // 3. Save to in-app Notification table
-    await prisma.notification.create({
+    // 3. Save to in-app Notification table (unless the caller already did)
+    if (inApp) await prisma.notification.create({
       data: {
         userId,
         title,
@@ -67,7 +69,7 @@ export async function processNotificationJob(job: Job) {
   }
 }
 
-async function sendPushNotification(token: string, title: string, body: string) {
+async function sendPushNotification(token: string, title: string, body: string, extra: Record<string, unknown> = {}) {
   try {
     const response = await fetch('https://exp.host/--/api/v2/push/send', {
       method: 'POST',
@@ -81,7 +83,9 @@ async function sendPushNotification(token: string, title: string, body: string) 
         sound: 'default',
         title: title,
         body: body,
-        data: { withSome: 'data' },
+        data: extra,
+        channelId: 'default', // created by the app: 'Payments and orders'
+        priority: 'high',
       }),
     });
 

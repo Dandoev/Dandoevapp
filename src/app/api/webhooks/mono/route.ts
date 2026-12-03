@@ -15,7 +15,7 @@ export async function POST(req: NextRequest) {
   const signature = req.headers.get('mono-webhook-secret') || '';
 
   // 1. Verify signature
-  if (!verifyMonoSignature(rawBody, signature)) {
+  if (!(await verifyMonoSignature(rawBody, signature))) {
     log.warn('Invalid Mono webhook signature');
     return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
   }

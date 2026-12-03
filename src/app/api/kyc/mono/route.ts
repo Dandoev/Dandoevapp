@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { withAuth, type ApiContext } from '@/lib/api-handler';
 import { exchangeMonoToken, getMonoIdentity, getMonoStatement } from '@/lib/mono';
 import prisma from '@/lib/prisma';
+import { encryptField } from '@/lib/field-encryption';
 import logger from '@/lib/logger';
 
 /**
@@ -35,7 +36,7 @@ export const POST = withAuth(
           monoAccountId: accountId,
           monoStatus: 'linked',
           // Pre-fill BVN if Mono provides it
-          ...(identity.bvn ? { bvn: identity.bvn } : {}),
+          ...(identity.bvn ? { bvn: encryptField(identity.bvn) } : {}),
         },
       });
 

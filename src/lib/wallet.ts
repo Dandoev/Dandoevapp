@@ -190,3 +190,30 @@ export async function debitWalletForRepayment(
 
   return groupId;
 }
+
+/**
+ * Credit the user's main wallet with money received from outside
+ * (a card top-up or a bank transfer into their dedicated account).
+ */
+export async function creditMainWallet(
+  tx: TxClient,
+  userId: string,
+  amount: number,
+  reference: string,
+  details?: string
+) {
+  const wallet = await ensureWallet(tx, userId);
+
+  await tx.wallet.update({
+    where: { id: wallet.id },
+    data: { mainBalance: { increment: amount } },
+  });
+
+  const groupId = crypto.randomUUID();
+  await postLedgerEntries(tx, [
+    { account: `platform_cash:paystack`, debit: amount, credit: 0, reference, details: details || 'Wallet top-up' },
+    { account: `wallet_main:${userId}`, debit: 0, credit: amount, reference, details: details || 'Wallet top-up' },
+  ], groupId);
+
+  return groupId;
+}

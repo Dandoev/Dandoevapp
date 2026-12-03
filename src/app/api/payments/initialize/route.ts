@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { getSetting } from '@/lib/integration-settings';
 import { withAuth, withValidation, withIdempotency, type ApiContext } from '@/lib/api-handler';
 import { initializePaymentSchema, type InitializePaymentInput } from '@/lib/schemas';
 import prisma from '@/lib/prisma';
@@ -39,7 +40,7 @@ export const POST = withAuth(
           const paystackResponse = await fetch(`${PAYSTACK_BASE_URL}/transaction/initialize`, {
             method: 'POST',
             headers: {
-              'Authorization': `Bearer ${process.env.PAYSTACK_SECRET_KEY}`,
+              'Authorization': `Bearer ${(await getSetting('PAYSTACK_SECRET_KEY')) ?? ''}`,
               'Content-Type': 'application/json',
             },
             body: JSON.stringify({

@@ -7,6 +7,7 @@
 // ============================================================
 import prisma from './prisma';
 import logger from './logger';
+import { welcomeNotice } from './customer-notice';
 import type { JwtPayload } from './auth';
 
 // Per-process cache of user IDs already known to have a profile,
@@ -37,17 +38,22 @@ export async function ensureUserProfile(user: JwtPayload): Promise<void> {
         return;
       }
 
-      await prisma.user.create({
-        data: {
-          id: user.sub, // same UUID as the Supabase login
-          email: user.email.toLowerCase(),
-          firstName: clean(user.firstName, 'DandoEv'),
-          lastName: clean(user.lastName, 'Customer'),
-          passwordHash: 'SUPABASE_AUTH',
-          role: 'customer', // never trust client-supplied metadata for roles
-          customerStatus: 'registered',
-        },
-      });
+      const firstName = clean(user.firstName, 'DandoEv');
+      await prisma.$transaction([
+        prisma.user.create({
+          data: {
+            id: user.sub, // same UUID as the Supabase login
+            email: user.email.toLowerCase(),
+            firstName,
+            lastName: clean(user.lastName, 'Customer'),
+            passwordHash: 'SUPABASE_AUTH',
+            role: 'customer', // never trust client-supplied metadata for roles
+            customerStatus: 'registered',
+          },
+        }),
+        // App sign-ups land here on their first request: greet them in Activity.
+        prisma.notification.create({ data: welcomeNotice(user.sub, firstName) }),
+      ]);
       logger.info({ userId: user.sub }, 'Provisioned missing user profile');
     }
 

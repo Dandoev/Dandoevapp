@@ -2,6 +2,7 @@
 // Zod Schemas — All API Input Validation Schemas (Zod v4)
 // ============================================================
 import { z } from 'zod';
+import { capturedLocationSchema } from './location';
 
 // ---- Auth ----
 
@@ -78,6 +79,8 @@ export const createLoanSchema = z.object({
     fileUrl: z.string().url(),
     fileName: z.string().max(255),
   })).optional(),
+  // One-time location captured with the applicant's permission (optional)
+  applicationLocation: capturedLocationSchema.optional(),
 });
 
 // ---- Payments ----

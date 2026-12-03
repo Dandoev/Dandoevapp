@@ -28,7 +28,7 @@ export async function POST(req: NextRequest) {
     }
 
     // ---- Verify Signature ----
-    if (!verifyPaystackSignature(rawBody, signature)) {
+    if (!(await verifyPaystackSignature(rawBody, signature))) {
       log.warn('Invalid Paystack webhook signature');
       return NextResponse.json({ error: 'Invalid signature' }, { status: 401 });
     }

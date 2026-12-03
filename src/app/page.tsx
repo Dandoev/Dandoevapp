@@ -28,7 +28,7 @@ export default function HomePage() {
           </Link>
           <div className="flex items-center gap-4">
             <Link href="/bikes" className="hide-mobile" style={{ fontWeight: 500, color: 'var(--gray-700)' }}>Browse Bikes</Link>
-            <Link href="/bnpl/personal-info" className="hide-mobile" style={{ fontWeight: 500, color: 'var(--gray-700)' }}>BNPL</Link>
+            <Link href="/bnpl/rider" className="hide-mobile" style={{ fontWeight: 500, color: 'var(--gray-700)' }}>BNPL</Link>
             <Link href="/auth/signin" className="btn btn-ghost btn-sm">Sign In</Link>
             <Link href="/auth/signup" className="btn btn-primary btn-sm">Get Started</Link>
           </div>
@@ -228,7 +228,7 @@ export default function HomePage() {
           <p style={{ fontSize: 'var(--text-lg)', color: 'rgba(255,255,255,0.8)', maxWidth: '500px', margin: '0 auto 2rem' }}>
             Apply for our Buy Now, Pay Later plan and spread your payments over up to 24 months.
           </p>
-          <Link href="/bnpl/personal-info" className="btn btn-accent btn-lg">
+          <Link href="/bnpl/rider" className="btn btn-accent btn-lg">
             Apply for BNPL <span>→</span>
           </Link>
         </div>
@@ -255,7 +255,7 @@ export default function HomePage() {
               <h4 style={{ color: 'var(--white)', fontSize: 'var(--text-sm)', fontWeight: 600, marginBottom: '1rem', textTransform: 'uppercase', letterSpacing: '0.05em' }}>Products</h4>
               <div className="flex flex-col gap-2">
                 <Link href="/bikes" style={{ fontSize: 'var(--text-sm)' }}>Browse Bikes</Link>
-                <Link href="/bnpl/personal-info" style={{ fontSize: 'var(--text-sm)' }}>BNPL Plans</Link>
+                <Link href="/bnpl/rider" style={{ fontSize: 'var(--text-sm)' }}>BNPL Plans</Link>
                 <Link href="/bikes" style={{ fontSize: 'var(--text-sm)' }}>Accessories</Link>
               </div>
             </div>

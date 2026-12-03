@@ -8,7 +8,22 @@ import { BNPL_CONFIG, NIGERIAN_STATES } from '@/lib/constants';
 import { mockBikes } from '@/lib/mock-data';
 import { Bike, AlertTriangle } from 'lucide-react';
 
-const BNPL_STEPS = ['Personal Info', 'Identity (KYC)', 'Financial', 'Guarantor', 'Loan Terms', 'Submit'];
+const BNPL_STEPS = ['Rider', 'Personal Info', 'Identity (KYC)', 'Financial', 'Guarantor', 'Loan Terms', 'Submit'];
+/**
+ * Ask the browser for the applicant's location once. Resolves to undefined if
+ * they decline, the device can't tell, or it takes too long — never blocks submission.
+ */
+function getOneTimeLocation(): Promise<{ latitude: number; longitude: number; accuracy: number } | undefined> {
+    return new Promise((resolve) => {
+        if (typeof navigator === 'undefined' || !navigator.geolocation) return resolve(undefined);
+        navigator.geolocation.getCurrentPosition(
+            (pos) => resolve({ latitude: pos.coords.latitude, longitude: pos.coords.longitude, accuracy: pos.coords.accuracy }),
+            () => resolve(undefined),
+            { enableHighAccuracy: true, timeout: 10000, maximumAge: 60000 }
+        );
+    });
+}
+
 function Stepper({ current }: { current: number }) {
     return (
         <div className="stepper" style={{ marginBottom: '2rem' }}>
@@ -30,6 +45,7 @@ export default function LoanTermsPage() {
     const bike = mockBikes[0];
     const [selectedTenure, setSelectedTenure] = useState(BNPL_CONFIG.defaultTenure);
     const [accepted, setAccepted] = useState(false);
+    const [shareLocation, setShareLocation] = useState(false);
     const [loading, setLoading] = useState(false);
     
     // Delivery State
@@ -55,13 +71,13 @@ export default function LoanTermsPage() {
                     <Link href="/bnpl/guarantor" style={{ color: 'var(--gray-600)', fontSize: '1.25rem' }}>←</Link>
                     <div>
                         <div style={{ fontFamily: 'var(--font-display)', fontWeight: 700, fontSize: 'var(--text-lg)' }}>Loan Terms</div>
-                        <div style={{ fontSize: 'var(--text-xs)', color: 'var(--gray-500)' }}>Step 5 of 6</div>
+                        <div style={{ fontSize: 'var(--text-xs)', color: 'var(--gray-500)' }}>Step 6 of 7</div>
                     </div>
                 </div>
             </nav>
 
             <div className="container-sm" style={{ padding: '1.5rem 1rem' }}>
-                <Stepper current={4} />
+                <Stepper current={5} />
                 <h1 style={{ fontSize: 'var(--text-2xl)', fontWeight: 800, marginBottom: '1.5rem' }}>Review Loan Terms</h1>
 
                 {/* Bike Summary */}
@@ -198,6 +214,13 @@ export default function LoanTermsPage() {
                             I have read and agree to the <Link href="/terms" target="_blank" style={{ color: 'var(--primary)', fontWeight: 600, textDecoration: 'underline' }}>Full Terms & Conditions</Link>, Privacy Policy, and BNPL Agreement.
                         </div>
                     </label>
+                    <label style={{ display: 'flex', alignItems: 'flex-start', gap: '0.75rem', cursor: 'pointer', marginTop: '0.75rem' }}>
+                        <input type="checkbox" checked={shareLocation} onChange={e => setShareLocation(e.target.checked)}
+                            style={{ marginTop: '0.25rem', width: '18px', height: '18px', accentColor: 'var(--primary)' }} />
+                        <div style={{ fontSize: 'var(--text-sm)', color: 'var(--gray-700)' }}>
+                            <strong>Optional:</strong> share my current location once to help verify my application address. DandoEv does not track your phone.
+                        </div>
+                    </label>
                 </div>
 
                 <div className="flex justify-between" style={{ marginTop: '1.5rem' }}>
@@ -209,6 +232,7 @@ export default function LoanTermsPage() {
                             try {
                                 const saved = JSON.parse(sessionStorage.getItem('bnpl_data') || '{}');
                                 const token = document.cookie.split('token=')[1]?.split(';')[0];
+                                const applicationLocation = shareLocation ? await getOneTimeLocation() : undefined;
                                 
                                 const payload = { 
                                     bikeId: bike.id,
@@ -231,7 +255,6 @@ export default function LoanTermsPage() {
                                     employerName: saved.personalInfo?.employerName,
                                     employerAddress: saved.personalInfo?.employerAddress,
                                     // KYC
-                                    bvn: saved.kyc?.bvn,
                                     ninNumber: saved.kyc?.nin,
                                     // Financial
                                     bankName: saved.financial?.bankName,
@@ -244,12 +267,9 @@ export default function LoanTermsPage() {
                                         phone: g.phone,
                                         relationship: g.relationship
                                     })) || [],
-                                    // Documents
-                                    documents: [
-                                        { type: 'selfie', fileUrl: 'https://placeholder.com/selfie.jpg', fileName: 'selfie.jpg' },
-                                        { type: 'national_id', fileUrl: 'https://placeholder.com/id.jpg', fileName: 'id.jpg' },
-                                        { type: 'utility_bill', fileUrl: 'https://placeholder.com/utility.jpg', fileName: 'utility.jpg' }
-                                    ]
+                                    // One-time location, only if the applicant opted in
+                                    applicationLocation,
+                                    // Documents are uploaded during the KYC step and attached to the loan by the server.
                                 };
                                 
                                 const res = await fetch('/api/loans', { 

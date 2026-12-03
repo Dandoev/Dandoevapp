@@ -8,7 +8,7 @@
 import prisma from './prisma';
 import logger from './logger';
 import { supabaseAdmin } from './supabase';
-import { deleteStoredFiles } from './storage';
+import { deleteStoredFiles, deletePrivateFiles } from './storage';
 import { forgetUserProfile } from './user-profile';
 
 /** Promised review time, shown to users in the app. */
@@ -123,8 +123,13 @@ export async function performAccountDeletion(
     where: { userId, loanId: null },
     select: { fileUrl: true },
   });
+  const riderEvidence = await prisma.riderVerification.findMany({
+    where: { userId },
+    select: { profileScreenshotPath: true, activityScreenshotPath: true, recordingPath: true },
+  });
 
   await prisma.$transaction(async (tx) => {
+    await tx.riderVerification.deleteMany({ where: { userId } });
     await tx.notification.deleteMany({ where: { userId } });
     await tx.refreshToken.deleteMany({ where: { userId } });
     await tx.idempotencyKey.deleteMany({ where: { userId } });
@@ -184,6 +189,10 @@ export async function performAccountDeletion(
   });
 
   const filesRemoved = await deleteStoredFiles(removableDocs.map((d) => d.fileUrl));
+  await deletePrivateFiles([
+    ...removableDocs.map((d) => d.fileUrl),
+    ...riderEvidence.flatMap((r) => [r.profileScreenshotPath, r.activityScreenshotPath, r.recordingPath]),
+  ]);
   log.info({ docsRemoved: removableDocs.length, filesRemoved }, 'Personal data erased');
 
   const { error } = await supabaseAdmin.auth.admin.deleteUser(userId);

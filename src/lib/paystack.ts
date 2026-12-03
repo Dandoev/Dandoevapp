@@ -5,7 +5,7 @@
 import logger from './logger';
 
 const PAYSTACK_API_BASE = 'https://api.paystack.co';
-const PAYSTACK_SECRET = process.env.PAYSTACK_SECRET_KEY || '';
+import { getSetting } from './integration-settings';
 
 // ---- Shared fetch helper ----
 async function paystackFetch<T>(
@@ -16,7 +16,7 @@ async function paystackFetch<T>(
     ...options,
     headers: {
       'Content-Type': 'application/json',
-      Authorization: `Bearer ${PAYSTACK_SECRET}`,
+      Authorization: `Bearer ${(await getSetting('PAYSTACK_SECRET_KEY')) ?? ''}`,
       ...(options.headers || {}),
     },
   });

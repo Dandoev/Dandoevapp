@@ -1,155 +1,109 @@
-import React, { useState } from 'react';
-import { View, Text, TextInput, TouchableOpacity, StyleSheet, ActivityIndicator, Alert } from 'react-native';
-import { supabase } from '../lib/supabase';
+import React, { useEffect, useRef, useState } from 'react';
+import { KeyboardAvoidingView, Platform, Pressable, Text, TextInput, View } from 'react-native';
+import { Button, Field, Pad, Screen, Segmented, T, TopBar } from '../components/ui';
+import { font, useTheme } from '../theme';
+import { useNav } from '../navigation';
+import { forgetUser, maskedPhone, RememberedUser, rememberedUser, signIn, SignInMethod } from '../lib/auth';
+import { continueSetup } from '../lib/setup';
 
-import { ScreenType } from '../../App';
-
-export default function SignInScreen({ navigateTo, setToken }: { navigateTo: (screen: ScreenType) => void, setToken: (t: string) => void }) {
+/**
+ * 3.3 Sign in — phone number and password first, email as the alternative.
+ * A returning customer sees their saved number and only types the password.
+ */
+export default function SignInScreen() {
+  const c = useTheme();
+  const nav = useNav();
+  const [saved, setSaved] = useState<RememberedUser | null>(null);
+  const [method, setMethod] = useState<SignInMethod>('phone');
+  const [phone, setPhone] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [loading, setLoading] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const passwordRef = useRef<TextInput>(null);
 
-  const handleSignIn = async () => {
-    if (!email || !password) {
-      Alert.alert('Error', 'Please fill in all fields');
+  useEffect(() => {
+    rememberedUser().then(u => {
+      if (!u) return;
+      setSaved(u);
+      setMethod(u.method);
+      if (u.method === 'phone') setPhone(u.identifier); else setEmail(u.identifier);
+    });
+  }, []);
+
+  const identifier = method === 'phone' ? phone : email;
+
+  const submit = async () => {
+    if (!identifier.trim() || !password) {
+      setError(method === 'phone' ? 'Enter your phone number and password.' : 'Enter your email and password.');
       return;
     }
-    
+    setError(null);
     setLoading(true);
-    try {
-      const { data, error } = await supabase.auth.signInWithPassword({
-        email,
-        password,
-      });
-      
-      if (error) {
-        Alert.alert('Login Failed', error.message);
-        return;
-      }
+    const res = await signIn(method, identifier, password);
+    setLoading(false);
+    if (!res.ok) { setError(res.error); return; }
+    await continueSetup(nav);
+  };
 
-      if (data.session) {
-        // Check user role to prevent admin access on mobile
-        const { data: profile, error: profileError } = await supabase
-          .from('users')
-          .select('role')
-          .eq('id', data.user.id)
-          .single();
-
-        if (!profileError && profile) {
-          const adminRoles = ['super_admin', 'finance_admin', 'compliance_officer', 'operations_admin'];
-          if (adminRoles.includes(profile.role)) {
-            await supabase.auth.signOut();
-            Alert.alert('Access Denied', 'The admin dashboard is only accessible via the web application.');
-            return;
-          }
-        }
-
-        setToken(data.session.access_token);
-        Alert.alert('Success', 'Logged in successfully');
-        navigateTo('Dashboard');
-      }
-    } catch (err) {
-      Alert.alert('Error', 'An unexpected error occurred');
-    } finally {
-      setLoading(false);
-    }
+  const notYou = async () => {
+    await forgetUser();
+    setSaved(null);
+    setPhone('');
+    setEmail('');
+    setPassword('');
+    setMethod('phone');
+    setError(null);
   };
 
   return (
-    <View style={styles.container}>
-      <Text style={styles.title}>Welcome Back 👋</Text>
-      <Text style={styles.subtitle}>Sign in to your DandoEv account</Text>
-      
-      <View style={styles.form}>
-        <Text style={styles.label}>Email Address</Text>
-        <TextInput 
-          style={styles.input} 
-          placeholder="you@example.com"
-          placeholderTextColor="#9CA3AF"
-          keyboardType="email-address"
-          autoCapitalize="none"
-          value={email}
-          onChangeText={setEmail}
-        />
-        
-        <Text style={styles.label}>Password</Text>
-        <TextInput 
-          style={styles.input} 
-          placeholder="Enter your password"
-          placeholderTextColor="#9CA3AF"
-          secureTextEntry
-          value={password}
-          onChangeText={setPassword}
-        />
-        
-        <TouchableOpacity style={styles.button} onPress={handleSignIn} disabled={loading}>
-          {loading ? <ActivityIndicator color="#fff" /> : <Text style={styles.buttonText}>Sign In</Text>}
-        </TouchableOpacity>
+    <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
+      <Screen
+        topBar={<TopBar onBack={nav.canGoBack ? nav.back : undefined} />}
+        footer={<Text style={{ textAlign: 'center', fontFamily: font.regular, fontSize: 14, color: c.ink2, paddingBottom: 6 }}>
+          New to DandoEV? <Text onPress={() => nav.replace('SignUp')} style={{ color: c.brandOnSurface, fontFamily: font.semibold }}>Create account</Text>
+        </Text>}
+      >
+        <Pad style={{ paddingTop: 12 }}>
+          <T v="title1">{saved?.firstName ? `Welcome back, ${saved.firstName}` : 'Welcome back'}</T>
 
-        <View style={styles.footer}>
-          <Text style={styles.footerText}>Don&apos;t have an account?</Text>
-          <TouchableOpacity onPress={() => navigateTo('SignUp')}>
-            <Text style={styles.link}> Create Account</Text>
-          </TouchableOpacity>
-        </View>
-        <TouchableOpacity style={[styles.button, styles.demoButton]} onPress={() => navigateTo('Dashboard')}>
-          <Text style={styles.demoText}>Skip to Dashboard (Demo)</Text>
-        </TouchableOpacity>
-      </View>
-    </View>
+          {saved ? (
+            <>
+              <T v="body" style={{ marginTop: 8, marginBottom: 28 }}>
+                Signing in as <Text style={{ fontFamily: font.semibold, color: c.ink }}>{saved.method === 'phone' ? maskedPhone(saved.identifier) : saved.identifier}</Text>.{' '}
+                <Text onPress={notYou} style={{ fontFamily: font.semibold, color: c.brandOnSurface }}>Not you?</Text>
+              </T>
+            </>
+          ) : (
+            <>
+              <T v="body" style={{ marginTop: 8, marginBottom: 22 }}>Sign in to manage your plan and wallet.</T>
+              <View style={{ marginBottom: 20 }}>
+                <Segmented options={[{ label: 'Phone number', value: 'phone' }, { label: 'Email', value: 'email' }]} value={method} onChange={m => { setMethod(m); setError(null); }} />
+              </View>
+              {method === 'phone' ? (
+                <Field label="Phone number" value={phone} onChangeText={setPhone} placeholder="0803 123 4567" keyboardType="phone-pad"
+                  autoComplete="tel" textContentType="telephoneNumber" returnKeyType="next" onSubmitEditing={() => passwordRef.current?.focus()}
+                  prefix={<Text style={{ fontFamily: font.medium, fontSize: 16, color: c.ink }}>+234</Text>} />
+              ) : (
+                <Field label="Email" value={email} onChangeText={setEmail} placeholder="you@example.com" keyboardType="email-address"
+                  autoCapitalize="none" autoComplete="email" textContentType="emailAddress" returnKeyType="next" onSubmitEditing={() => passwordRef.current?.focus()} />
+              )}
+            </>
+          )}
+
+          <Field ref={passwordRef} label="Password" value={password} onChangeText={setPassword} placeholder="Your password" secure
+            autoComplete="password" textContentType="password" error={error} onSubmitEditing={submit} returnKeyType="go" autoFocus={!!saved} />
+          <Pressable onPress={() => nav.push('ForgotPassword')} style={{ alignSelf: 'flex-end' }} hitSlop={8}>
+            <Text style={{ fontFamily: font.semibold, fontSize: 14, color: c.brandOnSurface }}>Forgot password?</Text>
+          </Pressable>
+          <View style={{ marginTop: 28 }}>
+            <Button title="Sign in" onPress={submit} loading={loading} />
+          </View>
+          {method === 'phone' && !saved ? (
+            <T v="caption" style={{ marginTop: 14, textAlign: 'center' }}>Phone sign‑in works once your number is verified. You can always use email.</T>
+          ) : null}
+        </Pad>
+      </Screen>
+    </KeyboardAvoidingView>
   );
 }
-
-const styles = StyleSheet.create({
-  container: { flex: 1, padding: 24, justifyContent: 'center', backgroundColor: '#F9FAFB' },
-  title: { fontSize: 32, fontWeight: '900', fontFamily: 'InterTight_900Black', color: '#1A1D5A', marginBottom: 8, letterSpacing: -0.5 },
-  subtitle: { fontSize: 16, fontFamily: 'InterTight_400Regular', color: '#6B7280', marginBottom: 32 },
-  form: { 
-    backgroundColor: '#fff', 
-    padding: 24, 
-    borderRadius: 24, 
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 4 },
-    shadowOpacity: 0.05,
-    shadowRadius: 12,
-    elevation: 4,
-    borderWidth: 1,
-    borderColor: '#F3F4F6',
-  },
-  label: { fontSize: 13, fontWeight: '700', fontFamily: 'InterTight_700Bold', color: '#1F2937', marginBottom: 8 },
-  input: { 
-    backgroundColor: '#F9FAFB',
-    borderWidth: 1, 
-    borderColor: '#E5E7EB', 
-    borderRadius: 12, 
-    padding: 14, 
-    marginBottom: 16, 
-    fontSize: 16,
-    fontFamily: 'InterTight_400Regular',
-    color: '#111827'
-  },
-  button: { 
-    backgroundColor: '#2E3192', 
-    padding: 18, 
-    borderRadius: 14, 
-    alignItems: 'center', 
-    marginTop: 8,
-    shadowColor: '#2E3192',
-    shadowOffset: { width: 0, height: 4 },
-    shadowOpacity: 0.3,
-    shadowRadius: 8,
-    elevation: 6,
-  },
-  buttonText: { color: '#fff', fontSize: 16, fontWeight: '800', fontFamily: 'InterTight_800ExtraBold' },
-  footer: { flexDirection: 'row', justifyContent: 'center', marginTop: 24, marginBottom: 16 },
-  footerText: { color: '#6B7280', fontSize: 14, fontFamily: 'InterTight_400Regular' },
-  link: { color: '#2E3192', fontSize: 14, fontWeight: '700', fontFamily: 'InterTight_700Bold' },
-  demoButton: { 
-    backgroundColor: 'transparent', 
-    borderWidth: 0, 
-    shadowOpacity: 0, 
-    elevation: 0, 
-    marginTop: 4 
-  },
-  demoText: { color: '#6B7280', fontSize: 14, fontWeight: '600', fontFamily: 'InterTight_600SemiBold', textDecorationLine: 'underline' }
-});

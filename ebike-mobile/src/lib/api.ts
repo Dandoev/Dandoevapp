@@ -1,0 +1,59 @@
+import { supabase } from './supabase';
+import { apiUrl, API_BASE } from './config';
+import { userAgent } from './device';
+
+export class ApiError extends Error {
+  status: number;
+  offline: boolean;
+  constructor(message: string, status: number, offline = false) {
+    super(message);
+    this.status = status;
+    this.offline = offline;
+  }
+}
+
+async function accessToken(): Promise<string | null> {
+  const { data } = await supabase.auth.getSession();
+  return data.session?.access_token ?? null;
+}
+
+type Options = { method?: 'GET' | 'POST' | 'PATCH' | 'DELETE'; body?: unknown; auth?: boolean; idempotent?: boolean };
+
+/**
+ * Calls the DandoEV backend. Throws ApiError with the server's message,
+ * or with `offline: true` when the request never reached the server.
+ */
+export async function api<T = any>(path: string, opts: Options = {}): Promise<T> {
+  const headers: Record<string, string> = { 'User-Agent': userAgent };
+  if (opts.auth !== false) {
+    const token = await accessToken();
+    if (!token) throw new ApiError('Your session has ended. Please sign in again.', 401);
+    headers.Authorization = `Bearer ${token}`;
+  }
+  if (opts.body !== undefined) headers['Content-Type'] = 'application/json';
+  if (opts.idempotent) headers['Idempotency-Key'] = `${Date.now()}-${Math.random().toString(36).slice(2)}`;
+
+  let res: Response;
+  try {
+    res = await fetch(apiUrl(path), {
+      method: opts.method ?? 'GET',
+      headers,
+      body: opts.body !== undefined ? JSON.stringify(opts.body) : undefined,
+    });
+  } catch {
+    throw new ApiError("We couldn't reach DandoEV. Check your connection and try again.", 0, true);
+  }
+
+  const json = await res.json().catch(() => ({}));
+  if (!res.ok) {
+    throw new ApiError(json.error || json.message || 'Something went wrong. Please try again.', res.status);
+  }
+  return json as T;
+}
+
+/** Turns a server-relative image path (e.g. "/bikes/x.jpg") into an absolute URL. */
+export function assetUrl(path: string | null | undefined): string | null {
+  if (!path) return null;
+  if (/^https?:\/\//.test(path)) return path;
+  return `${API_BASE}${path.startsWith('/') ? path : `/${path}`}`;
+}

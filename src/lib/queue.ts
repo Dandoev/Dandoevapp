@@ -6,16 +6,41 @@ import logger from './logger';
 
 // ---- Shared Connection ----
 
-function getConnection(): ConnectionOptions {
+/**
+ * `forProducer`: connections used to ADD jobs from web requests fail fast when Redis
+ * is unreachable (enableOfflineQueue: false), so a request such as a Paystack webhook
+ * gets an error it can handle instead of hanging until the client times out.
+ * Worker connections keep waiting and reconnect when Redis comes back.
+ */
+function getConnection(forProducer = false): ConnectionOptions {
   const url = process.env.REDIS_URL || 'redis://localhost:6379';
   // Parse the URL to extract host, port, etc.
   const parsed = new URL(url);
   return {
     host: parsed.hostname || 'localhost',
     port: parseInt(parsed.port || '6379'),
-    password: parsed.password || undefined,
+    username: parsed.username || undefined,
+    password: parsed.password ? decodeURIComponent(parsed.password) : undefined,
+    ...(parsed.protocol === 'rediss:' ? { tls: {} } : {}), // hosted Redis (e.g. Upstash) uses TLS
     maxRetriesPerRequest: null, // Required by BullMQ
+    ...(forProducer ? { enableOfflineQueue: false } : {}),
   };
+}
+
+/**
+ * BullMQ waits for Redis to become ready before adding a job, and keeps waiting
+ * while it reconnects. Cap that wait so a web request (e.g. a payment webhook)
+ * fails within seconds when Redis is down instead of hanging. Callers treat the
+ * error as "try again later" (webhooks reply 503 so the provider retries).
+ */
+const QUEUE_ADD_TIMEOUT_MS = 5_000;
+
+function withQueueTimeout<T>(promise: Promise<T>): Promise<T> {
+  let timer: ReturnType<typeof setTimeout>;
+  const timeout = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => reject(new Error('Job queue timeout: Redis connection unavailable')), QUEUE_ADD_TIMEOUT_MS);
+  });
+  return Promise.race([promise, timeout]).finally(() => clearTimeout(timer));
 }
 
 // ---- Default Job Options ----
@@ -47,7 +72,7 @@ const queues: Map<string, Queue> = new Map();
 export function getQueue(name: string): Queue {
   if (!queues.has(name)) {
     queues.set(name, new Queue(name, {
-      connection: getConnection(),
+      connection: getConnection(true),
       defaultJobOptions,
     }));
   }
@@ -62,9 +87,9 @@ export async function enqueuePaymentJob(data: {
   payload: unknown;
 }): Promise<string> {
   const queue = getQueue(QUEUE_NAMES.PAYMENT_PROCESSING);
-  const job = await queue.add('process-payment', data, {
+  const job = await withQueueTimeout(queue.add('process-payment', data, {
     jobId: data.eventId, // Prevents duplicate jobs for same event
-  });
+  }));
   logger.info({ jobId: job.id, eventId: data.eventId }, 'Payment job enqueued');
   return job.id!;
 }
@@ -78,6 +103,8 @@ export async function enqueueNotification(data: {
   message: string;
   channels?: ('email' | 'sms' | 'push' | 'whatsapp')[];
   payload?: Record<string, any>; // Pass extra data
+  /** false when the caller already saved the in-app Activity entry (push/email only). */
+  inApp?: boolean;
 }): Promise<string> {
   // 1. Fire and forget real-time broadcast for active sessions
   broadcastNotification({
@@ -90,7 +117,7 @@ export async function enqueueNotification(data: {
 
   // 2. Add to background worker queue for delivery (Email, Push, SMS)
   const queue = getQueue(QUEUE_NAMES.NOTIFICATION);
-  const job = await queue.add('send-notification', data);
+  const job = await withQueueTimeout(queue.add('send-notification', data));
   return job.id!;
 }
 
@@ -99,7 +126,7 @@ export async function enqueueReconciliation(data: {
   dateRange?: { from: string; to: string };
 }): Promise<string> {
   const queue = getQueue(QUEUE_NAMES.RECONCILIATION);
-  const job = await queue.add('reconcile', data);
+  const job = await withQueueTimeout(queue.add('reconcile', data));
   return job.id!;
 }
 

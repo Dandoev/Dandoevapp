@@ -182,7 +182,7 @@ export default function BikeDetailPage() {
                                             <span style={{ fontWeight: 700 }}>Total Repayable</span><span style={{ fontWeight: 700, color: 'var(--primary)' }}>{formatNaira(totalRepayable)}</span>
                                         </div>
                                     </div>
-                                    <Link href="/bnpl/personal-info" className="btn btn-accent btn-full" style={{ marginTop: '1rem' }}>Apply for BNPL →</Link>
+                                    <Link href="/bnpl/rider" className="btn btn-accent btn-full" style={{ marginTop: '1rem' }}>Apply for BNPL →</Link>
                                 </div>
                             )}
                         </div>

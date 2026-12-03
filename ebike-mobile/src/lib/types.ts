@@ -40,6 +40,8 @@ export type Loan = {
   bikePrice: Num;
   tenure: number;
   monthlyRepayment: Num;
+  /** Days between repayments (7 = weekly). Older loans: 2. */
+  repaymentIntervalDays?: number;
   totalRepayable: Num;
   rejectionReason?: string | null;
   createdAt: string;

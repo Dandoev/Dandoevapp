@@ -46,11 +46,11 @@ export const INTEGRATIONS: IntegrationDef[] = [
     ],
   },
   {
-    provider: 'YouVerify',
-    purpose: 'Level 3 physical address verification',
+    provider: 'Bytid',
+    purpose: 'Level 2 live selfie + NIN face match (while Smile ID is not set up) and Level 3 address check from the phone',
     keys: [
-      { key: 'YOUVERIFY_SECRET_KEY', label: 'Secret key', secret: true, description: 'Also used to check webhook signatures.' },
-      { key: 'YOUVERIFY_ENVIRONMENT', label: 'Environment', secret: false, options: ['sandbox', 'production'] },
+      { key: 'BYTID_API_KEY', label: 'API key', secret: true, pattern: /^uvk_(test|live)_/, description: 'uvk_test_… is the sandbox, uvk_live_… is live (billed). The key alone decides which.' },
+      { key: 'BYTID_WEBHOOK_SECRET', label: 'Webhook signing secret', secret: true, pattern: /^whsec_/, description: 'From the Bytid dashboard webhook endpoint for /api/webhooks/bytid. Finishes checks if a customer closes the page.' },
     ],
   },
   {

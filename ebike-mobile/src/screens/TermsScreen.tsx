@@ -2,7 +2,7 @@ import React from 'react';
 import { Text, View } from 'react-native';
 import { Banner, Pad, Screen, T, TopBar } from '../components/ui';
 import { font, useTheme } from '../theme';
-import { BNPL } from '../lib/bnpl';
+import { BNPL, everyLabel, paymentWeekday } from '../lib/bnpl';
 import { naira } from '../lib/format';
 import { useNav } from '../navigation';
 
@@ -42,9 +42,9 @@ export default function TermsScreen() {
   const nav = useNav();
   const summary = [
     `No down payment. ${BNPL.interestRate}% monthly interest on the bike price.`,
-    `You pay every ${BNPL.repaymentFrequencyDays} days, with a ${BNPL.gracePeriodDays}‑day grace period.`,
+    `You pay ${everyLabel()}${paymentWeekday() ? ` on ${paymentWeekday()}` : ''}, with a ${BNPL.gracePeriodDays}‑day grace period.`,
     `Late payments add a ${BNPL.lateFeePercent}% fee on the missed amount.`,
-    `${naira(BNPL.dailySavings)} daily savings are held for you until your plan ends.`,
+    `${naira(BNPL.dailySavings)} a day of savings is included in each payment and held for you until your plan ends.`,
     'The bike belongs to DandoEV until your plan is fully paid.',
   ];
   return (

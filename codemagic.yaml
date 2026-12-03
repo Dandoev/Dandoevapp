@@ -1,0 +1,148 @@
+# Codemagic: builds the DandoEV iPhone app (ebike-mobile) and sends it to TestFlight.
+#
+# One-time setup in Codemagic (details in the comments below):
+#   1. Team settings > Team integrations > Developer Portal: add the App Store
+#      Connect API key and name it "DandoEv ASC".
+#   2. Team settings > Code signing identities: an Apple Distribution
+#      certificate and the App Store profile for com.dandoev.app.
+#   3. Environment variables, group "dandoev_app": EXPO_PUBLIC_API_URL,
+#      EXPO_PUBLIC_SUPABASE_URL, EXPO_PUBLIC_SUPABASE_ANON_KEY, APP_STORE_APPLE_ID.
+#      Optional: LAST_KNOWN_BUILD_NUMBER (defaults to 57).
+#
+# The build number goes up by itself: each build asks App Store Connect for
+# the latest TestFlight build number and uses the next one. The version shown
+# to customers (1.0.0) still comes from "version" in ebike-mobile/app.json.
+
+workflows:
+  # ----------------------------------------------------------------
+  # Android APK to install directly on a phone (testing, not Play Store).
+  # Signed with the debug key, so no keystore is needed. Download the
+  # .apk from the build's Artifacts and open it on the phone.
+  # ----------------------------------------------------------------
+  android-apk:
+    name: Android → APK (install on device)
+    max_build_duration: 60
+    instance_type: linux_x2
+    working_directory: ebike-mobile
+
+    environment:
+      groups:
+        - dandoev_app
+      vars:
+        # Codemagic's own build counter (BUILD_NUMBER) becomes the versionCode,
+        # so each APK installs over the last one.
+        NODE_OPTIONS: --max-old-space-size=4096
+      node: 22
+      java: 17
+
+    scripts:
+      - name: Check settings
+        script: |
+          for v in EXPO_PUBLIC_API_URL EXPO_PUBLIC_SUPABASE_URL EXPO_PUBLIC_SUPABASE_ANON_KEY; do
+            if [ -z "${!v}" ]; then echo "Missing $v: add it to the dandoev_app group in Codemagic."; exit 1; fi
+          done
+
+      - name: Install packages
+        script: npm ci
+
+      - name: Generate the Android project
+        script: npx expo prebuild --platform android --clean --no-install
+
+      - name: Build the APK
+        script: |
+          cd android
+          chmod +x gradlew
+          ./gradlew assembleRelease --no-daemon
+
+    artifacts:
+      - android/app/build/outputs/apk/release/*.apk
+
+    # To get an email with the download link when it's ready, uncomment and add your address:
+    # publishing:
+    #   email:
+    #     recipients:
+    #       - you@example.com
+    #     notify:
+    #       success: true
+    #       failure: true
+
+  ios-testflight:
+    name: iOS → TestFlight
+    max_build_duration: 60
+    instance_type: mac_mini_m2
+    working_directory: ebike-mobile
+
+    integrations:
+      app_store_connect: DandoEv ASC
+
+    environment:
+      groups:
+        - dandoev_app
+      ios_signing:
+        # Uses the Apple Distribution certificate and App Store profile added
+        # under Team settings > Code signing identities (see the setup guide).
+        distribution_type: app_store
+        bundle_identifier: com.dandoev.app
+      vars:
+        XCODE_SCHEME: DandoEV
+        XCODE_WORKSPACE: ios/DandoEV.xcworkspace
+      node: 22
+      xcode: latest
+      cocoapods: default
+
+    # Starts when you press "Start new build" in Codemagic. To build on every
+    # push to main instead, uncomment:
+    # triggering:
+    #   events:
+    #     - push
+    #   branch_patterns:
+    #     - pattern: main
+
+    scripts:
+      - name: Check settings
+        script: |
+          for v in EXPO_PUBLIC_API_URL EXPO_PUBLIC_SUPABASE_URL EXPO_PUBLIC_SUPABASE_ANON_KEY APP_STORE_APPLE_ID; do
+            if [ -z "${!v}" ]; then echo "Missing $v: add it to the dandoev_app group in Codemagic."; exit 1; fi
+          done
+
+      - name: Install packages
+        script: npm ci
+
+      - name: Next build number
+        script: |
+          LATEST=$(app-store-connect get-latest-testflight-build-number "$APP_STORE_APPLE_ID" 2>/dev/null || echo 0)
+          case "$LATEST" in ''|*[!0-9]*) LATEST=0 ;; esac
+          # Never go below the last build already uploaded (57), even if the lookup fails.
+          FLOOR=${LAST_KNOWN_BUILD_NUMBER:-57}
+          [ "$LATEST" -lt "$FLOOR" ] && LATEST=$FLOOR
+          BUILD_NUMBER=$((LATEST + 1))
+          echo "Last build: $LATEST. This build: $BUILD_NUMBER"
+          echo "BUILD_NUMBER=$BUILD_NUMBER" >> "$CM_ENV"
+
+      - name: Generate the iOS project
+        # app.config.js reads BUILD_NUMBER and writes it into the app.
+        script: npx expo prebuild --platform ios --clean --no-install
+
+      - name: Install pods
+        script: cd ios && pod install
+
+      - name: Set up signing
+        script: xcode-project use-profiles
+
+      - name: Build the app
+        script: |
+          xcode-project build-ipa \
+            --workspace "$XCODE_WORKSPACE" \
+            --scheme "$XCODE_SCHEME"
+
+    artifacts:
+      - build/ios/ipa/*.ipa
+      - /tmp/xcodebuild_logs/*.log
+
+    publishing:
+      app_store_connect:
+        auth: integration
+        submit_to_testflight: true
+        # To let a TestFlight group try it as soon as Apple finishes processing:
+        # beta_groups:
+        #   - Internal testers

@@ -4,7 +4,7 @@ import { Info } from 'lucide-react-native';
 import { Button, Card, Hairline, Note, Pad, Row, Screen, StepBar, T, TopBar } from '../components/ui';
 import { font, useTheme } from '../theme';
 import { useNav, useParams } from '../navigation';
-import { BNPL, quotePlan } from '../lib/bnpl';
+import { BNPL, everyLabel, quotePlan } from '../lib/bnpl';
 import { naira } from '../lib/format';
 
 /** 3.8 Choose a plan — every fee is shown before the total. */
@@ -41,7 +41,7 @@ export default function PlanPickerScreen() {
         <View style={{ alignItems: 'center', marginTop: 26 }}>
           <T v="caption">You'll pay</T>
           <T v="amount" style={{ marginTop: 2 }}>{naira(q.installmentAmount)}</T>
-          <T v="caption">every 2 days · {q.numberOfInstallments} payments</T>
+          <T v="caption">{everyLabel()} · {q.numberOfInstallments} payments</T>
         </View>
 
         <Card style={{ marginTop: 22, paddingHorizontal: 18, paddingVertical: 6 }}>

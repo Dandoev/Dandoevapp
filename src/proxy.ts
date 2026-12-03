@@ -47,6 +47,8 @@ export function proxy(request: NextRequest) {
       // Smile ID (Level 2 selfie check) loads its hosted widget from usesmileid.com and
       // submits to smileidentity.com. Its exact domains aren't documented: if the browser
       // console reports a blocked Smile ID request, add that domain here.
+      // Bytid (Level 2 live selfie, Level 3 address check) runs on its own hosted pages, which
+      // we link to, so it needs nothing here.
       "script-src 'self' 'unsafe-inline' 'unsafe-eval' https://maps.googleapis.com https://maps.gstatic.com https://cdn.usesmileid.com https://*.usesmileid.com; " +
       "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com https://cdn.usesmileid.com https://*.usesmileid.com; " +
       "img-src 'self' data: blob: https:; " +

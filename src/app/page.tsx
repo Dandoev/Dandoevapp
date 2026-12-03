@@ -3,14 +3,19 @@
 import { useState, useEffect } from 'react';
 import Link from 'next/link';
 import { useCatalogue } from '@/lib/catalogue';
-import { formatNaira, calculateEMI } from '@/lib/utils';
-import { BNPL_CONFIG, APP_NAME } from '@/lib/constants';
+import { formatNaira } from '@/lib/utils';
+import { APP_NAME } from '@/lib/constants';
+import { fromAmount, perPaymentLabel } from '@/lib/loan-terms';
+import { useLoanTerms } from '@/lib/use-loan-terms';
 import { ShieldCheck, Bike, Star, Zap, Battery, Gauge, Lock, CheckCircle, Truck, Search, FileText } from 'lucide-react';
 
 export default function HomePage() {
   const [mounted, setMounted] = useState(false);
   const catalogue = useCatalogue();
   const featuredBikes = catalogue.data.slice(0, 3);
+  const { terms } = useLoanTerms();
+  const per = perPaymentLabel(terms.repaymentIntervalDays);
+  const cheapest = catalogue.data.filter(b => b.bnplEligible && b.price > 0).reduce<number | null>((m, b) => (m === null || b.price < m ? b.price : m), null);
 
   useEffect(() => { setMounted(true); }, []);
 
@@ -79,7 +84,7 @@ export default function HomePage() {
               fontSize: 'var(--text-lg)', color: 'var(--gray-600)',
               maxWidth: '520px', marginBottom: '2rem', lineHeight: 1.7,
             }}>
-              The future is here. Get your dream e-bike today with flexible installment plans starting from {formatNaira(calculateEMI(300000, 15, 12))}/month.
+              The future is here. Get your dream e-bike today with flexible installment plans{cheapest ? <> starting from {formatNaira(fromAmount(cheapest, terms))} {per}</> : null}.
             </p>
             <div className={`flex gap-4 flex-wrap justify-center hero-cta ${mounted ? 'animate-fade-in-up stagger-3' : ''}`} style={{ opacity: mounted ? 1 : 0 }}>
               <Link href="/bikes" className="btn btn-primary btn-lg">
@@ -160,11 +165,7 @@ export default function HomePage() {
           )}
           <div className="grid grid-3" style={{ gap: 'var(--space-6)' }}>
             {featuredBikes.map((bike) => {
-              const monthlyEMI = calculateEMI(
-                bike.price * (1 - bike.bnplMinDownPayment / 100),
-                BNPL_CONFIG.interestRate,
-                BNPL_CONFIG.defaultTenure
-              );
+              const monthlyEMI = fromAmount(bike.price * (1 - bike.bnplMinDownPayment / 100), terms);
               return (
                 <Link href={`/bikes/${bike.id}`} key={bike.id} className="card" style={{
                   borderRadius: 'var(--radius-2xl)', overflow: 'hidden',
@@ -202,7 +203,7 @@ export default function HomePage() {
                     <div style={{ borderTop: '1px solid var(--gray-200)', paddingTop: '0.75rem' }}>
                       <div style={{ fontSize: 'var(--text-xl)', fontWeight: 800, color: 'var(--primary)' }}>{formatNaira(bike.price)}</div>
                       <div style={{ fontSize: 'var(--text-xs)', color: 'var(--gray-500)', marginTop: '0.125rem' }}>
-                        or from <strong style={{ color: 'var(--accent-dark)' }}>{formatNaira(monthlyEMI)}/mo</strong> with BNPL
+                        or from <strong style={{ color: 'var(--accent-dark)' }}>{formatNaira(monthlyEMI)} {per}</strong> with BNPL
                       </div>
                     </div>
                   </div>

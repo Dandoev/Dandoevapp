@@ -5,10 +5,13 @@ import { userAgent } from './device';
 export class ApiError extends Error {
   status: number;
   offline: boolean;
-  constructor(message: string, status: number, offline = false) {
+  /** Machine-readable reason from the server, e.g. "bvn_required". */
+  code?: string;
+  constructor(message: string, status: number, offline = false, code?: string) {
     super(message);
     this.status = status;
     this.offline = offline;
+    this.code = code;
   }
 }
 
@@ -46,7 +49,7 @@ export async function api<T = any>(path: string, opts: Options = {}): Promise<T>
 
   const json = await res.json().catch(() => ({}));
   if (!res.ok) {
-    throw new ApiError(json.error || json.message || 'Something went wrong. Please try again.', res.status);
+    throw new ApiError(json.error || json.message || 'Something went wrong. Please try again.', res.status, false, json.code);
   }
   return json as T;
 }

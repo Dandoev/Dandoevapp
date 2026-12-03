@@ -1,79 +1,62 @@
-import { calculateInstallment } from './utils';
+import { quotePlan, repaymentDueDates } from './loan-terms';
+import { termsOfLoan } from './loan-settings';
 import { type TxClient } from './prisma-types';
 
+export interface ScheduleLoan {
+    id: string;
+    userId: string;
+    loanAmount: unknown;
+    interestRate: unknown;
+    tenure: number;
+    repaymentIntervalDays: number;
+    repaymentDayOfWeek: number | null;
+    processingFee: unknown;
+    healthInsuranceFee: unknown;
+    savingsPerDay: unknown;
+    deliveryFee: unknown;
+}
 
 /**
- * Generate a complete repayment schedule and daily savings plan for a loan.
- * Typically called when a loan is approved or moved to 'active' status.
- * 
- * @param tx - Prisma transaction client
- * @param loanId - ID of the loan record
- * @param userId - ID of the borrower
- * @param bikePrice - Original price of the bike
- * @param monthlyRate - Monthly flat interest rate (e.g., 3.5)
- * @param tenureMonths - Tenure in months (e.g., 6)
+ * Create the repayment schedule for an approved loan, from the terms the loan was
+ * applied for on (its own copy, not today's Loan Settings).
+ *
+ * Compulsory savings are part of each repayment and are moved to locked savings when the
+ * repayment is paid (see savingsPerRepayment). No separate daily savings records are
+ * created any more: those charged the customer's savings a second time.
  */
-export async function generateSchedule(
-    tx: TxClient,
-    loanId: string,
-    userId: string,
-    bikePrice: number,
-    monthlyRate: number,
-    tenureMonths: number,
-    startDate: Date = new Date()
-) {
-    const { 
-        installmentAmount, 
-        numberOfInstallments, 
-        totalInterest,
-        totalRepayable
-    } = calculateInstallment(bikePrice, monthlyRate, tenureMonths);
+export async function generateSchedule(tx: TxClient, loan: ScheduleLoan, startDate: Date = new Date()) {
+    const terms = termsOfLoan(loan);
+    const quote = quotePlan(Number(loan.loanAmount), loan.tenure, terms, Number(loan.deliveryFee));
+    const dueDates = repaymentDueDates(startDate, quote.numberOfInstallments, quote.repaymentIntervalDays, loan.repaymentDayOfWeek);
 
-    // DandoEv standard: 30 days per month
-    const totalDays = tenureMonths * 30;
-    
-    // 1. Generate Daily Savings (₦1,000 every single day)
-    // We create many daily records.
-    const savingsRecords = [];
-    for (let i = 0; i < totalDays; i++) {
-        const d = new Date(startDate);
-        d.setDate(d.getDate() + i);
-        
-        savingsRecords.push({
-            userId,
-            loanId,
-            date: d,
-            amount: 1000,
-            status: 'pending' as const,
-        });
-    }
-
-    // 2. Generate Bi-daily Repayments (Every 2nd day, installmentAmount)
-    const repaymentRecords = [];
-    for (let i = 1; i <= numberOfInstallments; i++) {
-        const dueDate = new Date(startDate);
-        // Step of 2 days
-        dueDate.setDate(dueDate.getDate() + (i * 2));
-        
-        repaymentRecords.push({
-            loanId,
-            userId,
-            installmentNumber: i,
-            amount: installmentAmount,
+    await tx.repayment.createMany({
+        data: dueDates.map((dueDate, i) => ({
+            loanId: loan.id,
+            userId: loan.userId,
+            installmentNumber: i + 1,
+            amount: quote.installmentAmount,
             amountPaid: 0,
             dueDate,
             status: 'upcoming' as const,
-        });
-    }
+        })),
+    });
 
-    // Batch insertion for performance
-    try {
-        await tx.dailySaving.createMany({ data: savingsRecords });
-        await tx.repayment.createMany({ data: repaymentRecords });
-    } catch (error) {
-        console.error('Error generating schedule:', error);
-        throw error;
-    }
+    const totalDays = loan.tenure * 30;
 
-    return { totalInstallments: numberOfInstallments, totalDays };
+    await tx.loan.update({
+        where: { id: loan.id },
+        data: {
+            monthlyRepayment: quote.installmentAmount,
+            totalRepayable: quote.totalRepayable,
+            numberOfInstallments: quote.numberOfInstallments,
+        },
+    });
+
+    return { totalInstallments: quote.numberOfInstallments, totalDays, installmentAmount: quote.installmentAmount, firstDueDate: dueDates[0] ?? null };
+}
+
+/** Savings moved to locked savings when one repayment of this loan is paid. */
+export function savingsPerRepayment(loan: { savingsPerDay: unknown; repaymentIntervalDays: number }): number {
+    const perDay = Number(loan.savingsPerDay);
+    return Math.round(perDay * (loan.repaymentIntervalDays === 30 ? 30 : loan.repaymentIntervalDays));
 }

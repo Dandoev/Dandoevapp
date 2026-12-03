@@ -8,7 +8,7 @@ vi.mock('@/lib/integration-settings', () => ({
 }));
 
 import { verifySmileWebhookSignature } from '@/lib/smileid';
-import { verifyYouVerifySignature, mapAddressStatus, extractReport } from '@/lib/youverify';
+import { verifyBytidSignature, mapAddressLink, extractAddressLink } from '@/lib/bytid';
 import { verifyPaystackSignature } from '@/lib/webhook';
 import { verifyMonoSignature } from '@/lib/mono';
 import { detectFileType } from '@/lib/storage';
@@ -45,18 +45,25 @@ describe('Smile ID webhook signature', () => {
   });
 });
 
-describe('YouVerify webhook signature', () => {
-  const body = '{"event":"address.verification.completed","data":{"id":"1"}}';
-  it('accepts the right signature and rejects a changed body', async () => {
-    settings.YOUVERIFY_SECRET_KEY = 'yv-secret';
-    const sig = crypto.createHmac('sha256', 'yv-secret').update(body).digest('hex');
-    expect(await verifyYouVerifySignature(body, sig)).toBe(true);
-    expect(await verifyYouVerifySignature(body.replace('"1"', '"2"'), sig)).toBe(false);
-    expect(await verifyYouVerifySignature(body, null)).toBe(false);
+describe('Bytid webhook signature', () => {
+  const body = '{"type":"liveness.completed","data":{"id":"1"}}';
+  const sign = (secret: string, t: number, raw = body) => `t=${t},v1=${crypto.createHmac('sha256', secret).update(`${t}.${raw}`).digest('hex')}`;
+  const now = 1_800_000_000;
+  it('accepts the right signature and rejects a changed body or wrong secret', async () => {
+    settings.BYTID_WEBHOOK_SECRET = 'whsec_test';
+    expect(await verifyBytidSignature(body, sign('whsec_test', now), now)).toBe(true);
+    expect(await verifyBytidSignature(body.replace('"1"', '"2"'), sign('whsec_test', now), now)).toBe(false);
+    expect(await verifyBytidSignature(body, sign('attacker', now), now)).toBe(false);
+    expect(await verifyBytidSignature(body, null, now)).toBe(false);
+    expect(await verifyBytidSignature(body, 'garbage', now)).toBe(false);
   });
-  it('rejects everything when YouVerify is not configured', async () => {
-    const sig = crypto.createHmac('sha256', '').update(body).digest('hex');
-    expect(await verifyYouVerifySignature(body, sig)).toBe(false);
+  it('rejects a replayed (old) signature', async () => {
+    settings.BYTID_WEBHOOK_SECRET = 'whsec_test';
+    expect(await verifyBytidSignature(body, sign('whsec_test', now - 301), now)).toBe(false);
+  });
+  it('rejects everything when Bytid is not configured', async () => {
+    delete settings.BYTID_WEBHOOK_SECRET;
+    expect(await verifyBytidSignature(body, sign('', now), now)).toBe(false);
   });
 });
 
@@ -80,18 +87,19 @@ describe('Mono webhook signature', () => {
   });
 });
 
-describe('YouVerify status mapping', () => {
+describe('Bytid address link mapping', () => {
   it.each([
-    ['VERIFIED', null, 'verified'], ['Confirmed', null, 'verified'],
-    ['NOT_VERIFIED', null, 'not_verified'], ['Unverified', null, 'not_verified'], ['Mismatch', null, 'not_verified'],
-    ['UNABLE_TO_VERIFY', null, 'unable_to_verify'], ['unable to verify', null, 'unable_to_verify'],
-    [null, 'canceled', 'cancelled'], [null, 'awaiting_qa', 'requested'], ['SOMETHING_NEW', 'completed', 'requested'],
-  ])('%s / %s → %s', (task, status, expected) => {
-    expect(mapAddressStatus(task, status)).toBe(expected);
+    [{ status: 'pending', result: null }, 'requested', false],
+    [{ status: 'completed', result: 'verified' }, 'verified', false],
+    [{ status: 'completed', result: 'partial' }, 'verified', true],
+    [{ status: 'completed', result: 'failed' }, 'not_verified', false],
+    [{ status: 'expired', result: null }, 'unable_to_verify', false],
+  ] as const)('%o', (link, status, flagged) => {
+    expect(mapAddressLink(link as any)).toEqual({ status, flagged });
   });
-  it('extracts the agent report fields, accepting numbers sent as text', () => {
-    const r = extractReport({ taskStatus: 'VERIFIED', isFlagged: true, agentSubmittedLatitude: '6.45', agentSubmittedLongitude: 3.4, submissionDistanceInMeters: '35', notes: [{ note: 'Gate is blue' }, 'Met the tenant'], downloadUrl: 'https://x/report.pdf' });
-    expect(r).toMatchObject({ isFlagged: true, agentLatitude: 6.45, agentLongitude: 3.4, distanceMeters: 35, agentNotes: ['Gate is blue', 'Met the tenant'] });
+  it('keeps where the phone was and why', () => {
+    const r = extractAddressLink({ id: 'x', status: 'completed', result: 'partial', reasons: ['far_from_address'], location: { latitude: 6.6, longitude: 3.35, distance_m: 420 } });
+    expect(r).toMatchObject({ taskStatus: 'completed:partial', agentLatitude: 6.6, agentLongitude: 3.35, distanceMeters: 420, agentNotes: ['far_from_address'] });
   });
 });
 

@@ -108,7 +108,7 @@ describe('BNPL instalment maths', () => {
     expect(q.processingFee).toBe(20_000);
     expect(q.totalSavings).toBe(360_000); // ₦1,000 × 360 days
     expect(q.totalRepayable).toBe(1_000_000 + 480_000 + 60_000 + 20_000 + 360_000);
-    expect(q.numberOfInstallments).toBe(180); // every 2 days
+    expect(q.numberOfInstallments).toBe(51); // weekly by default: floor(360 / 7)
     expect(q.installmentAmount * q.numberOfInstallments).toBeGreaterThanOrEqual(q.totalRepayable); // rounded up, never short
   });
 });

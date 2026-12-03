@@ -7,6 +7,8 @@ import { api } from '../lib/api';
 import { useAsync } from '../lib/useAsync';
 import { dayMonthYear, naira, time } from '../lib/format';
 import type { Loan } from '../lib/types';
+import { everyLabel } from '../lib/bnpl';
+import { BankCheckCard } from '../components/BankCheckCard';
 
 /** 3.24 Under review · 3.25 Approved · 3.26 Not approved */
 export default function ApplicationStatusScreen() {
@@ -41,7 +43,7 @@ export default function ApplicationStatusScreen() {
         <View style={{ flex: 1 }}><T v="headline">{loan.bike.name}</T><T v="caption">{loan.tenure}‑month plan</T></View>
       </View>
       <Hairline />
-      <Row label="Repayment" value={`${naira(loan.monthlyRepayment)} every 2 days`} />
+      <Row label="Repayment" value={`${naira(loan.monthlyRepayment)} ${everyLabel(loan.repaymentIntervalDays)}`} />
       <Row label="Total repayable" value={naira(loan.totalRepayable)} />
     </Card>
   );
@@ -68,7 +70,7 @@ export default function ApplicationStatusScreen() {
           </StatusHeader>
           <T v="overline" style={{ marginTop: 28, marginBottom: 10 }}>What you can do</T>
           <Group>
-            <Cell icon={Bike} title="Try a lower‑priced bike" subtitle="Smaller payments every 2 days" chevron onPress={() => nav.reset('Main', { tab: 'Shop' })} />
+            <Cell icon={Bike} title="Try a lower‑priced bike" subtitle="Smaller payments on every plan" chevron onPress={() => nav.reset('Main', { tab: 'Shop' })} />
             <Cell icon={Clock} title="Choose a longer plan" subtitle="18 months lowers each payment" chevron onPress={() => nav.reset('Main', { tab: 'Shop' })} />
           </Group>
         </Pad>
@@ -94,6 +96,7 @@ export default function ApplicationStatusScreen() {
             { title: 'Decision', state: 'todo' },
           ]} />
         </Card>
+        <BankCheckCard loanId={loan.id} />
         {summary}
       </Pad>
     </Screen>

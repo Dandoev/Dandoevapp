@@ -5,6 +5,7 @@ import { useFonts, InterTight_400Regular, InterTight_500Medium, InterTight_600Se
 import { supabase } from './src/lib/supabase';
 import { usePushNotifications } from './src/lib/usePushNotifications';
 import { handleAuthLink } from './src/lib/deepLinks';
+import { loadLoanTerms } from './src/lib/bnpl';
 import { forgetUser, rememberedUser } from './src/lib/auth';
 import { signOutTo, takeSignedOutRoute } from './src/lib/session';
 import { Navigator, NavHandle, RouteName } from './src/navigation';
@@ -27,6 +28,7 @@ import ApplyScreen from './src/screens/ApplyScreen';
 import ApplicationStatusScreen from './src/screens/ApplicationStatusScreen';
 import ScheduleScreen from './src/screens/ScheduleScreen';
 import PayNowScreen from './src/screens/PayNowScreen';
+import BuyOutrightScreen from './src/screens/BuyOutrightScreen';
 import TopUpScreen from './src/screens/TopUpScreen';
 import TransactionsScreen from './src/screens/TransactionsScreen';
 import ActivityScreen from './src/screens/ActivityScreen';
@@ -49,6 +51,7 @@ const SCREENS: Record<RouteName, React.ComponentType> = {
   Main: MainTabs,
   BikeDetail: BikeDetailScreen,
   PlanPicker: PlanPickerScreen,
+  BuyOutright: BuyOutrightScreen,
   Apply: ApplyScreen,
   ApplicationStatus: ApplicationStatusScreen,
   Schedule: ScheduleScreen,
@@ -104,6 +107,7 @@ export default function App() {
 
   useEffect(() => {
     const t = setTimeout(() => setSplashDone(true), MIN_SPLASH_MS);
+    loadLoanTerms(); // Admin → Loan Settings; ready long before the shop is shown
 
     (async () => {
       if (await openLink(await Linking.getInitialURL())) return;

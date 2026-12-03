@@ -8,6 +8,7 @@ import { Lock, CheckCircle2 } from 'lucide-react';
 import BvnVerification, { type BvnStatus } from '@/components/bnpl/BvnVerification';
 import DocumentUpload, { type DocState } from '@/components/bnpl/DocumentUpload';
 import SmileIdVerification from '@/components/bnpl/SmileIdVerification';
+import BytidLiveCheck from '@/components/bnpl/BytidLiveCheck';
 import AddressVisit from '@/components/bnpl/AddressVisit';
 
 const BNPL_STEPS = ['Rider', 'Personal Info', 'Identity (KYC)', 'Financial', 'Guarantor', 'Loan Terms', 'Submit'];
@@ -31,7 +32,7 @@ function Stepper({ current }: { current: number }) {
 type Progress = {
     rider: { state: DocState };
     level1: { state: DocState };
-    level2: { state: DocState; nin: DocState; idDocument: DocState; selfie: DocState; method: 'smile_id' | 'manual' | null };
+    level2: { state: DocState; nin: DocState; idDocument: DocState; selfie: DocState; method: 'smile_id' | 'bytid' | 'manual' | null };
     level3: { state: DocState; method: 'visit' | 'document' | null };
     verifiedLevel: number;
 };
@@ -73,6 +74,8 @@ export default function KYCPage() {
     const [idType, setIdType] = useState<string>('national_id');
     const [addressType, setAddressType] = useState<string>('utility_bill');
     const [smileAvailable, setSmileAvailable] = useState(true);
+    // Bytid's live selfie + NIN check stands in while Smile ID is not set up.
+    const [bytidAvailable, setBytidAvailable] = useState(true);
     const [showManual, setShowManual] = useState(false);
     const [visitAvailable, setVisitAvailable] = useState(true);
     const [showBillUpload, setShowBillUpload] = useState(false);
@@ -103,8 +106,10 @@ export default function KYCPage() {
     const riderDone = submitted(progress?.rider.state);
     const level1Done = bvnStatus !== 'unverified' || submitted(progress?.level1.state);
     const level2Docs = submitted(progress?.level2.idDocument) && submitted(progress?.level2.selfie);
-    // Smile ID confirms the NIN itself (including vNIN); manual uploads need the typed NIN.
-    const level2Done = level2Docs && (progress?.level2.method === 'smile_id' || nin.length === 11);
+    // An automatic check confirms the NIN itself (including vNIN); manual uploads need the typed NIN.
+    const autoMethod = progress?.level2.method === 'smile_id' || progress?.level2.method === 'bytid';
+    const level2Done = level2Docs && (autoMethod || nin.length === 11);
+    const faceCheckAvailable = smileAvailable || bytidAvailable;
     const level3Done = submitted(progress?.level3.state);
     const canContinue = riderDone && level1Done && level2Done && level3Done;
 
@@ -157,14 +162,23 @@ export default function KYCPage() {
                 {/* ---- Level 2: NIN, ID and selfie ---- */}
                 <LevelCard level={2} title="NIN and selfie" subtitle="We check your NIN with NIMC and compare a live selfie with your NIMC photo."
                     state={progress?.level2.state ?? 'not_started'} locked={!riderDone || !level1Done} lockedText="Unlocks after you verify your BVN.">
-                    {smileAvailable && !showManual && (
+                    {faceCheckAvailable && !showManual && (
                         <>
-                            <SmileIdVerification
-                                nin={nin}
-                                state={progress?.level2.method === 'manual' ? 'not_started' : (progress?.level2.state ?? 'not_started')}
-                                refresh={loadProgress}
-                                onUnavailable={() => setSmileAvailable(false)}
-                            />
+                            {smileAvailable ? (
+                                <SmileIdVerification
+                                    nin={nin}
+                                    state={progress?.level2.method === 'manual' ? 'not_started' : (progress?.level2.state ?? 'not_started')}
+                                    refresh={loadProgress}
+                                    onUnavailable={() => setSmileAvailable(false)}
+                                />
+                            ) : (
+                                <BytidLiveCheck
+                                    nin={nin}
+                                    state={progress?.level2.method === 'manual' ? 'not_started' : (progress?.level2.state ?? 'not_started')}
+                                    refresh={loadProgress}
+                                    onUnavailable={() => setBytidAvailable(false)}
+                                />
+                            )}
                             {progress?.level2.state !== 'verified' && (
                                 <button className="btn btn-ghost btn-sm" style={{ marginTop: '0.75rem' }} onClick={() => setShowManual(true)}>
                                     Can&apos;t do a selfie check? Upload your ID instead
@@ -172,9 +186,9 @@ export default function KYCPage() {
                             )}
                         </>
                     )}
-                    {(!smileAvailable || showManual) && (
+                    {(!faceCheckAvailable || showManual) && (
                     <div className="flex flex-col gap-3">
-                        {smileAvailable && (
+                        {faceCheckAvailable && (
                             <button className="btn btn-ghost btn-sm" style={{ alignSelf: 'flex-start' }} onClick={() => setShowManual(false)}>← Use the selfie check instead</button>
                         )}
                         <div style={{ fontSize: 'var(--text-sm)', color: 'var(--gray-500)' }}>Our team will compare your selfie with your ID. This takes longer than the automatic check.</div>
@@ -195,7 +209,7 @@ export default function KYCPage() {
                 </LevelCard>
 
                 {/* ---- Level 3: proof of address ---- */}
-                <LevelCard level={3} title="Proof of address" subtitle="A field agent visits to confirm you live at your address."
+                <LevelCard level={3} title="Proof of address" subtitle="Open a link on your phone at home to confirm you live at your address."
                     state={progress?.level3.state ?? 'not_started'} locked={!riderDone || !level1Done || !level2Docs} lockedText="Unlocks after you complete Level 2.">
                     {visitAvailable && !showBillUpload && (
                         <>
@@ -215,7 +229,7 @@ export default function KYCPage() {
                     {(!visitAvailable || showBillUpload) && (
                     <div className="flex flex-col gap-3">
                         {visitAvailable && (
-                            <button className="btn btn-ghost btn-sm" style={{ alignSelf: 'flex-start' }} onClick={() => setShowBillUpload(false)}>← Book an address visit instead</button>
+                            <button className="btn btn-ghost btn-sm" style={{ alignSelf: 'flex-start' }} onClick={() => setShowBillUpload(false)}>← Confirm from home with my phone instead</button>
                         )}
                         <div style={{ fontSize: 'var(--text-sm)', color: 'var(--gray-500)' }}>A document from the last 3 months showing your name and home address.</div>
                         <div className="flex flex-col gap-2">

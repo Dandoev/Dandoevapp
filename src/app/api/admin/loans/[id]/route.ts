@@ -4,7 +4,6 @@ import { loanActionSchema, type LoanActionInput } from '@/lib/schemas';
 import { enqueueNotification } from '@/lib/queue';
 import prisma from '@/lib/prisma';
 import logger from '@/lib/logger';
-import { calculateInstallment } from '@/lib/utils';
 import { generateSchedule } from '@/lib/loan-engine';
 import { type TxClient } from '@/lib/prisma-types';
 
@@ -95,14 +94,8 @@ export const PATCH = withRoles(
 
           if (action === 'approve') {
             // Generate full schedule (Repayments + Daily Savings)
-            const { totalInstallments, totalDays } = await generateSchedule(
-              tx,
-              id,
-              loan.userId,
-              Number(loan.loanAmount),
-              Number(loan.interestRate),
-              loan.tenure
-            );
+            // Uses the terms this loan was applied for on (its own copy), not today's settings.
+            const { totalInstallments, totalDays } = await generateSchedule(tx, loan);
 
             log.info({ loanId: id, totalInstallments, totalDays }, 'Loan schedule and savings plan generated');
           }

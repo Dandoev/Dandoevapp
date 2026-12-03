@@ -5,7 +5,7 @@ import { BikeImage, Card, ErrorState, LargeTitle, Pad, Pill, Screen, Skeleton, S
 import { font, GUTTER, useTheme } from '../theme';
 import { api } from '../lib/api';
 import { useAsync } from '../lib/useAsync';
-import { fromAmount } from '../lib/bnpl';
+import { everyLabel, fromAmount, perLabel } from '../lib/bnpl';
 import { naira } from '../lib/format';
 import { useNav } from '../navigation';
 import type { Bike } from '../lib/types';
@@ -73,7 +73,7 @@ export default function ShopScreen() {
                   <View style={{ padding: 14 }}>
                     <Text style={{ fontFamily: font.semibold, fontSize: 15, color: c.ink }} numberOfLines={1}>{b.name}</Text>
                     <Text style={{ fontFamily: font.semibold, fontSize: 13, color: c.brandOnSurface, marginTop: 3, fontVariant: ['tabular-nums'] }}>
-                      {naira(fromAmount(Number(b.price)))} <Text style={{ fontFamily: font.regular, color: c.ink2 }}>/ 2 days</Text>
+                      {naira(fromAmount(Number(b.price)))} <Text style={{ fontFamily: font.regular, color: c.ink2 }}>{perLabel()}</Text>
                     </Text>
                   </View>
                 </Card>
@@ -91,7 +91,7 @@ function PerPayment({ price }: { price: number }) {
   return (
     <View style={{ alignItems: 'flex-end' }}>
       <Text style={{ fontFamily: font.semibold, fontSize: 17, color: c.brandOnSurface, fontVariant: ['tabular-nums'] }}>{naira(fromAmount(price))}</Text>
-      <Text style={{ fontFamily: font.regular, fontSize: 12, color: c.ink2 }}>from, every 2 days</Text>
+      <Text style={{ fontFamily: font.regular, fontSize: 12, color: c.ink2 }}>from, {everyLabel()}</Text>
     </View>
   );
 }

@@ -7,11 +7,18 @@
 import prisma from './prisma';
 import logger from './logger';
 import { creditLockedSavings, creditMainWallet } from './wallet';
+import { savingsPerRepayment } from './loan-engine';
 import { naira, Notice, pushNotices, saveNotice } from './customer-notice';
 import type { TxClient } from './prisma-types';
 
-/** Compulsory savings credited per paid instalment (existing business rule). */
-const SAVINGS_PER_REPAYMENT = 2000;
+/** Compulsory savings credited per paid repayment: the loan's savings per day × days between payments. */
+async function savingsForRepayment(tx: TxClient, repaymentId: string): Promise<number> {
+  const r = await tx.repayment.findUnique({
+    where: { id: repaymentId },
+    select: { loanRelation: { select: { savingsPerDay: true, repaymentIntervalDays: true } } },
+  });
+  return r?.loanRelation ? savingsPerRepayment(r.loanRelation) : 0;
+}
 
 export type SettleResult =
   | { applied: true; kind: 'repayment' | 'order' | 'wallet_topup' | 'transfer' }
@@ -71,7 +78,8 @@ export async function settleSuccessfulCharge(charge: PaystackCharge): Promise<Se
 
     if (transaction.repaymentId) {
       await applyRepayment(tx, transaction.repaymentId, transaction.userId, amount, charge.reference);
-      await creditLockedSavings(tx, transaction.userId, SAVINGS_PER_REPAYMENT, transaction.id, 'Compulsory Savings allocation from Repayment');
+      const savings = await savingsForRepayment(tx, transaction.repaymentId);
+      if (savings > 0) await creditLockedSavings(tx, transaction.userId, savings, transaction.id, 'Compulsory Savings allocation from Repayment');
       await saveNotice(tx, {
         userId: transaction.userId,
         type: 'payment_received',
@@ -83,6 +91,19 @@ export async function settleSuccessfulCharge(charge: PaystackCharge): Promise<Se
     }
 
     if (transaction.orderId) {
+      const order = await tx.order.findUnique({ where: { id: transaction.orderId }, select: { totalAmount: true } });
+      // Paid less than the order costs (bike + delivery): keep the money safe in their wallet.
+      if (order && amount + 0.009 < Number(order.totalAmount)) {
+        await creditMainWallet(tx, transaction.userId, amount, transaction.id, 'Order payment short of the total (refunded to wallet)');
+        await saveNotice(tx, {
+          userId: transaction.userId,
+          type: 'order_payment_short',
+          title: "Your payment didn't cover the order",
+          message: `We received ${naira(amount)}, but the order costs ${naira(Number(order.totalAmount))}. We've put the ${naira(amount)} in your wallet.`,
+        }, outbox);
+        log.warn({ orderId: transaction.orderId, paid: amount, total: Number(order.totalAmount) }, 'Order underpaid: credited to wallet');
+        return { applied: true, kind: 'wallet_topup' } as SettleResult;
+      }
       const confirmed = await tx.order.updateMany({ where: { id: transaction.orderId, status: 'pending' }, data: { status: 'confirmed' } });
       if (confirmed.count > 0) {
         await saveNotice(tx, {

@@ -1,0 +1,209 @@
+'use client';
+
+import { useEffect, useMemo, useState } from 'react';
+import { Save, RotateCcw } from 'lucide-react';
+import { formatNaira } from '@/lib/utils';
+import { DEFAULT_LOAN_TERMS, REPAYMENT_FREQUENCIES, WEEKDAYS, frequencyOf, quotePlan, type LoanTerms } from '@/lib/loan-terms';
+
+type Form = Omit<LoanTerms, 'tenureOptions'> & { tenureOptions: string };
+
+const toForm = (t: LoanTerms): Form => ({ ...t, tenureOptions: t.tenureOptions.join(', ') });
+
+const field: React.CSSProperties = { display: 'flex', flexDirection: 'column', gap: '0.3rem' };
+const hint: React.CSSProperties = { fontSize: 'var(--text-xs)', color: 'var(--gray-500)' };
+
+/**
+ * Admin → Loan Settings. Changes apply to NEW applications only: each loan keeps the
+ * terms it was applied for on.
+ */
+export default function LoanSettingsPanel({ canEdit = true }: { canEdit?: boolean }) {
+    const [form, setForm] = useState<Form | null>(null);
+    const [saved, setSaved] = useState<Form | null>(null);
+    const [updatedAt, setUpdatedAt] = useState<string | null>(null);
+    const [busy, setBusy] = useState(false);
+    const [message, setMessage] = useState<{ ok: boolean; text: string } | null>(null);
+    const [examplePrice, setExamplePrice] = useState(800000);
+
+    useEffect(() => {
+        fetch('/api/admin/loan-settings', { credentials: 'same-origin' })
+            .then(r => (r.ok ? r.json() : null))
+            .then(d => {
+                const f = toForm({ ...DEFAULT_LOAN_TERMS, ...(d?.data ?? {}) });
+                setForm(f);
+                setSaved(f);
+                setUpdatedAt(d?.data?.updatedAt ?? null);
+            })
+            .catch(() => setMessage({ ok: false, text: 'Could not load the loan settings.' }));
+    }, []);
+
+    const tenures = useMemo(
+        () => (form?.tenureOptions ?? '').split(/[\s,]+/).map(Number).filter(n => Number.isInteger(n) && n > 0),
+        [form?.tenureOptions]
+    );
+
+    if (!form) return <div className="text-center py-10 text-gray-400">Loading loan settings…</div>;
+
+    const set = <K extends keyof Form>(k: K, v: Form[K]) => { setForm({ ...form, [k]: v }); setMessage(null); };
+    const num = (k: keyof Form) => (e: React.ChangeEvent<HTMLInputElement>) => set(k, (e.target.value === '' ? 0 : Number(e.target.value)) as never);
+    const dirty = JSON.stringify(form) !== JSON.stringify(saved);
+    const weekdayApplies = form.repaymentIntervalDays === 7 || form.repaymentIntervalDays === 14;
+    const terms: LoanTerms = { ...form, tenureOptions: tenures.length ? tenures : [form.defaultTenure] };
+    const example = quotePlan(examplePrice, tenures.includes(form.defaultTenure) ? form.defaultTenure : tenures[0] || 12, terms);
+    const freq = frequencyOf(form.repaymentIntervalDays);
+
+    const save = async () => {
+        setBusy(true);
+        setMessage(null);
+        try {
+            const res = await fetch('/api/admin/loan-settings', {
+                method: 'PUT',
+                credentials: 'same-origin',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ ...form, tenureOptions: tenures, repaymentDayOfWeek: weekdayApplies ? form.repaymentDayOfWeek : null }),
+            });
+            const d = await res.json().catch(() => ({}));
+            if (!res.ok) {
+                setMessage({
+                    ok: false,
+                    text: res.status === 403
+                        ? 'Only a super admin or finance admin can change the loan settings.'
+                        : d.details?.[0]?.message || d.error || 'Could not save.',
+                });
+                return;
+            }
+            const f = toForm(d.data);
+            setForm(f);
+            setSaved(f);
+            setUpdatedAt(new Date().toISOString());
+            setMessage({ ok: true, text: 'Saved. New applications use these terms; existing loans keep theirs.' });
+        } catch {
+            setMessage({ ok: false, text: 'Could not reach the server.' });
+        } finally {
+            setBusy(false);
+        }
+    };
+
+    return (
+        <div className="flex flex-col gap-4">
+            <div className="alert alert-info" style={{ fontSize: 'var(--text-sm)' }}>
+                These terms apply to <strong>new applications</strong>. Every loan keeps the terms it was applied for on, so changing them never alters an existing customer&apos;s payments.
+                {updatedAt && <> Last changed {new Date(updatedAt).toLocaleString('en-NG', { dateStyle: 'medium', timeStyle: 'short' })}.</>}
+                {!canEdit && <> You can view these settings; only a super admin or finance admin can change them.</>}
+            </div>
+
+            <fieldset disabled={!canEdit || busy} style={{ border: 'none', padding: 0, margin: 0 }}>
+                <div className="card card-elevated" style={{ padding: '1.5rem', marginBottom: '1rem' }}>
+                    <h3 style={{ fontWeight: 700, marginBottom: '1rem' }}>Payments</h3>
+                    <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: '1rem' }}>
+                        <label style={field}>
+                            <span className="form-label">How often riders pay</span>
+                            <select className="form-input" value={form.repaymentIntervalDays} onChange={e => set('repaymentIntervalDays', Number(e.target.value))}>
+                                {REPAYMENT_FREQUENCIES.map(f => <option key={f.days} value={f.days}>{f.label}</option>)}
+                            </select>
+                        </label>
+                        {weekdayApplies && (
+                            <label style={field}>
+                                <span className="form-label">Payment day</span>
+                                <select className="form-input" value={form.repaymentDayOfWeek ?? ''} onChange={e => set('repaymentDayOfWeek', e.target.value === '' ? null : Number(e.target.value))}>
+                                    <option value="">Same weekday as approval</option>
+                                    {WEEKDAYS.map((d, i) => <option key={d} value={i}>{d}</option>)}
+                                </select>
+                            </label>
+                        )}
+                        <label style={field}>
+                            <span className="form-label">Plan lengths (months)</span>
+                            <input className="form-input" value={form.tenureOptions} onChange={e => set('tenureOptions', e.target.value)} placeholder="6, 12, 18" />
+                            <span style={hint}>Separate with commas.</span>
+                        </label>
+                        <label style={field}>
+                            <span className="form-label">Default plan length</span>
+                            <select className="form-input" value={form.defaultTenure} onChange={e => set('defaultTenure', Number(e.target.value))}>
+                                {(tenures.length ? tenures : [form.defaultTenure]).map(t => <option key={t} value={t}>{t} months</option>)}
+                            </select>
+                        </label>
+                    </div>
+                </div>
+
+                <div className="card card-elevated" style={{ padding: '1.5rem', marginBottom: '1rem' }}>
+                    <h3 style={{ fontWeight: 700, marginBottom: '1rem' }}>Interest, fees and savings</h3>
+                    <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: '1rem' }}>
+                        <label style={field}><span className="form-label">Interest (% per month, flat)</span>
+                            <input className="form-input" type="number" step="0.1" min={0} value={form.interestRatePercent} onChange={num('interestRatePercent')} /></label>
+                        <label style={field}><span className="form-label">Processing fee (₦)</span>
+                            <input className="form-input" type="number" min={0} value={form.processingFee} onChange={num('processingFee')} /></label>
+                        <label style={field}><span className="form-label">Health insurance (₦)</span>
+                            <input className="form-input" type="number" min={0} value={form.healthInsuranceFee} onChange={num('healthInsuranceFee')} /></label>
+                        <label style={field}><span className="form-label">Compulsory savings (₦ per day)</span>
+                            <input className="form-input" type="number" min={0} value={form.savingsPerDay} onChange={num('savingsPerDay')} />
+                            <span style={hint}>Collected inside each payment. 0 turns savings off.</span></label>
+                        <label style={field}><span className="form-label">Delivery fee — Lagos (₦)</span>
+                            <input className="form-input" type="number" min={0} value={form.deliveryFeeLagos} onChange={num('deliveryFeeLagos')} />
+                            <span style={hint}>For bikes on a plan. Added to the plan total.</span></label>
+                        <label style={field}><span className="form-label">Delivery fee — other states (₦)</span>
+                            <input className="form-input" type="number" min={0} value={form.deliveryFeeOtherStates} onChange={num('deliveryFeeOtherStates')} />
+                            <span style={hint}>For bikes on a plan.</span></label>
+                    </div>
+                </div>
+
+                <div className="card card-elevated" style={{ padding: '1.5rem', marginBottom: '1rem' }}>
+                    <h3 style={{ fontWeight: 700, marginBottom: '0.25rem' }}>Buying outright</h3>
+                    <p style={{ ...hint, marginBottom: '1rem' }}>Delivery fees for customers who pay for the bike in full. Pick-up is always free.</p>
+                    <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: '1rem' }}>
+                        <label style={field}><span className="form-label">Delivery fee — Lagos (₦)</span>
+                            <input className="form-input" type="number" min={0} value={form.outrightDeliveryFeeLagos} onChange={num('outrightDeliveryFeeLagos')} /></label>
+                        <label style={field}><span className="form-label">Delivery fee — other states (₦)</span>
+                            <input className="form-input" type="number" min={0} value={form.outrightDeliveryFeeOtherStates} onChange={num('outrightDeliveryFeeOtherStates')} /></label>
+                    </div>
+                </div>
+
+                <div className="card card-elevated" style={{ padding: '1.5rem', marginBottom: '1rem' }}>
+                    <h3 style={{ fontWeight: 700, marginBottom: '1rem' }}>Late payments and limits</h3>
+                    <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: '1rem' }}>
+                        <label style={field}><span className="form-label">Late fee (% of the payment)</span>
+                            <input className="form-input" type="number" step="0.1" min={0} value={form.lateFeePercent} onChange={num('lateFeePercent')} /></label>
+                        <label style={field}><span className="form-label">Grace period (days)</span>
+                            <input className="form-input" type="number" min={0} value={form.gracePeriodDays} onChange={num('gracePeriodDays')} /></label>
+                        <label style={field}><span className="form-label">Smallest loan (₦)</span>
+                            <input className="form-input" type="number" min={0} value={form.minLoanAmount} onChange={num('minLoanAmount')} /></label>
+                        <label style={field}><span className="form-label">Largest loan (₦)</span>
+                            <input className="form-input" type="number" min={0} value={form.maxLoanAmount} onChange={num('maxLoanAmount')} /></label>
+                        <label style={field}><span className="form-label">Minimum monthly income (₦)</span>
+                            <input className="form-input" type="number" min={0} value={form.minMonthlyIncome} onChange={num('minMonthlyIncome')} /></label>
+                    </div>
+                </div>
+            </fieldset>
+
+            <div className="card" style={{ padding: '1.25rem 1.5rem', background: 'var(--gray-50)' }}>
+                <div className="flex items-center gap-3 flex-wrap" style={{ marginBottom: '0.75rem' }}>
+                    <strong>Example:</strong>
+                    <span style={{ fontSize: 'var(--text-sm)' }}>a bike priced</span>
+                    <input className="form-input" type="number" min={0} style={{ width: 140 }} value={examplePrice} onChange={e => setExamplePrice(Number(e.target.value) || 0)} />
+                    <span style={{ fontSize: 'var(--text-sm)' }}>over {example.tenure} months</span>
+                </div>
+                <div style={{ fontSize: 'var(--text-sm)', display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: '0.5rem' }}>
+                    <div>{freq.label} payment: <strong>{formatNaira(example.installmentAmount)}</strong></div>
+                    <div>Number of payments: <strong>{example.numberOfInstallments}</strong></div>
+                    <div>Total repayable: <strong>{formatNaira(example.totalRepayable)}</strong></div>
+                    <div>Interest: <strong>{formatNaira(example.totalInterest)}</strong></div>
+                    <div>Savings in each payment: <strong>{formatNaira(example.savingsPerPayment)}</strong></div>
+                    {weekdayApplies && form.repaymentDayOfWeek !== null && <div>Due every <strong>{WEEKDAYS[form.repaymentDayOfWeek]}</strong></div>}
+                </div>
+            </div>
+
+            {message && <div role="status" className={`alert ${message.ok ? 'alert-success' : 'alert-danger'}`} style={{ fontSize: 'var(--text-sm)' }}>{message.text}</div>}
+
+            {canEdit && (
+                <div className="flex gap-2 justify-end">
+                    <button className="btn btn-ghost" disabled={!dirty || busy} onClick={() => { setForm(saved); setMessage(null); }}>
+                        <RotateCcw size={16} /> Undo changes
+                    </button>
+                    <button className="btn btn-primary" disabled={!dirty || busy} onClick={() => {
+                        if (confirm(`Save these terms? New applications will pay ${freq.label.toLowerCase()} (${formatNaira(example.installmentAmount)} on a ${formatNaira(examplePrice)} bike over ${example.tenure} months).`)) save();
+                    }}>
+                        <Save size={16} /> {busy ? 'Saving…' : 'Save loan settings'}
+                    </button>
+                </div>
+            )}
+        </div>
+    );
+}

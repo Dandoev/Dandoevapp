@@ -14,17 +14,27 @@ const path = require('path');
 module.exports = ({ config }) => {
   const has = (file) => fs.existsSync(path.join(__dirname, file));
   const projectId = process.env.EAS_PROJECT_ID || config.extra?.eas?.projectId;
+  // Set by CI (see codemagic.yaml): one more than the last build uploaded,
+  // so every upload gets a new number without editing app.json.
+  const buildNumber = /^\d+$/.test(process.env.BUILD_NUMBER ?? '') ? process.env.BUILD_NUMBER : undefined;
 
   return {
     ...config,
     android: {
       ...config.android,
+      ...(buildNumber ? { versionCode: Number(buildNumber) } : {}),
       ...(has('google-services.json') ? { googleServicesFile: './google-services.json' } : {}),
     },
     // iPhone pushes go through Apple (APNs); the Firebase file is included so
     // Firebase services work on iOS too if you add them later.
     ios: {
       ...config.ios,
+      ...(buildNumber ? { buildNumber } : {}),
+      infoPlist: {
+        ...config.ios?.infoPlist,
+        // Only standard HTTPS encryption: skips the export-compliance question on every TestFlight upload.
+        ITSAppUsesNonExemptEncryption: false,
+      },
       ...(has('GoogleService-Info.plist') ? { googleServicesFile: './GoogleService-Info.plist' } : {}),
     },
     extra: {

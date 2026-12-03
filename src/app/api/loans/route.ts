@@ -6,6 +6,10 @@ import logger from '@/lib/logger';
 import { type TxClient } from '@/lib/prisma-types';
 import { encryptField } from '@/lib/field-encryption';
 import { checkApplicationAddress } from '@/lib/address-check';
+import { getLoanTerms, loanSnapshot } from '@/lib/loan-settings';
+import { quotePlan, deliveryFeeFor } from '@/lib/loan-terms';
+import { newInviteToken, sendGuarantorInvites, INVITE_DAYS } from '@/lib/guarantor-invites';
+import { staffView } from '@/lib/credit-check';
 
 /**
  * GET /api/loans — List loans for authenticated user (or all for admins)
@@ -33,13 +37,20 @@ export const GET = withAuth(
                     distanceFromStatedKm: true, addressCheck: true, addressCheckedAt: true,
                   },
                 },
+                // Mono's affordability check on their bank account
+                creditChecks: { orderBy: { createdAt: 'desc' as const }, take: 1 },
               }
             : {}),
         },
         orderBy: { createdAt: 'desc' },
       });
 
-      return NextResponse.json({ success: true, data: loans });
+      // Amounts are stored in kobo as BigInt, which JSON can't carry: send staff the naira view.
+      const data = loans.map(({ creditChecks, ...loan }: any) =>
+        isAdmin ? { ...loan, creditCheck: creditChecks?.[0] ? staffView(creditChecks[0]) : null } : loan
+      );
+
+      return NextResponse.json({ success: true, data });
     } catch (error) {
       logger.error({ error }, 'Failed to fetch loans');
       return NextResponse.json({ error: 'Failed to fetch loans' }, { status: 500 });
@@ -59,6 +70,30 @@ export const POST = withAuth(
         const data = ctx.validatedBody;
 
         try {
+          // ---- Plan terms: worked out here from the bike's real price and today's Loan Settings.
+          // The figures the app sends are only what the customer saw; they are never trusted.
+          const [terms, bike] = await Promise.all([
+            getLoanTerms(),
+            prisma.bike.findUnique({ where: { id: data.bikeId }, select: { price: true } }),
+          ]);
+          if (!bike) return NextResponse.json({ error: 'Bike not found' }, { status: 404 });
+          if (!terms.tenureOptions.includes(data.tenure)) {
+            return NextResponse.json({ error: `Choose a plan of ${terms.tenureOptions.join(', ')} months.` }, { status: 400 });
+          }
+          const principal = Number(bike.price) - (data.downPayment || 0);
+          if (principal < terms.minLoanAmount || principal > terms.maxLoanAmount) {
+            return NextResponse.json({ error: 'This bike is outside the amounts we can finance right now.' }, { status: 400 });
+          }
+          if (data.monthlyIncome && data.monthlyIncome < terms.minMonthlyIncome) {
+            return NextResponse.json({ error: 'Your monthly income is below the minimum for a plan.' }, { status: 400 });
+          }
+          const deliveryFee = deliveryFeeFor(data.deliveryType, data.deliveryState, terms);
+          const quote = quotePlan(principal, data.tenure, terms, deliveryFee);
+          if (Math.abs(quote.installmentAmount - data.monthlyRepayment) > 1) {
+            // Terms changed since the customer's page loaded; they get the current terms.
+            log.info({ shown: data.monthlyRepayment, actual: quote.installmentAmount }, 'Plan figures differ from what the customer saw');
+          }
+
           // ---- Create loan in a transaction ----
           let applicationCheckpointId: string | null = null;
           const result = await prisma.$transaction(async (tx: TxClient) => {
@@ -73,12 +108,12 @@ export const POST = withAuth(
                 userId: ctx.user.sub,
                 bikeId: data.bikeId,
                 downPayment: data.downPayment,
-                loanAmount: data.loanAmount,
-                interestRate: data.interestRate,
-                serviceFee: data.serviceFee,
+                loanAmount: principal,
                 tenure: data.tenure,
-                monthlyRepayment: data.monthlyRepayment,
-                totalRepayable: data.totalRepayable,
+                monthlyRepayment: quote.installmentAmount,
+                totalRepayable: quote.totalRepayable,
+                numberOfInstallments: quote.numberOfInstallments,
+                ...loanSnapshot(terms, deliveryFee),
                 status: 'under_review',
                 // BVN confirmed through Mono; document and selfie checks are still reviewed by staff.
                 kycVerified: applicant?.bvnVerified ?? false,
@@ -115,6 +150,8 @@ export const POST = withAuth(
             if (data.guarantors?.length) {
               await tx.guarantor.createMany({
                 data: data.guarantors.map((g) => ({
+                  inviteToken: newInviteToken(),
+                  inviteExpiresAt: new Date(Date.now() + INVITE_DAYS * 86_400_000),
                   loanId: loan.id,
                   applicantUserId: ctx.user.sub,
                   fullName: g.fullName,
@@ -152,6 +189,9 @@ export const POST = withAuth(
           });
 
           log.info({ loanId: result.id }, 'BNPL application submitted');
+
+          // Text / email each guarantor their link (never blocks the application).
+          await sendGuarantorInvites(result.id).catch((error) => log.error({ error }, 'Guarantor invites failed'));
 
           // Compare where they applied with the address they gave (never blocks the application).
           if (applicationCheckpointId) {

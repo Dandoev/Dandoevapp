@@ -3,12 +3,15 @@
 import { useState, useMemo } from 'react';
 import Link from 'next/link';
 import { useCatalogue } from '@/lib/catalogue';
-import { formatNaira, calculateEMI, capitalize } from '@/lib/utils';
-import { BNPL_CONFIG, APP_NAME, BIKE_CATEGORIES } from '@/lib/constants';
+import { formatNaira, capitalize } from '@/lib/utils';
+import { APP_NAME, BIKE_CATEGORIES } from '@/lib/constants';
+import { quotePlan, perPaymentLabel } from '@/lib/loan-terms';
+import { useLoanTerms } from '@/lib/use-loan-terms';
 import { Zap, Battery, Gauge, Star } from 'lucide-react';
 import type { BikeFilters } from '@/lib/types';
 
 export default function BikeCatalogPage() {
+    const { terms } = useLoanTerms();
     const [filters, setFilters] = useState<BikeFilters>({});
     const [showFilters, setShowFilters] = useState(false);
     const catalogue = useCatalogue();
@@ -108,7 +111,7 @@ export default function BikeCatalogPage() {
                 <div className="grid grid-3" style={{ gap: 'var(--space-6)' }}>
                     {filteredBikes.map((bike) => {
                         const loanAmount = bike.price * (1 - bike.bnplMinDownPayment / 100);
-                        const emi = calculateEMI(loanAmount, BNPL_CONFIG.interestRate, BNPL_CONFIG.defaultTenure);
+                        const emi = quotePlan(loanAmount, terms.defaultTenure, terms).installmentAmount;
                         return (
                             <Link href={`/bikes/${bike.id}`} key={bike.id} className="card animate-fade-in-up" style={{ borderRadius: 'var(--radius-2xl)' }}>
                                 <div style={{
@@ -147,7 +150,7 @@ export default function BikeCatalogPage() {
                                         <div style={{ fontSize: 'var(--text-xl)', fontWeight: 800, color: 'var(--primary)' }}>{formatNaira(bike.price)}</div>
                                         {bike.bnplEligible && (
                                             <div style={{ fontSize: 'var(--text-xs)', color: 'var(--gray-500)', marginTop: '0.125rem' }}>
-                                                or <strong style={{ color: 'var(--accent-dark)' }}>{formatNaira(emi)}/mo</strong> × {BNPL_CONFIG.defaultTenure} months
+                                                or <strong style={{ color: 'var(--accent-dark)' }}>{formatNaira(emi)} {perPaymentLabel(terms.repaymentIntervalDays)}</strong> for {terms.defaultTenure} months
                                             </div>
                                         )}
                                     </div>

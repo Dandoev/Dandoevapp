@@ -2,8 +2,10 @@
 // Verification journey
 //   Step 0  Rider verification — works for a delivery / ride-hailing platform
 //   Level 1 BVN                — Mono BVN lookup (one-time code)
-//   Level 2 Identity           — NIN + government ID + selfie (face compared by staff)
-//   Level 3 Proof of address   — utility bill or bank statement under 3 months old
+//   Level 2 Identity           — NIN + live selfie face match (Smile ID, or Bytid until Smile ID
+//                                is set up), or NIN + government ID + selfie reviewed by staff
+//   Level 3 Proof of address   — Bytid address check with phone location, or a utility bill /
+//                                bank statement under 3 months old reviewed by staff
 // Each stage opens only after the previous one has been submitted, so customers
 // can't skip ahead; the loan decision uses the verified level.
 // ============================================================
@@ -33,7 +35,7 @@ export interface KycProgress {
     platforms: { platform: string; state: StepState; expiresAt: string | null; rejectionReason: string | null }[];
   };
   level1: { state: StepState };
-  level2: { state: StepState; nin: StepState; idDocument: StepState; selfie: StepState; method: 'smile_id' | 'manual' | null };
+  level2: { state: StepState; nin: StepState; idDocument: StepState; selfie: StepState; method: 'smile_id' | 'bytid' | 'manual' | null };
   level3: { state: StepState; method: 'visit' | 'document' | null };
   /** Highest level fully verified, in order (0 = none). */
   verifiedLevel: 0 | 1 | 2 | 3;
@@ -76,7 +78,7 @@ export async function getKycProgress(userId: string): Promise<KycProgress> {
     prisma.smileIdJob.findFirst({
       where: { userId, NOT: { reason: 'token_request_failed' } },
       orderBy: { createdAt: 'desc' },
-      select: { status: true, submittedAt: true, reviewOutcome: true },
+      select: { status: true, submittedAt: true, reviewOutcome: true, provider: true },
     }),
     prisma.addressVerification.findFirst({
       where: { userId, NOT: { status: 'error' } },
@@ -119,8 +121,8 @@ export async function getKycProgress(userId: string): Promise<KycProgress> {
         : 'not_started';
 
   // ---- Level 2: NIN + ID + selfie ----
-  // Preferred: Smile ID Biometric KYC — NIN checked with NIMC and the live selfie
-  // matched to the NIMC photo, which covers all three parts at once.
+  // Preferred: an automatic check — NIN looked up with NIMC and the selfie matched to the
+  // NIMC photo (Smile ID Biometric KYC, or Bytid), which covers all three parts at once.
   const smile: StepState = !latestSmile
     ? 'not_started'
     : latestSmile.status === 'clear' || latestSmile.reviewOutcome === 'approved'
@@ -157,7 +159,7 @@ export async function getKycProgress(userId: string): Promise<KycProgress> {
       : combine([manualNin, manualId, manualSelfie]);
 
   // ---- Level 3: proof of address ----
-  // Preferred: a YouVerify agent visit. Flagged or negative reports wait for staff.
+  // Preferred: a Bytid address check from the customer's phone. Partial or negative results wait for staff.
   const visit: StepState = !latestAddress || latestAddress.status === 'cancelled'
     ? 'not_started'
     : latestAddress.reviewOutcome === 'approved'
@@ -207,7 +209,10 @@ export async function getKycProgress(userId: string): Promise<KycProgress> {
       nin,
       idDocument,
       selfie,
-      method: useSmile || smile === 'rejected' ? 'smile_id' : manualStarted ? 'manual' : null,
+      method:
+        useSmile || smile === 'rejected'
+          ? latestSmile?.provider === 'bytid' ? 'bytid' : 'smile_id'
+          : manualStarted ? 'manual' : null,
     },
     level3: { state: level3, method: level3Method },
     verifiedLevel,

@@ -1,6 +1,5 @@
 import prisma from './prisma';
 import logger from './logger';
-import { BNPL_CONFIG } from './constants';
 import { enqueueNotification } from './queue';
 
 /**
@@ -14,8 +13,9 @@ export async function runOverdueSweep(now: Date = new Date()) {
     // Calculate the cutoff date (DueDate + GracePeriod)
     // If DueDate + GracePeriod < Now, then it's overdue.
     // Equivalent: DueDate < Now - GracePeriod
+    // Each loan has its own grace period (copied from Loan Settings when it was applied for),
+    // so fetch everything past due and check each loan's grace period below.
     const cutoffDate = new Date(now);
-    cutoffDate.setDate(cutoffDate.getDate() - BNPL_CONFIG.gracePeriodDays);
 
     try {
         const pastDueRepayments = await prisma.repayment.findMany({
@@ -35,9 +35,12 @@ export async function runOverdueSweep(now: Date = new Date()) {
         let updatedCount = 0;
 
         for (const repayment of pastDueRepayments) {
+            const graceEnds = new Date(repayment.dueDate);
+            graceEnds.setDate(graceEnds.getDate() + repayment.loanRelation.gracePeriodDays);
+            if (graceEnds >= now) continue; // still within this loan's grace period
             try {
                 const amount = Number(repayment.amount);
-                const lateFee = amount * (BNPL_CONFIG.lateFeePercent / 100);
+                const lateFee = Math.round(amount * (Number(repayment.loanRelation.lateFeePercent) / 100));
 
                 await prisma.$transaction(async (tx) => {
                     // 2. Notify Buyer about overdue payment

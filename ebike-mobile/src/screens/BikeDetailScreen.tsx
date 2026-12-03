@@ -4,7 +4,7 @@ import { Battery, CalendarDays, ChevronLeft, Gauge, Share as ShareIcon, Zap } fr
 import { BikeImage, Button, Card, Chip, IconButton, Pad, SafeTop, Screen, STROKE, T } from '../components/ui';
 import { font, useTheme } from '../theme';
 import { useNav, useParams } from '../navigation';
-import { BNPL, fromAmount, quotePlan } from '../lib/bnpl';
+import { BNPL, everyLabel, fromAmount, perLabel, quotePlan } from '../lib/bnpl';
 import { naira } from '../lib/format';
 
 /** 3.7 Bike detail — stage, three key specs, the plan in plain words, price pinned to the bottom. */
@@ -15,6 +15,8 @@ export default function BikeDetailScreen() {
   const price = Number(bike.price);
   const quote = quotePlan(price, BNPL.defaultTenure);
   const available = bike.availability !== 'out_of_stock' && bike.bnplEligible;
+  // Paying in full needs a bike in stock (the order takes one from stock).
+  const inStock = bike.availability === 'in_stock';
 
   const specs = [
     bike.rangeKm ? { icon: Battery, value: `${bike.rangeKm} km`, label: 'Range' } : null,
@@ -26,12 +28,25 @@ export default function BikeDetailScreen() {
     <Screen
       bg={c.paper}
       footer={
-        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 16 }}>
-          <View style={{ flex: 1 }}>
+        <View style={{ gap: 12 }}>
+          <View>
             <Text style={{ fontFamily: font.semibold, fontSize: 19, color: c.ink, fontVariant: ['tabular-nums'] }}>{naira(price)}</Text>
-            <Text style={{ fontFamily: font.regular, fontSize: 12, color: c.ink2 }}>or from {naira(fromAmount(price))} / 2 days</Text>
+            <Text style={{ fontFamily: font.regular, fontSize: 12, color: c.ink2 }}>
+              {available ? `or from ${naira(fromAmount(price))} ${perLabel()}` : 'Pay in full, plus delivery'}
+            </Text>
           </View>
-          <Button title={available ? 'Choose a plan' : 'Unavailable'} disabled={!available} onPress={() => nav.push('PlanPicker', { bike })} style={{ width: 180 }} />
+          <View style={{ flexDirection: 'row', gap: 10 }}>
+            {bike.bnplEligible ? (
+              <Button title={available ? 'Choose a plan' : 'Unavailable'} disabled={!available} onPress={() => nav.push('PlanPicker', { bike })} style={{ flex: 1 }} />
+            ) : null}
+            <Button
+              variant={bike.bnplEligible ? 'secondary' : 'primary'}
+              title={inStock ? 'Pay in full' : 'Out of stock'}
+              disabled={!inStock}
+              onPress={() => nav.push('BuyOutright', { bike })}
+              style={{ flex: 1 }}
+            />
+          </View>
         </View>
       }
     >
@@ -40,7 +55,7 @@ export default function BikeDetailScreen() {
           <View style={{ flexDirection: 'row', justifyContent: 'space-between', paddingHorizontal: 16, paddingTop: 6 }}>
             <IconButton icon={ChevronLeft} label="Back" onPress={nav.back} filled color="#15162B" />
             <IconButton icon={ShareIcon} label="Share" filled color="#15162B" size={20}
-              onPress={() => Share.share({ message: `${bike.name} on DandoEV: ${naira(price)}, or from ${naira(fromAmount(price))} every 2 days with ₦0 down.` })} />
+              onPress={() => Share.share({ message: `${bike.name} on DandoEV: ${naira(price)}, or from ${naira(fromAmount(price))} ${everyLabel()} with ₦0 down.` })} />
           </View>
         </SafeTop>
         <BikeImage uri={bike.images?.[0]} height={280} style={{ marginBottom: 30 }} />
@@ -74,7 +89,7 @@ export default function BikeDetailScreen() {
             <View style={{ marginTop: 14, backgroundColor: c.tint, borderRadius: 16, padding: 16, flexDirection: 'row', gap: 12, alignItems: 'center' }}>
               <CalendarDays size={20} color={c.brandOnSurface} strokeWidth={STROKE} />
               <Text style={{ flex: 1, fontFamily: font.regular, fontSize: 14, lineHeight: 20, color: c.ink }}>
-                <Text style={{ fontFamily: font.semibold }}>₦0 down.</Text> Ride home, then pay {naira(quote.installmentAmount)} every 2 days for {BNPL.defaultTenure} months.
+                <Text style={{ fontFamily: font.semibold }}>₦0 down.</Text> Ride home, then pay {naira(quote.installmentAmount)} {everyLabel()} for {BNPL.defaultTenure} months.
               </Text>
             </View>
           ) : null}

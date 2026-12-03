@@ -1,7 +1,11 @@
 import prisma from './prisma';
 import logger from './logger';
-import { lockSavings, debitWalletForRepayment } from './wallet';
+import { lockSavings, debitWalletForRepayment, creditLockedSavings } from './wallet';
 import { chargePaystackAuthorization } from './paystack';
+import { debitMandate, monoReference, MONO_MIN_DEBIT } from './mono-direct-debit';
+import { settleSuccessfulCharge } from './payment-settlement';
+import { savingsPerRepayment } from './loan-engine';
+import type { TxClient } from './prisma-types';
 import { enqueueNotification } from './queue';
 import { naira } from './customer-notice';
 
@@ -167,23 +171,42 @@ export async function runRepaymentCollectionSweep(targetDate: Date = new Date())
     }
 }
 
+/** Mark a repayment paid in full and move its compulsory savings to locked savings. */
+async function markRepaymentCollected(tx: TxClient, repayment: any, amount: number, reference: string, label: string) {
+    const claimed = await tx.repayment.updateMany({
+        where: { id: repayment.id, status: { not: 'paid' } },
+        data: { status: 'paid', paidDate: new Date(), amountPaid: { increment: amount }, paymentReference: reference },
+    });
+    if (claimed.count === 0) return false;
+    const savings = savingsPerRepayment(repayment.loanRelation);
+    if (savings > 0) await creditLockedSavings(tx, repayment.userId, savings, reference, `Compulsory Savings allocation from Repayment (${label})`);
+    return true;
+}
+
 /**
- * Attempts to collect a single repayment using wallet or card.
+ * Collect one repayment: wallet first, then the Mono direct-debit mandate, then the saved card.
+ * A Mono debit can finish later (webhook); while it is processing nothing else is tried.
  */
 export async function collectRepaymentById(repayment: any) {
     const user = repayment.loanRelation.user;
-    const amount = Number(repayment.amount) + Number(repayment.lateFee);
+    const amount = Number(repayment.amount) + Number(repayment.lateFee) - Number(repayment.amountPaid ?? 0);
+    const log = logger.child({ service: 'repayment-collection', repaymentId: repayment.id });
 
     try {
+        // --- A Mono debit for this repayment is still processing: wait for its webhook ---
+        const inFlight = await prisma.paymentTransaction.findFirst({
+            where: { repaymentId: repayment.id, provider: 'mono', status: 'pending', createdAt: { gte: new Date(Date.now() - 3 * 86_400_000) } },
+            select: { id: true },
+        });
+        if (inFlight) return { success: false, status: 'processing' };
+
         // --- Try Wallet Debit ---
         const walletBalance = user.wallet ? Number(user.wallet.mainBalance) : 0;
         if (walletBalance >= amount) {
+            const ref = `WAL-${repayment.id}-${Date.now()}`;
             await prisma.$transaction(async (tx) => {
                 await debitWalletForRepayment(tx, user.id, amount, repayment.id, `Loan Repayment #${repayment.installmentNumber} (Wallet)`);
-                await tx.repayment.update({
-                    where: { id: repayment.id },
-                    data: { status: 'paid', paidDate: new Date(), amountPaid: amount }
-                });
+                await markRepaymentCollected(tx, repayment, amount, ref, 'wallet');
             });
             await enqueueNotification({
                 userId: user.id,
@@ -193,6 +216,48 @@ export async function collectRepaymentById(repayment: any) {
                 channels: ['push', 'email', 'whatsapp']
             });
             return { success: true, method: 'wallet' };
+        }
+
+        // --- Try the Mono direct-debit mandate ---
+        // Skip the mandate if it failed for this repayment in the last day (try the card instead).
+        const recentMonoFailure = await prisma.paymentTransaction.count({
+            where: { repaymentId: repayment.id, provider: 'mono', status: 'failed', createdAt: { gte: new Date(Date.now() - 86_400_000) } },
+        });
+        const mandate = amount >= MONO_MIN_DEBIT && recentMonoFailure === 0
+            ? await prisma.debitMandate.findFirst({
+                where: { userId: user.id, status: 'ready', readyToDebit: true, monoMandateId: { not: null }, endDate: { gte: new Date() } },
+                orderBy: { createdAt: 'desc' },
+            })
+            : null;
+        if (mandate?.monoMandateId) {
+            const reference = monoReference('DDR', `${repayment.id.slice(0, 18)}${Date.now()}`);
+            const txn = await prisma.paymentTransaction.create({
+                data: {
+                    userId: user.id,
+                    loanId: repayment.loanId,
+                    repaymentId: repayment.id,
+                    provider: 'mono',
+                    providerRef: reference,
+                    amount,
+                    status: 'pending',
+                    metadata: { purpose: 'loan_repayment', mandateId: mandate.id, installment: repayment.installmentNumber },
+                },
+            });
+            try {
+                const debit = await debitMandate(mandate.monoMandateId, amount, reference, `DandoEV payment ${repayment.installmentNumber}`);
+                if (debit.status === 'successful') {
+                    await settleSuccessfulCharge({ reference, status: 'success', amount: Math.round(amount * 100), channel: 'mono_direct_debit' });
+                    return { success: true, method: 'direct_debit' };
+                }
+                if (debit.status === 'processing' || !debit.status) {
+                    log.info({ reference }, 'Mono debit processing; waiting for webhook');
+                    return { success: false, status: 'processing' };
+                }
+                throw new Error(debit.message || `Mono debit ${debit.status}`);
+            } catch (err: any) {
+                await prisma.paymentTransaction.update({ where: { id: txn.id }, data: { status: 'failed', metadata: { ...(txn.metadata as object), error: String(err.message).slice(0, 300) } } });
+                log.warn({ error: err.message }, 'Mono direct debit failed; trying card');
+            }
         }
 
         // --- Try Paystack Charge ---
@@ -207,12 +272,7 @@ export async function collectRepaymentById(repayment: any) {
                 });
 
                 if (charge.status === 'success') {
-                    await prisma.$transaction(async (tx) => {
-                        await tx.repayment.update({
-                            where: { id: repayment.id },
-                            data: { status: 'paid', paidDate: new Date(), amountPaid: amount, paymentReference: charge.reference }
-                        });
-                    });
+                    await prisma.$transaction((tx) => markRepaymentCollected(tx, repayment, amount, charge.reference, 'card'));
                     await enqueueNotification({
                         userId: user.id,
                         type: 'payment_success',
@@ -242,7 +302,7 @@ export async function collectRepaymentById(repayment: any) {
             userId: user.id,
             type: 'payment_failed',
             title: "We couldn't take your payment",
-            message: `We couldn't collect your ${naira(amount)} payment. Top up your wallet or update your card in the app to avoid a late fee.`,
+            message: `We couldn't collect your ${naira(amount)} payment. Top up your wallet, or check your bank account or card in the app, to avoid a late fee.`,
             channels: ['push', 'email', 'whatsapp', 'sms']
         });
 

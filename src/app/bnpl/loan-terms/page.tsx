@@ -3,8 +3,10 @@
 import { useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { formatNaira, calculateInstallment } from '@/lib/utils';
-import { BNPL_CONFIG, NIGERIAN_STATES } from '@/lib/constants';
+import { formatNaira } from '@/lib/utils';
+import { NIGERIAN_STATES } from '@/lib/constants';
+import { quotePlan, deliveryFeeFor, frequencyOf } from '@/lib/loan-terms';
+import { useLoanTerms } from '@/lib/use-loan-terms';
 import { useSelectedBike } from '@/lib/catalogue';
 import { Bike, AlertTriangle } from 'lucide-react';
 
@@ -43,7 +45,10 @@ function Stepper({ current }: { current: number }) {
 export default function LoanTermsPage() {
     const router = useRouter();
     const { data: selectedBike, loading: bikeLoading } = useSelectedBike();
-    const [selectedTenure, setSelectedTenure] = useState(BNPL_CONFIG.defaultTenure);
+    const { terms } = useLoanTerms();
+    const [chosenTenure, setSelectedTenure] = useState<number | null>(null);
+    const selectedTenure = chosenTenure && terms.tenureOptions.includes(chosenTenure) ? chosenTenure : terms.defaultTenure;
+    const frequency = frequencyOf(terms.repaymentIntervalDays);
     const [accepted, setAccepted] = useState(false);
     const [shareLocation, setShareLocation] = useState(false);
     const [loading, setLoading] = useState(false);
@@ -69,14 +74,10 @@ export default function LoanTermsPage() {
 
     const downPayment = 0; // No down payment
     const loanAmount = bike.price;
-    const { installmentAmount, totalRepayable, totalInterest, numberOfInstallments, healthInsuranceFee, totalSavings } = calculateInstallment(loanAmount, BNPL_CONFIG.interestRate, selectedTenure);
-
-    // Compute Delivery Fee Based on State
-    const deliveryFee = deliveryType === 'pickup' ? 0 : (deliveryState === 'Lagos' ? 10000 : (deliveryState ? 20000 : 0));
-    
-    // Add delivery to the total capitalized loan
-    const totalRepayableWithDelivery = totalRepayable + deliveryFee;
-    const installmentAmountWithDelivery = totalRepayableWithDelivery / numberOfInstallments;
+    // Delivery is part of the plan; the server works the same figures out from Loan Settings.
+    const deliveryFee = deliveryFeeFor(deliveryType, deliveryState, terms);
+    const { installmentAmount: installmentAmountWithDelivery, totalRepayable: totalRepayableWithDelivery, totalInterest, numberOfInstallments, healthInsuranceFee, processingFee, totalSavings } =
+        quotePlan(loanAmount, selectedTenure, terms, deliveryFee);
 
     return (
         <div style={{ minHeight: '100vh', background: 'var(--gray-50)' }}>
@@ -145,7 +146,7 @@ export default function LoanTermsPage() {
                 <div className="card card-elevated" style={{ padding: 'var(--space-6)', borderRadius: 'var(--radius-2xl)', marginBottom: '1rem' }}>
                     <h3 style={{ fontWeight: 700, marginBottom: '1rem' }}>Select Tenure</h3>
                     <div className="grid grid-3" style={{ gap: '0.5rem' }}>
-                        {BNPL_CONFIG.tenureOptions.map(t => (
+                        {terms.tenureOptions.map(t => (
                             <button key={t} onClick={() => setSelectedTenure(t)}
                                 style={{
                                     padding: '1rem 0.5rem', borderRadius: 'var(--radius-xl)', textAlign: 'center',
@@ -159,7 +160,7 @@ export default function LoanTermsPage() {
                         ))}
                     </div>
                     <div style={{ textAlign: 'center', marginTop: '1rem', fontSize: 'var(--text-sm)', color: 'var(--gray-600)' }}>
-                        Total <strong>{numberOfInstallments}</strong> bi-daily installments
+                        <strong>{numberOfInstallments}</strong> {frequency.noun} payments
                     </div>
                 </div>
 
@@ -171,10 +172,10 @@ export default function LoanTermsPage() {
                             { label: 'Bike Price', value: formatNaira(bike.price) },
                             { label: `No Down Payment`, value: formatNaira(0) },
                             { label: 'Loan Amount', value: formatNaira(loanAmount) },
-                            { label: `Monthly Interest (${BNPL_CONFIG.interestRate}%)`, value: formatNaira(totalInterest) },
+                            { label: `Interest (${terms.interestRatePercent}% a month)`, value: formatNaira(totalInterest) },
                             { label: `Health Insurance Fee (Fixed)`, value: formatNaira(healthInsuranceFee || 0) },
-                            { label: `Processing Fee (Fixed)`, value: formatNaira(BNPL_CONFIG.processingFee) },
-                            { label: `Compulsory Savings (₦${BNPL_CONFIG.dailySavings}/day)`, value: formatNaira(totalSavings || 0) },
+                            { label: `Processing Fee (Fixed)`, value: formatNaira(processingFee) },
+                            ...(terms.savingsPerDay > 0 ? [{ label: `Compulsory Savings (${formatNaira(terms.savingsPerDay)}/day, paid with each payment)`, value: formatNaira(totalSavings || 0) }] : []),
                             { label: `Delivery Fee ${deliveryType === 'pickup' ? '(Pick Up)' : (deliveryState ? `(${deliveryState})` : '')}`, value: deliveryFee === 0 ? 'Free' : formatNaira(deliveryFee) },
                         ].map(r => (
                             <div key={r.label} className="flex justify-between" style={{ fontSize: 'var(--text-sm)' }}>
@@ -188,7 +189,7 @@ export default function LoanTermsPage() {
                                 <span style={{ fontWeight: 800, color: 'var(--primary)', fontSize: 'var(--text-lg)' }}>{formatNaira(totalRepayableWithDelivery)}</span>
                             </div>
                             <div className="flex justify-between">
-                                <span style={{ fontWeight: 700, color: 'var(--accent-dark)' }}>Bi-daily Payment (Every 2 days)</span>
+                                <span style={{ fontWeight: 700, color: 'var(--accent-dark)' }}>{frequency.label} payment</span>
                                 <span style={{ fontWeight: 800, color: 'var(--accent-dark)', fontSize: 'var(--text-xl)' }}>{formatNaira(installmentAmountWithDelivery)}</span>
                             </div>
                         </div>
@@ -199,7 +200,7 @@ export default function LoanTermsPage() {
                 <div className="alert alert-warning" style={{ marginBottom: '1rem', display: 'flex', gap: '0.75rem' }}>
                     <span style={{ display: 'flex', color: '#F39C12' }}><AlertTriangle size={18} /></span>
                     <div style={{ fontSize: 'var(--text-xs)' }}>
-                        <strong>Late Fee Policy:</strong> A {BNPL_CONFIG.lateFeePercent}% late fee will be applied on overdue installments after a {BNPL_CONFIG.gracePeriodDays}-day grace period.
+                        <strong>Late Fee Policy:</strong> A {terms.lateFeePercent}% late fee will be applied on overdue payments after a {terms.gracePeriodDays}-day grace period.
                     </div>
                 </div>
 
@@ -254,8 +255,10 @@ export default function LoanTermsPage() {
                                     bikePrice: bike.price,
                                     downPayment: 0,
                                     loanAmount: loanAmount,
-                                    interestRate: BNPL_CONFIG.interestRate,
-                                    serviceFee: BNPL_CONFIG.processingFee,
+                                    interestRate: terms.interestRatePercent,
+                                    serviceFee: processingFee,
+                                    deliveryType,
+                                    deliveryState: deliveryType === 'home' ? deliveryState : undefined,
                                     tenure: selectedTenure,
                                     monthlyRepayment: installmentAmountWithDelivery,
                                     totalRepayable: totalRepayableWithDelivery,

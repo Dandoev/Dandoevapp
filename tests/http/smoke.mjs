@@ -4,7 +4,7 @@
 //   BASE_URL=http://localhost:3100 node tests/http/smoke.mjs
 // Optional, to test that correctly signed webhooks are accepted:
 //   PAYSTACK_SECRET_KEY, SMILE_ID_PARTNER_ID, SMILE_ID_API_KEY,
-//   YOUVERIFY_SECRET_KEY, MONO_WEBHOOK_SECRET (the same values the server uses).
+//   BYTID_WEBHOOK_SECRET, MONO_WEBHOOK_SECRET (the same values the server uses).
 // Checks only behaviour that needs no login: pages, redirects, security
 // headers, that private APIs refuse anonymous callers, and webhook signatures.
 // ============================================================
@@ -128,12 +128,13 @@ if (process.env.SMILE_ID_API_KEY && process.env.SMILE_ID_PARTNER_ID) {
   });
 }
 
-const yvBody = JSON.stringify({ event: 'address.verification.completed', data: { id: crypto.randomUUID(), taskStatus: 'VERIFIED' } });
-await check('YouVerify webhook: forged signature refused', async () =>
-  expectStatus(await req('/api/webhooks/youverify', { method: 'POST', body: yvBody, headers: { 'x-yv-signature': hmac('sha256', 'attacker', yvBody) } }), 401));
-if (process.env.YOUVERIFY_SECRET_KEY) {
-  await check('YouVerify webhook: correctly signed request accepted', async () => {
-    const res = await req('/api/webhooks/youverify', { method: 'POST', body: yvBody, headers: { 'x-yv-signature': hmac('sha256', process.env.YOUVERIFY_SECRET_KEY, yvBody) } });
+const bytidBody = JSON.stringify({ id: `evt_${crypto.randomUUID()}`, type: 'address.completed', data: { id: crypto.randomUUID() } });
+const bytidSig = (secret) => { const t = Math.floor(Date.now() / 1000); return `t=${t},v1=${hmac('sha256', secret, `${t}.${bytidBody}`)}`; };
+await check('Bytid webhook: forged signature refused', async () =>
+  expectStatus(await req('/api/webhooks/bytid', { method: 'POST', body: bytidBody, headers: { 'Bytid-Signature': bytidSig('attacker') } }), 401));
+if (process.env.BYTID_WEBHOOK_SECRET) {
+  await check('Bytid webhook: correctly signed request accepted', async () => {
+    const res = await req('/api/webhooks/bytid', { method: 'POST', body: bytidBody, headers: { 'Bytid-Signature': bytidSig(process.env.BYTID_WEBHOOK_SECRET) } });
     if (res.status === 401) throw new Error('valid signature was refused');
     return `HTTP ${res.status} (not refused)`;
   });

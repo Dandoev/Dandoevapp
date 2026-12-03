@@ -11,6 +11,7 @@ import { useTabs } from '../tabs';
 import { graceEnds, lateFee, useAccount, Account } from '../lib/account';
 import { daysFromToday, greeting, initials, longDate, naira, nairaParts, shortDate, time } from '../lib/format';
 import { loanStatus, orderStatus } from '../lib/status';
+import { everyLabel } from '../lib/bnpl';
 
 /** 3.5 Home · 3.32 Overdue · 3.38 New customer · 3.39 Offline · 3.40 Loading */
 export default function HomeScreen() {
@@ -210,7 +211,7 @@ function ApplicationCard({ a, onOpen }: { a: Account; onOpen: () => void }) {
         <BikeImage uri={app.bike.images?.[0]} height={56} radius={12} style={{ width: 70 }} />
         <View style={{ flex: 1 }}>
           <T v="headline">{app.bike.name}</T>
-          <T v="caption" tabular>{naira(app.monthlyRepayment)} every 2 days · {app.tenure} months</T>
+          <T v="caption" tabular>{naira(app.monthlyRepayment)} {everyLabel(app.repaymentIntervalDays)} · {app.tenure} months</T>
         </View>
       </View>
       <T v="caption" style={{ marginTop: 14 }}>{copy[app.status]}</T>

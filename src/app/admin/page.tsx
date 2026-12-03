@@ -9,6 +9,9 @@ import { APP_NAME } from '@/lib/constants';
 import { LayoutDashboard, ClipboardList, Bike, Wallet, AlertTriangle, TrendingUp, Users, Zap, X, Menu, XCircle, Mail, Scale, MessageSquare, UserCheck, Lock, Calendar, CheckCircle, Clock, BarChart2, Star, UserX, MapPin, KeyRound, Bell } from 'lucide-react';
 import BikeModal from '@/components/admin/BikeModal';
 import NotificationsPanel from '@/components/admin/NotificationsPanel';
+import { CreditCheckPanel } from '@/components/admin/CreditCheckPanel';
+import LoanSettingsPanel from '@/components/admin/LoanSettingsPanel';
+import GuarantorReview from '@/components/admin/GuarantorReview';
 import dynamic from 'next/dynamic';
 import { PAYMENT_STATE_COLORS, type FleetPoint } from '@/components/admin/FleetMap';
 
@@ -18,7 +21,7 @@ const FleetMap = dynamic(() => import('@/components/admin/FleetMap'), {
     loading: () => <div className="text-center py-10 text-gray-400">Loading map…</div>,
 });
 
-type Tab = 'overview' | 'applications' | 'bikes' | 'payments' | 'defaults' | 'reports' | 'users' | 'settings' | 'reconciliation' | 'compliance' | 'riders' | 'sales' | 'integrations' | 'deletions' | 'fleet' | 'activity' | 'notifications';
+type Tab = 'overview' | 'applications' | 'bikes' | 'payments' | 'defaults' | 'reports' | 'users' | 'settings' | 'reconciliation' | 'compliance' | 'riders' | 'sales' | 'integrations' | 'deletions' | 'fleet' | 'activity' | 'notifications' | 'loan-settings';
 
 export default function AdminDashboard() {
     const [activeTab, setActiveTab] = useState<Tab>('overview');
@@ -507,6 +510,7 @@ export default function AdminDashboard() {
         { id: 'users', icon: <Users size={18} />, label: 'Users' },
         { id: 'notifications', icon: <Bell size={18} />, label: 'Notifications' },
         { id: 'activity', icon: <Clock size={18} />, label: 'Audit Logs' },
+        { id: 'loan-settings', icon: <Scale size={18} />, label: 'Loan Settings' },
         { id: 'settings', icon: <Lock size={18} />, label: 'Settings' },
         { id: 'integrations', icon: <KeyRound size={18} />, label: 'Integrations' },
     ];
@@ -594,6 +598,7 @@ export default function AdminDashboard() {
                                 {activeTab === 'activity' && 'System audit trail and security logs'}
                                 {activeTab === 'settings' && 'Manage Global System Parameters'}
                                 {activeTab === 'integrations' && 'API keys for verification, payments and messaging providers'}
+                                {activeTab === 'loan-settings' && 'Payment frequency, interest, fees and savings for new BNPL plans'}
                             </p>
                         </div>
                     </div>
@@ -787,6 +792,15 @@ export default function AdminDashboard() {
                                         );
                                     })()}
 
+                                    <CreditCheckPanel
+                                        check={loan.creditCheck ?? null}
+                                        planMonthly={Number(loan.totalRepayable || 0) / Math.max(1, Number(loan.tenure || 1))}
+                                        onChanged={async () => {
+                                            const lRes = await fetch('/api/loans');
+                                            if (lRes.ok) { const d = await lRes.json(); setLoans(d.data || []); }
+                                        }}
+                                    />
+
                                     <div className="flex items-center gap-3" style={{ marginBottom: '1rem' }}>
                                         <span className={`badge ${loan.kycVerified ? 'badge-success' : 'badge-warning'}`}>
                                             {loan.kycVerified ? '✓ KYC Verified' : '⏳ KYC Pending'}
@@ -795,6 +809,11 @@ export default function AdminDashboard() {
                                             {loan.guarantorsVerified ? '✓ Guarantors Verified' : '⏳ Guarantors Pending'}
                                         </span>
                                     </div>
+
+                                    <GuarantorReview loanId={loan.id} onChange={async () => {
+                                        const lRes = await fetch('/api/loans');
+                                        if (lRes.ok) { const d = await lRes.json(); setLoans(d.data || []); }
+                                    }} />
 
                                     <div style={{ display: 'flex', gap: '0.5rem', borderTop: '1px solid var(--gray-200)', paddingTop: '1rem' }}>
                                         <button 
@@ -1203,13 +1222,13 @@ export default function AdminDashboard() {
                             ))}
                         </div>
 
-                        {/* ---- YouVerify address visits needing a person ---- */}
-                        <h3 style={{ fontWeight: 700, marginBottom: '0.25rem' }}>Address visits needing review ({addressReviews.length})</h3>
+                        {/* ---- Bytid address checks needing a person ---- */}
+                        <h3 style={{ fontWeight: 700, marginBottom: '0.25rem' }}>Address checks needing review ({addressReviews.length})</h3>
                         <p style={{ fontSize: 'var(--text-sm)', color: 'var(--gray-500)', marginBottom: '1rem' }}>
-                            The agent flagged something, couldn&apos;t confirm the address, or found the customer doesn&apos;t live there.
+                            Bytid only partly matched the address, or the customer&apos;s phone wasn&apos;t at the address when they confirmed.
                         </p>
                         <div className="flex flex-col gap-3" style={{ marginBottom: '2rem' }}>
-                            {addressReviews.length === 0 && <div className="text-center py-6 text-gray-400">No address visits waiting.</div>}
+                            {addressReviews.length === 0 && <div className="text-center py-6 text-gray-400">No address checks waiting.</div>}
                             {addressReviews.map((a: any) => (
                                 <div key={a.id} className="card card-elevated" style={{ padding: '1.25rem 1.5rem' }}>
                                     <div className="flex justify-between items-start" style={{ gap: '1rem', flexWrap: 'wrap' }}>
@@ -1219,12 +1238,12 @@ export default function AdminDashboard() {
                                             <div style={{ marginTop: '0.5rem' }}>
                                                 {[a.flatNumber && `Flat ${a.flatNumber}`, a.buildingNumber, a.street].filter(Boolean).join(' ')}, {a.city}{a.lga ? `, ${a.lga}` : ''}, {a.state}
                                             </div>
-                                            <div style={{ color: 'var(--gray-500)' }}>Landmark: {a.landmark}</div>
+                                            {a.landmark && <div style={{ color: 'var(--gray-500)' }}>Landmark: {a.landmark}</div>}
                                             <div style={{ marginTop: '0.4rem' }}>
                                                 <span className={`badge ${a.status === 'verified' ? 'badge-warning' : 'badge-danger'}`}>
-                                                    {a.status === 'verified' ? 'Verified but flagged by agent' : a.status === 'not_verified' ? 'Agent: does not live here' : 'Agent: unable to verify'}
+                                                    {a.status === 'verified' ? 'Partial match' : a.status === 'not_verified' ? 'Not matched' : 'Link expired'}
                                                 </span>
-                                                {a.distanceMeters != null && <span style={{ marginLeft: '0.5rem', color: 'var(--gray-600)' }}>Agent was {Math.round(a.distanceMeters)} m from the address</span>}
+                                                {a.distanceMeters != null && <span style={{ marginLeft: '0.5rem', color: 'var(--gray-600)' }}>Phone was {Math.round(a.distanceMeters)} m from the address</span>}
                                             </div>
                                             {a.agentNotes?.length > 0 && (
                                                 <ul style={{ margin: '0.5rem 0 0 1.25rem', listStyle: 'disc', color: 'var(--gray-700)' }}>
@@ -1232,9 +1251,9 @@ export default function AdminDashboard() {
                                                 </ul>
                                             )}
                                             <div className="flex gap-3" style={{ marginTop: '0.5rem', flexWrap: 'wrap' }}>
-                                                {a.reportUrl && <a href={a.reportUrl} target="_blank" rel="noreferrer" style={{ color: 'var(--primary)', fontWeight: 600 }}>Agent report (PDF)</a>}
+                                                {a.reportUrl && <a href={a.reportUrl} target="_blank" rel="noreferrer" style={{ color: 'var(--primary)', fontWeight: 600 }}>Report</a>}
                                                 {a.agentLatitude != null && a.agentLongitude != null && (
-                                                    <a href={`https://www.google.com/maps?q=${a.agentLatitude},${a.agentLongitude}`} target="_blank" rel="noreferrer" style={{ color: 'var(--primary)', fontWeight: 600 }}>Where the agent stood</a>
+                                                    <a href={`https://www.google.com/maps?q=${a.agentLatitude},${a.agentLongitude}`} target="_blank" rel="noreferrer" style={{ color: 'var(--primary)', fontWeight: 600 }}>Where the phone was</a>
                                                 )}
                                             </div>
                                         </div>
@@ -1246,17 +1265,17 @@ export default function AdminDashboard() {
                                                 const notes = prompt('Reason (sent to the customer):');
                                                 if (notes) actOnAddress(a.id, 'reject', notes);
                                             }}>Reject</button>
-                                            <button className="btn btn-ghost btn-sm" onClick={() => actOnAddress(a.id, 'refresh')}>Refresh from YouVerify</button>
+                                            <button className="btn btn-ghost btn-sm" onClick={() => actOnAddress(a.id, 'refresh')}>Refresh from Bytid</button>
                                         </div>
                                     </div>
                                 </div>
                             ))}
                         </div>
 
-                        {/* ---- Smile ID face checks needing a person ---- */}
+                        {/* ---- Automatic face checks (Smile ID / Bytid) needing a person ---- */}
                         <h3 style={{ fontWeight: 700, marginBottom: '0.25rem' }}>Face checks needing review ({smileReviews.length})</h3>
                         <p style={{ fontSize: 'var(--text-sm)', color: 'var(--gray-500)', marginBottom: '1rem' }}>
-                            Smile ID flagged medium risk, or the NIMC name or date of birth doesn&apos;t match the customer&apos;s profile or BVN.
+                            The face match was borderline or medium risk, or the NIMC name or date of birth doesn&apos;t match the customer&apos;s profile or BVN. Compare the selfie with the NIMC photo.
                         </p>
                         <div className="flex flex-col gap-3" style={{ marginBottom: '2rem' }}>
                             {smileReviews.length === 0 && <div className="text-center py-6 text-gray-400">No face checks waiting.</div>}
@@ -1267,13 +1286,21 @@ export default function AdminDashboard() {
                                             ? <img src={j.customer.selfieUrl} alt="Selfie" style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
                                             : <span style={{ fontSize: 'var(--text-xs)', color: 'var(--gray-400)' }}>No selfie</span>}
                                     </div>
+                                    {j.idPhotoUrl && (
+                                        <div style={{ width: 120, height: 140, borderRadius: 'var(--radius-lg)', overflow: 'hidden', background: 'var(--gray-100)', flex: 'none', position: 'relative' }}>
+                                            <img src={j.idPhotoUrl} alt="NIMC photo" style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
+                                            <span style={{ position: 'absolute', bottom: 4, left: 4, fontSize: 10, background: 'rgba(0,0,0,0.6)', color: '#fff', padding: '1px 6px', borderRadius: 6 }}>NIMC</span>
+                                        </div>
+                                    )}
                                     <div style={{ flex: 1, minWidth: 220, fontSize: 'var(--text-sm)' }}>
                                         <div style={{ fontWeight: 700, fontSize: 'var(--text-base)' }}>{j.customer.name}</div>
                                         <div style={{ color: 'var(--gray-500)' }}>{j.customer.email} · {j.idType} ending {j.idNumberLast4}</div>
                                         <div style={{ marginTop: '0.5rem' }}>Name on NIMC: <strong>{j.nimcFullName || 'Not returned'}</strong> {j.nameMatched === false && <span className="badge badge-danger">Profile mismatch</span>} {j.bvnNameMatched === false && <span className="badge badge-danger">BVN mismatch</span>}</div>
                                         <div>Name on BVN: <strong>{j.customer.bvnName || '—'}</strong></div>
                                         <div>Date of birth — NIMC: <strong>{j.nimcDob || '—'}</strong> · BVN: <strong>{j.customer.bvnDob || '—'}</strong> {j.dobMatched === false && <span className="badge badge-danger">Mismatch</span>}</div>
-                                        {j.reason && <div style={{ color: 'var(--gray-500)', marginTop: '0.25rem' }}>Smile ID reason: {String(j.reason).replace(/_/g, ' ')}</div>}
+                                        {j.faceConfidence != null && <div>Face match score: <strong>{j.faceConfidence}</strong>{j.faceThreshold != null && <> (pass mark {j.faceThreshold})</>}</div>}
+                                        {j.provider === 'bytid' && <div>Live selfie: {j.livenessPassed ? <span className="badge badge-success">Passed{j.livenessScore != null ? ` (score ${j.livenessScore})` : ''}</span> : <span className="badge badge-danger">Not passed</span>}</div>}
+                                        {j.reason && <div style={{ color: 'var(--gray-500)', marginTop: '0.25rem' }}>{j.provider === 'bytid' ? 'Bytid' : 'Smile ID'} reason: {String(j.reason).replace(/_/g, ' ')}</div>}
                                     </div>
                                     <div className="flex gap-2" style={{ alignItems: 'flex-start' }}>
                                         <button className="btn btn-success btn-sm" onClick={() => {
@@ -1486,6 +1513,13 @@ export default function AdminDashboard() {
                                 </tbody>
                             </table>
                         </div>
+                    </div>
+                )}
+
+                {/* ========== LOAN SETTINGS TAB ========== */}
+                {activeTab === 'loan-settings' && (
+                    <div className="animate-fade-in">
+                        <LoanSettingsPanel />
                     </div>
                 )}
 

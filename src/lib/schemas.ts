@@ -31,12 +31,19 @@ export const createOrderSchema = z.object({
   bikeId: z.string().uuid('Invalid bike ID'),
   quantity: z.number().int().min(1).max(10).default(1),
   paymentMethod: z.enum(['card', 'bank_transfer', 'wallet', 'bnpl']),
-  deliveryAddress: z.string().min(5, 'Address is required').max(500).trim(),
-  deliveryCity: z.string().min(2).max(100).trim(),
-  deliveryState: z.string().min(2).max(50).trim(),
+  /** Home delivery (fee by state, set in Admin → Loan Settings) or free pick-up. */
+  deliveryType: z.enum(['home', 'pickup']).default('home'),
+  deliveryAddress: z.string().max(500).trim().optional(),
+  deliveryCity: z.string().max(100).trim().optional(),
+  deliveryState: z.string().max(50).trim().optional(),
   deliveryPhone: z.string().min(10).max(15).trim(),
   loanId: z.string().uuid().optional(),
   notes: z.string().max(1000).trim().optional(),
+}).superRefine((d, ctx) => {
+  if (d.deliveryType !== 'home') return;
+  if (!d.deliveryAddress || d.deliveryAddress.length < 5) ctx.addIssue({ code: 'custom', path: ['deliveryAddress'], message: 'Address is required' });
+  if (!d.deliveryCity || d.deliveryCity.length < 2) ctx.addIssue({ code: 'custom', path: ['deliveryCity'], message: 'City is required' });
+  if (!d.deliveryState || d.deliveryState.length < 2) ctx.addIssue({ code: 'custom', path: ['deliveryState'], message: 'State is required' });
 });
 
 // ---- Loans / BNPL Application ----
@@ -52,6 +59,9 @@ export const createLoanSchema = z.object({
   tenure: z.number().int().min(1).max(36),
   monthlyRepayment: z.number().positive(),
   totalRepayable: z.number().positive(),
+  // Delivery: the fee is worked out on the server from Loan Settings.
+  deliveryType: z.enum(['pickup', 'home']).optional(),
+  deliveryState: z.string().max(50).trim().optional(),
   // KYC / personal data
   dateOfBirth: z.string().optional(),
   address: z.string().max(500).trim().optional(),

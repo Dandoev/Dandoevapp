@@ -8,7 +8,7 @@ import { NextResponse } from 'next/server';
  * verified through providers with signed webhooks:
  *   Level 1 BVN   → Mono            (/api/kyc/bvn/*)
  *   Level 2 NIN   → Smile ID        (/api/webhooks/smileid)
- *   Level 3 address → YouVerify     (/api/webhooks/youverify)
+ *   Level 2/3 Bytid  → /api/webhooks/bytid
  */
 export async function POST() {
   return NextResponse.json({ error: 'This endpoint has been retired.' }, { status: 410 });

@@ -1,0 +1,74 @@
+import { NextRequest, NextResponse } from 'next/server';
+import { z } from 'zod';
+import { withRoles, type ApiContext } from '@/lib/api-handler';
+import { viewableUrl } from '@/lib/storage';
+import { sendGuarantorInvites, inviteUrl, guarantorKind } from '@/lib/guarantor-invites';
+import { mandateView } from '@/lib/mandate-service';
+import prisma from '@/lib/prisma';
+import logger from '@/lib/logger';
+
+const loanIdOf = (req: NextRequest) => req.nextUrl.pathname.split('/').slice(-2)[0];
+
+/** GET /api/admin/loans/:id/guarantors — guarantor answers (with short-lived ID links) and the direct-debit status. */
+export const GET = withRoles(['super_admin', 'finance_admin', 'compliance_officer', 'operations_admin'], async (req: NextRequest) => {
+  const loanId = loanIdOf(req);
+  const loan = await prisma.loan.findUnique({
+    where: { id: loanId },
+    select: { guarantorsVerified: true, userId: true, guarantors: { orderBy: { createdAt: 'asc' } } },
+  });
+  if (!loan) return NextResponse.json({ error: 'Loan not found' }, { status: 404 });
+  const mandate = await prisma.debitMandate.findFirst({ where: { userId: loan.userId }, orderBy: { createdAt: 'desc' } });
+
+  const guarantors = await Promise.all(loan.guarantors.map(async (g) => ({
+    id: g.id,
+    fullName: g.fullName,
+    phone: g.phone,
+    email: g.email,
+    relationship: g.relationship,
+    kind: guarantorKind(g.relationship),
+    occupation: g.occupation,
+    status: g.status,
+    invitedAt: g.invitedAt,
+    respondedAt: g.respondedAt,
+    inviteExpired: g.status === 'invited' && !!g.inviteExpiresAt && g.inviteExpiresAt < new Date(),
+    inviteLink: g.status === 'invited' && g.inviteToken ? inviteUrl(g.inviteToken) : null,
+    idDocument: await viewableUrl(g.idDocumentUrl).catch(() => null),
+  })));
+
+  return NextResponse.json({ success: true, data: { guarantorsVerified: loan.guarantorsVerified, guarantors, mandate: mandateView(mandate) } });
+});
+
+const actionSchema = z.discriminatedUnion('action', [
+  z.object({ action: z.literal('resend'), guarantorId: z.string().uuid() }),
+  z.object({ action: z.literal('verify') }),
+  z.object({ action: z.literal('unverify') }),
+]);
+
+/** POST /api/admin/loans/:id/guarantors — resend an invite, or mark the guarantors verified after checking their IDs. */
+export const POST = withRoles(['super_admin', 'finance_admin', 'compliance_officer'], async (req: NextRequest, ctx: ApiContext) => {
+  const loanId = loanIdOf(req);
+  const parsed = actionSchema.safeParse(await req.json().catch(() => null));
+  if (!parsed.success) return NextResponse.json({ error: 'Invalid action' }, { status: 400 });
+  const body = parsed.data;
+  const log = logger.child({ route: 'admin/loans/guarantors', loanId, adminId: ctx.user.sub });
+
+  const loan = await prisma.loan.findUnique({ where: { id: loanId }, select: { id: true, guarantors: { select: { id: true, status: true } } } });
+  if (!loan) return NextResponse.json({ error: 'Loan not found' }, { status: 404 });
+
+  if (body.action === 'resend') {
+    if (!loan.guarantors.some((g) => g.id === body.guarantorId)) return NextResponse.json({ error: 'Guarantor not found' }, { status: 404 });
+    const sent = await sendGuarantorInvites(loanId, body.guarantorId);
+    if (!sent) return NextResponse.json({ error: 'This guarantor has already answered, or has no phone or email.' }, { status: 409 });
+    return NextResponse.json({ success: true });
+  }
+
+  if (body.action === 'verify' && (!loan.guarantors.length || loan.guarantors.some((g) => g.status !== 'accepted'))) {
+    return NextResponse.json({ error: 'Every guarantor must accept before you can mark them verified.' }, { status: 409 });
+  }
+  const verified = body.action === 'verify';
+  await prisma.loan.update({ where: { id: loanId }, data: { guarantorsVerified: verified } });
+  await prisma.auditLog.create({
+    data: { userId: ctx.user.sub, action: verified ? 'guarantors_verified' : 'guarantors_unverified', resource: 'loan', resourceId: loanId, details: verified ? 'Guarantor IDs checked and marked verified.' : 'Guarantors marked not verified.' },
+  }).catch((error) => log.warn({ error }, 'Audit log failed'));
+  return NextResponse.json({ success: true, data: { guarantorsVerified: verified } });
+});

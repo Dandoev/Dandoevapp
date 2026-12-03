@@ -119,12 +119,15 @@ export async function verifyMonoSignature(rawBody: string, signatureHeader: stri
   const crypto = require('crypto');
   const secret = await getSetting('MONO_WEBHOOK_SECRET');
   if (!secret) return false; // never accept webhooks signed with an empty key
+  if (!signatureHeader) return false;
+  const same = (a: string, b: string) => {
+    const x = Buffer.from(a), y = Buffer.from(b);
+    return x.length === y.length && crypto.timingSafeEqual(x, y);
+  };
+  // Mono sends the webhook secret itself in the mono-webhook-secret header. An HMAC-SHA512
+  // of the body is also accepted, for older integrations.
   const hash = crypto.createHmac('sha512', secret).update(rawBody).digest('hex');
-  try {
-    return crypto.timingSafeEqual(Buffer.from(hash), Buffer.from(signatureHeader));
-  } catch {
-    return false;
-  }
+  return same(signatureHeader, secret) || same(signatureHeader, hash);
 }
 
 // ============================================================
@@ -212,4 +215,75 @@ export async function sendBvnLookupOtp(sessionId: string, method: BvnOtpMethod, 
 /** Step 3: exchange the customer's code for the identity on the BVN record. */
 export async function fetchBvnLookupDetails(sessionId: string, otp: string): Promise<BvnIdentity> {
   return monoLookupFetch('/details', { otp }, sessionId);
+}
+
+// ============================================================
+// Account linking (hosted Mono Connect) + Creditworthiness
+// Docs: https://docs.mono.co/docs/financial-data/connect-link
+//       https://docs.mono.co/api/bank-data/accounts/credit-worthiness
+// 1. initiate   → mono_url the customer opens to log in to their bank
+// 2. webhook mono.events.account_connected → account id (matched by meta.ref)
+// 3. webhook mono.events.account_updated   → data_status AVAILABLE / PARTIAL
+// 4. creditworthiness request → result arrives as
+//    webhook mono.events.account_credit_worthiness
+// Amounts sent to and received from Mono are in kobo.
+// ============================================================
+
+/** Step 1: a hosted page where the customer links their bank account. */
+export async function initiateAccountLink(input: {
+  name: string;
+  email: string;
+  ref: string;
+  redirectUrl: string;
+}): Promise<{ mono_url: string; customer?: string }> {
+  const res = await monoFetch<{ data: { mono_url: string; customer?: string } }>('/accounts/initiate', {
+    method: 'POST',
+    body: JSON.stringify({
+      customer: { name: input.name, email: input.email },
+      meta: { ref: input.ref },
+      scope: 'auth',
+      redirect_url: input.redirectUrl,
+    }),
+    signal: AbortSignal.timeout(20_000),
+  });
+  return res.data;
+}
+
+export interface CreditworthinessRequest {
+  bvn: string;
+  principalKobo: number;
+  interestRate: number;
+  termMonths: number;
+  /** Also check the credit bureaus for debts owed elsewhere (billed separately by Mono). */
+  runCreditCheck: boolean;
+}
+
+/** Asks Mono to assess the account. The answer comes later by webhook. */
+export async function requestCreditworthiness(accountId: string, r: CreditworthinessRequest): Promise<void> {
+  await monoFetch(`/accounts/${encodeURIComponent(accountId)}/creditworthiness`, {
+    method: 'POST',
+    headers: { accept: 'application/json' },
+    body: JSON.stringify({
+      bvn: r.bvn,
+      principal: r.principalKobo,
+      interest_rate: r.interestRate,
+      term: r.termMonths,
+      run_credit_check: r.runCreditCheck,
+    }),
+    signal: AbortSignal.timeout(20_000),
+  });
+}
+
+/** data of the mono.events.account_credit_worthiness webhook. */
+export interface CreditworthinessResult {
+  status: 'successful' | 'failed';
+  account: string;
+  message?: string;
+  months_assessed?: { start?: string; end?: string };
+  summary?: { can_afford?: boolean; monthly_payment?: number };
+  debt?: {
+    credit_check?: boolean;
+    total_debt?: number;
+    debt_by_institution?: { institution: string; amount_owed: number }[];
+  };
 }

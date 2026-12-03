@@ -152,14 +152,14 @@ enum LocationSource {
   loan_application // one-time capture, with consent, when the customer applies
   delivery         // one-time capture when the customer confirms delivery
   tracker          // GPS tracker fitted to the bike (Phase 2)
-  home_address     // where a YouVerify agent confirmed the customer lives (Level 3)
+  home_address     // where the customer confirmed their home address from their phone (Level 3)
 }
 
 enum AddressVerificationStatus {
-  requested        // sent to YouVerify; waiting for an agent visit
-  verified         // agent confirmed the customer lives there
-  not_verified     // agent found the customer does not live there
-  unable_to_verify // agent couldn't confirm (e.g. nobody home, address not found)
+  requested        // link sent; waiting for the customer to confirm from home
+  verified         // confirmed (flagged ones wait for staff)
+  not_verified     // the address or the phone's location didn't match
+  unable_to_verify // link expired or couldn't be completed
   cancelled
   error            // request couldn't be created
 }
@@ -174,6 +174,8 @@ enum DeletionRequestStatus {
 // ---- Models ----
 
 model User {
+  debitMandates DebitMandate[]
+  creditChecks  CreditCheck[]
   id                String         @id @default(uuid())
   email             String         @unique
   phone             String?        @unique
@@ -286,7 +288,9 @@ model Order {
   bikeId         String
   quantity       Int           @default(1)
   unitPrice      Decimal       @db.Decimal(15, 2)
-  totalAmount    Decimal       @db.Decimal(15, 2)
+  totalAmount    Decimal       @db.Decimal(15, 2) // bike(s) + delivery fee
+  deliveryFee    Decimal       @default(0) @db.Decimal(15, 2)
+  deliveryType   String        @default("home") // home | pickup
   paymentMethod  PaymentMethod
   status         OrderStatus   @default(pending)
   deliveryAddress String?
@@ -313,6 +317,8 @@ model Order {
 }
 
 model Loan {
+  debitMandates DebitMandate[]
+  creditChecks  CreditCheck[]
   id                 String     @id @default(uuid())
   userId             String
   bikeId             String
@@ -321,8 +327,19 @@ model Loan {
   interestRate       Decimal    @db.Decimal(5, 2)
   serviceFee         Decimal?   @db.Decimal(15, 2)
   tenure             Int        // months
-  monthlyRepayment   Decimal    @db.Decimal(15, 2)
+  monthlyRepayment   Decimal    @db.Decimal(15, 2) // the amount of each repayment (whatever the frequency)
   totalRepayable     Decimal    @db.Decimal(15, 2)
+  // Terms this loan was approved on, copied from Loan Settings when the customer applied.
+  // Defaults match the original fixed terms, so older loans keep their every-2-days schedule.
+  repaymentIntervalDays Int     @default(2)   // 1 daily, 2 every 2 days, 7 weekly, 14 fortnightly, 30 monthly
+  repaymentDayOfWeek    Int?                  // 0 Sunday … 6 Saturday (weekly / fortnightly only)
+  numberOfInstallments  Int?
+  processingFee         Decimal @default(20000) @db.Decimal(15, 2)
+  healthInsuranceFee    Decimal @default(60000) @db.Decimal(15, 2)
+  savingsPerDay         Decimal @default(1000) @db.Decimal(15, 2)
+  lateFeePercent        Decimal @default(2) @db.Decimal(5, 2)
+  gracePeriodDays       Int     @default(3)
+  deliveryFee           Decimal @default(0) @db.Decimal(15, 2) // added to the plan total
   status             LoanStatus @default(pending)
   riskScore          Int?
   kycVerified        Boolean    @default(false)
@@ -394,6 +411,13 @@ model Guarantor {
   signatureUrl    String?
   acceptedAt      DateTime?
   createdAt       DateTime        @default(now())
+  // Invite link sent by SMS / WhatsApp / email: /guarantor-invite/<inviteToken>
+  inviteToken     String?         @unique
+  inviteExpiresAt DateTime?
+  invitedAt       DateTime?
+  respondedAt     DateTime?
+  occupation      String?         // employer / ministry for civil-servant guarantors
+  consentText     String?         // the wording they agreed to
 
   // Relations
   loan      Loan @relation(fields: [loanId], references: [id])
@@ -692,6 +716,14 @@ model SmileIdJob {
   idType         String           // NIN_V2 | V_NIN | NIN_SLIP
   idNumberLast4  String
   smileJobId     String?          // Smile's own job id, from the webhook
+  provider       String           @default("smile_id") // smile_id | bytid (live selfie + NIN face match, until Smile ID is live)
+  idNumberEncrypted String?       // Bytid: the NIN, encrypted, kept only until the check finishes
+  faceConfidence Float?           // Bytid face match score (0–100)
+  faceThreshold  Float?           // pass mark for that score, when the provider gives one
+  idPhotoUrl     String?          // private copy of the NIMC photo, for staff to compare
+  livenessSessionId String?       @unique // Bytid liveness session for this check (single use)
+  livenessPassed    Boolean?      // Bytid liveness (anti-spoof) result, read from Bytid's server
+  livenessScore     Float?
   submittedAt    DateTime?        // customer finished the selfie in the Web SDK (result still to come)
   // From the NIMC record (only what's needed to explain the decision)
   nimcFullName   String?
@@ -786,33 +818,35 @@ model Receipt {
   @@map("receipts")
 }
 
-// ---- Level 3: YouVerify physical address verification ----
+// ---- Level 3: address verification (Bytid link with phone location) ----
 
 model AddressVerification {
   id              String                    @id @default(uuid())
   userId          String
-  provider        String                    @default("youverify")
+  provider        String                    @default("bytid")
   status          AddressVerificationStatus @default(requested)
-  providerId      String?                   // YouVerify address verification id
+  providerId      String?                   // Bytid address link id
   referenceId     String?
   verificationId  String?
   candidateId     String?
-  taskStatus      String?                   // raw status from YouVerify, kept for audit
-  // The address the agent visits
+  taskStatus      String?                   // raw status from the provider, kept for audit
+  linkUrl         String?                   // Bytid link the customer opens at home (expires)
+  linkExpiresAt   DateTime?
+  // The address being verified
   flatNumber      String?
   buildingNumber  String
   street          String
-  landmark        String
+  landmark        String?
   city            String
   lga             String?
   state           String
-  // Agent's report
+  // Result: where the customer's phone was when they confirmed (Bytid), vs the address
   isFlagged       Boolean                   @default(false)
   agentLatitude   Float?
   agentLongitude  Float?
   distanceMeters  Float?                    // agent's position vs the address
   agentNotes      String[]
-  reportUrl       String?                   // YouVerify PDF report link (may expire)
+  reportUrl       String?                   // provider report link, if any (may expire)
   failureReason   String?
   reviewedBy      String?
   reviewedAt      DateTime?
@@ -993,4 +1027,99 @@ model ReconciliationLog {
   errors         String?
   
   @@map("reconciliation_logs")
+}
+
+// ---- Loan Settings (Admin → Loan Settings) ----
+// One row (id "default"). New applications copy these terms onto the loan, so a change
+// only affects loans applied for after it.
+model LoanSettings {
+  id                    String   @id @default("default")
+  repaymentIntervalDays Int      @default(7)    // 1, 2, 7, 14 or 30
+  repaymentDayOfWeek    Int?                    // weekly / fortnightly: 0 Sunday … 6 Saturday; null = same weekday as approval
+  interestRatePercent   Decimal  @default(4) @db.Decimal(5, 2) // flat, per month
+  processingFee         Decimal  @default(20000) @db.Decimal(15, 2)
+  healthInsuranceFee    Decimal  @default(60000) @db.Decimal(15, 2)
+  savingsPerDay         Decimal  @default(1000) @db.Decimal(15, 2) // 0 turns compulsory savings off
+  tenureOptions         Int[]    @default([6, 12, 18]) // months
+  defaultTenure         Int      @default(12)
+  lateFeePercent        Decimal  @default(2) @db.Decimal(5, 2)
+  gracePeriodDays       Int      @default(3)
+  minLoanAmount         Decimal  @default(100000) @db.Decimal(15, 2)
+  maxLoanAmount         Decimal  @default(5000000) @db.Decimal(15, 2)
+  minMonthlyIncome      Decimal  @default(50000) @db.Decimal(15, 2)
+  deliveryFeeLagos      Decimal  @default(10000) @db.Decimal(15, 2)
+  deliveryFeeOtherStates Decimal @default(20000) @db.Decimal(15, 2) // pick-up is free
+  // Buying outright (paid in full): home delivery fee by state
+  outrightDeliveryFeeLagos       Decimal @default(30000) @db.Decimal(15, 2)
+  outrightDeliveryFeeOtherStates Decimal @default(70000) @db.Decimal(15, 2)
+  updatedBy             String?
+  updatedAt             DateTime @updatedAt
+
+  @@map("loan_settings")
+}
+
+/// Mono direct-debit mandate on the customer's bank account, used to collect repayments.
+model DebitMandate {
+  id             String    @id @default(uuid())
+  userId         String
+  loanId         String?
+  provider       String    @default("mono")
+  reference      String    @unique // ours, sent to Mono
+  monoMandateId  String?   @unique
+  monoUrl        String?   // hosted page where the customer authorises it
+  status         String    @default("initiated") // initiated | approved | ready | rejected | cancelled | expired | failed
+  readyToDebit   Boolean   @default(false)
+  amountLimit    Decimal   @db.Decimal(15, 2) // total that may be debited over the mandate
+  startDate      DateTime
+  endDate        DateTime
+  bankName       String?
+  accountLast4   String?
+  message        String?
+  createdAt      DateTime  @default(now())
+  updatedAt      DateTime  @updatedAt
+
+  user User  @relation(fields: [userId], references: [id])
+  loan Loan? @relation(fields: [loanId], references: [id])
+
+  @@index([userId, status])
+  @@map("debit_mandates")
+}
+
+/// Mono creditworthiness check on a loan application: the customer links a
+/// bank account through Mono Connect, Mono reads its transactions (and, if
+/// asked, the credit bureaus) and says whether they can afford the plan.
+model CreditCheck {
+  id               String    @id @default(uuid())
+  userId           String
+  loanId           String
+  reference        String    @unique // ours, sent to Mono as meta.ref
+  /// link_started → bank_linked → processing → completed | failed
+  status           String    @default("link_started")
+  monoAccountId    String?
+  bankName         String?
+  accountLast4     String?
+  // What we asked Mono to assess (kobo, months)
+  principalKobo    BigInt?
+  interestRate     Decimal?  @db.Decimal(5, 2)
+  term             Int?
+  bureauCheck      Boolean   @default(true) // run_credit_check sent to Mono
+  // Mono's answer
+  canAfford        Boolean?
+  monthlyPaymentKobo BigInt?               // what Mono worked out the monthly payment to be
+  totalDebtKobo    BigInt?                 // from the credit bureaus, when bureauCheck ran
+  debtByInstitution Json?                  // [{ institution, amount_owed (kobo) }]
+  assessedFrom     DateTime?
+  assessedTo       DateTime?
+  message          String?                 // Mono's failure message, or our own note
+  requestedAt      DateTime?
+  completedAt      DateTime?
+  createdAt        DateTime  @default(now())
+  updatedAt        DateTime  @updatedAt
+
+  user User @relation(fields: [userId], references: [id])
+  loan Loan @relation(fields: [loanId], references: [id])
+
+  @@index([loanId, createdAt])
+  @@index([monoAccountId])
+  @@map("credit_checks")
 }

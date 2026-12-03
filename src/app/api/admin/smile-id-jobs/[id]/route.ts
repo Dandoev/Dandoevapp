@@ -34,9 +34,9 @@ export const PATCH = withRoles(
           where: { id },
           data: { reviewOutcome: action === 'approve' ? 'approved' : 'rejected', reviewedBy: ctx.user.sub, reviewedAt: new Date() },
         });
-        // The stored Smile selfie follows the decision.
+        // The selfie stored by the automatic check follows the decision.
         await tx.kycDocument.updateMany({
-          where: { userId: job.userId, type: 'selfie', fileName: 'smile-id-selfie.jpg', verificationStatus: 'pending' },
+          where: { userId: job.userId, type: 'selfie', fileName: { in: ['smile-id-selfie.jpg', 'face-check-selfie.jpg'] }, verificationStatus: 'pending' },
           data: { verificationStatus: action === 'approve' ? 'verified' : 'rejected', verifiedBy: ctx.user.sub, verifiedAt: new Date() },
         });
         await tx.auditLog.create({
@@ -45,7 +45,7 @@ export const PATCH = withRoles(
             action: action === 'approve' ? 'smile_id_review_approved' : 'smile_id_review_rejected',
             resource: 'smile_id_job',
             resourceId: id,
-            details: `Smile ID result for user ${job.userId} ${action === 'approve' ? 'approved' : 'rejected'} after review. ${notes || ''}`.trim(),
+            details: `${job.provider === 'bytid' ? 'Bytid' : 'Smile ID'} result for user ${job.userId} ${action === 'approve' ? 'approved' : 'rejected'} after review. ${notes || ''}`.trim(),
           },
         });
       });

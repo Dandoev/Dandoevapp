@@ -5,8 +5,8 @@ import logger from '@/lib/logger';
 
 /**
  * GET /api/admin/address-verifications?view=review|pending|all
- *   review  — finished visits that need a person (flagged, not verified, unable to verify)
- *   pending — visits still waiting for an agent
+ *   review  — finished address checks that need a person (partial match, not verified, expired)
+ *   pending — links the customer has not finished yet
  */
 export const GET = withRoles(['super_admin', 'compliance_officer', 'operations_admin'], async (req: NextRequest, ctx: ApiContext) => {
   const view = new URL(req.url).searchParams.get('view') || 'review';
@@ -20,7 +20,7 @@ export const GET = withRoles(['super_admin', 'compliance_officer', 'operations_a
             reviewOutcome: null,
             OR: [
               { status: 'verified' as const, isFlagged: true },
-              { status: { in: ['not_verified' as const, 'unable_to_verify' as const] } },
+              { status: 'not_verified' as const },
             ],
           };
 

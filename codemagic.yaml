@@ -2,7 +2,7 @@
 #
 # One-time setup in Codemagic (details in the comments below):
 #   1. Team settings > Team integrations > Developer Portal: add the App Store
-#      Connect API key and name it "DandoEv ASC".
+#      Connect API key (named "dandoev_prod").
 #   2. Team settings > Code signing identities: an Apple Distribution
 #      certificate and the App Store profile for com.dandoev.mobile
 #      (the bundle ID of the App Store Connect app, Apple ID 6826365270).
@@ -75,7 +75,7 @@ workflows:
     working_directory: ebike-mobile
 
     integrations:
-      app_store_connect: DandoEv ASC
+      app_store_connect: dandoev_prod
 
     environment:
       groups:

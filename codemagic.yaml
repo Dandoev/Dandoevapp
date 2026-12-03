@@ -4,8 +4,10 @@
 #   1. Team settings > Team integrations > Developer Portal: add the App Store
 #      Connect API key and name it "DandoEv ASC".
 #   2. Team settings > Code signing identities: an Apple Distribution
-#      certificate and the App Store profile for com.dandoev.app.
-#   3. Environment variables, group "dandoev_app": EXPO_PUBLIC_API_URL,
+#      certificate and the App Store profile for com.dandoev.mobile
+#      (the bundle ID of the App Store Connect app, Apple ID 6826365270).
+#      Android stays com.dandoev.app.
+#   3. Environment variables, group "prod": EXPO_PUBLIC_API_URL,
 #      EXPO_PUBLIC_SUPABASE_URL, EXPO_PUBLIC_SUPABASE_ANON_KEY, APP_STORE_APPLE_ID.
 #      Optional: LAST_KNOWN_BUILD_NUMBER (defaults to 57).
 #
@@ -27,7 +29,7 @@ workflows:
 
     environment:
       groups:
-        - dandoev_app
+        - prod
       vars:
         # Codemagic's own build counter (BUILD_NUMBER) becomes the versionCode,
         # so each APK installs over the last one.
@@ -39,7 +41,7 @@ workflows:
       - name: Check settings
         script: |
           for v in EXPO_PUBLIC_API_URL EXPO_PUBLIC_SUPABASE_URL EXPO_PUBLIC_SUPABASE_ANON_KEY; do
-            if [ -z "${!v}" ]; then echo "Missing $v: add it to the dandoev_app group in Codemagic."; exit 1; fi
+            if [ -z "${!v}" ]; then echo "Missing $v: add it to the prod group in Codemagic."; exit 1; fi
           done
 
       - name: Install packages
@@ -77,12 +79,12 @@ workflows:
 
     environment:
       groups:
-        - dandoev_app
+        - prod
       ios_signing:
         # Uses the Apple Distribution certificate and App Store profile added
         # under Team settings > Code signing identities (see the setup guide).
         distribution_type: app_store
-        bundle_identifier: com.dandoev.app
+        bundle_identifier: com.dandoev.mobile
       vars:
         XCODE_SCHEME: DandoEV
         XCODE_WORKSPACE: ios/DandoEV.xcworkspace
@@ -102,7 +104,7 @@ workflows:
       - name: Check settings
         script: |
           for v in EXPO_PUBLIC_API_URL EXPO_PUBLIC_SUPABASE_URL EXPO_PUBLIC_SUPABASE_ANON_KEY APP_STORE_APPLE_ID; do
-            if [ -z "${!v}" ]; then echo "Missing $v: add it to the dandoev_app group in Codemagic."; exit 1; fi
+            if [ -z "${!v}" ]; then echo "Missing $v: add it to the prod group in Codemagic."; exit 1; fi
           done
 
       - name: Install packages

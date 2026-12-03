@@ -35,7 +35,10 @@ module.exports = ({ config }) => {
         // Only standard HTTPS encryption: skips the export-compliance question on every TestFlight upload.
         ITSAppUsesNonExemptEncryption: false,
       },
-      ...(has('GoogleService-Info.plist') ? { googleServicesFile: './GoogleService-Info.plist' } : {}),
+      // Only if it was downloaded for this iOS bundle ID (Firebase iOS app com.dandoev.mobile).
+      ...(has('GoogleService-Info.plist') && fs.readFileSync(path.join(__dirname, 'GoogleService-Info.plist'), 'utf8').includes(`<string>${config.ios?.bundleIdentifier}</string>`)
+        ? { googleServicesFile: './GoogleService-Info.plist' }
+        : {}),
     },
     extra: {
       ...config.extra,

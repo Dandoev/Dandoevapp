@@ -16,7 +16,7 @@
       "infoPlist": {
         "NSFaceIDUsageDescription": "Use Face ID to open DandoEV quickly and securely."
       },
-      "bundleIdentifier": "com.dandoev.app",
+      "bundleIdentifier": "com.dandoev.mobile",
       "buildNumber": "1"
     },
     "android": {

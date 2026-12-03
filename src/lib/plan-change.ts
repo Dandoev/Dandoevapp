@@ -18,8 +18,10 @@ import { rerunCreditCheck } from './credit-check';
 import { naira } from './customer-notice';
 
 const OPEN = ['pending', 'under_review'];
-/** Plan switches per application, to keep Mono re-checks (billed) bounded. */
-export const MAX_PLAN_CHANGES = 3;
+/** Plan switches allowed per application (Admin → Loan Settings); keeps billed Mono re-checks bounded. */
+export async function maxPlanChanges() {
+  return (await getLoanTerms()).maxPlanChanges;
+}
 
 export class PlanChangeError extends Error {
   constructor(message: string, public readonly status = 400) {
@@ -109,7 +111,7 @@ export async function withdrawOffer(loanId: string, staffId: string) {
 export async function switchPlan(loanId: string, userId: string, choice: { tenure: number } | { acceptOffer: true }) {
   const loan = await openLoan(loanId);
   if (loan.userId !== userId) throw new PlanChangeError('Application not found.', 404);
-  if (loan.planChanges >= MAX_PLAN_CHANGES) {
+  if (loan.planChanges >= (await maxPlanChanges())) {
     throw new PlanChangeError("You've changed the plan on this application as many times as we allow. Contact us and we'll help.", 409);
   }
 

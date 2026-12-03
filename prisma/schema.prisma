@@ -1064,6 +1064,12 @@ model LoanSettings {
   outrightDeliveryFeeOtherStates Decimal @default(70000) @db.Decimal(15, 2)
   // Plan suggestions: most of a customer's monthly bank inflow a plan may take
   maxRepaymentToIncomePercent    Decimal @default(30) @db.Decimal(5, 2)
+  // Collections and defaults
+  collectionRetries              Int     @default(3) // automatic tries before a payment waits for the overdue step
+  missedPaymentsBeforeDefault    Int     @default(3) // overdue payments that put a plan in default
+  // Applications
+  maxBankAccounts                Int     @default(3) // bank accounts Mono checks per application
+  maxPlanChanges                 Int     @default(3) // times a customer may switch plan per application
   updatedBy             String?
   updatedAt             DateTime @updatedAt
 

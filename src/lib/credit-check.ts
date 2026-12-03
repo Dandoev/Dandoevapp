@@ -15,6 +15,7 @@ import logger from './logger';
 import { decryptField } from './field-encryption';
 import { getSetting } from './integration-settings';
 import { enqueueNotification } from './queue';
+import { getLoanTerms } from './loan-settings';
 import {
   initiateAccountLink,
   requestCreditworthiness,
@@ -27,8 +28,13 @@ export type CreditCheckStatus = 'link_started' | 'bank_linked' | 'processing' | 
 /** Loans still being decided can be checked. */
 const CHECKABLE_LOAN_STATUSES = ['pending', 'under_review'];
 
-/** Bank accounts with a completed result per application. Failed or unfinished links don't count. */
-export const MAX_BANK_ACCOUNTS = 3;
+/**
+ * Bank accounts with a completed result per application (Admin → Loan Settings).
+ * Failed or unfinished links don't count.
+ */
+export async function maxBankAccounts() {
+  return (await getLoanTerms()).maxBankAccounts;
+}
 
 /** Where the application stands across all the accounts the customer connected. */
 export type Affordability = 'needs_more_evidence' | 'passed' | 'exhausted';
@@ -93,7 +99,7 @@ export async function startCreditCheck(userId: string, loanId: string): Promise<
   // After a completed check, another account is only taken when we've asked for one.
   const completed = await prisma.creditCheck.count({ where: { loanId, status: 'completed' } });
   if (completed > 0) {
-    if (completed >= MAX_BANK_ACCOUNTS) {
+    if (completed >= (await maxBankAccounts())) {
       throw new CreditCheckError("You've connected the most bank accounts we can check for this application.", 409, 'bank_limit_reached');
     }
     if (loan.affordability !== 'needs_more_evidence') {
@@ -334,7 +340,7 @@ export async function evaluateAffordability(loanId: string): Promise<Affordabili
 
   const next: Affordability = checks.some((c) => c.canAfford === true)
     ? 'passed'
-    : checks.length < MAX_BANK_ACCOUNTS ? 'needs_more_evidence' : 'exhausted';
+    : checks.length < (await maxBankAccounts()) ? 'needs_more_evidence' : 'exhausted';
 
   // Ask once per change of state, not on every webhook.
   const changed = await prisma.loan.updateMany({
@@ -370,8 +376,9 @@ export async function requestAnotherAccount(loanId: string, staffId: string) {
   if (!loan) throw new CreditCheckError('Application not found.', 404);
   if (!CHECKABLE_LOAN_STATUSES.includes(loan.status)) throw new CreditCheckError('This application has already been decided.', 409);
   const completed = await prisma.creditCheck.count({ where: { loanId, status: 'completed' } });
-  if (completed >= MAX_BANK_ACCOUNTS) {
-    throw new CreditCheckError(`The customer has already connected ${MAX_BANK_ACCOUNTS} accounts.`, 409, 'bank_limit_reached');
+  const limit = await maxBankAccounts();
+  if (completed >= limit) {
+    throw new CreditCheckError(`The customer has already connected ${limit} accounts.`, 409, 'bank_limit_reached');
   }
   await prisma.loan.update({
     where: { id: loanId },
@@ -397,7 +404,7 @@ export async function customerView(loanId: string) {
   return {
     affordability: (loan?.affordability ?? null) as Affordability | null,
     accountsChecked: checks.filter((c) => c.status === 'completed').length,
-    accountsAllowed: MAX_BANK_ACCOUNTS,
+    accountsAllowed: await maxBankAccounts(),
     accounts,
   };
 }

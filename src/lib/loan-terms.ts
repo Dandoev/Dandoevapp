@@ -47,6 +47,14 @@ export interface LoanTerms {
   outrightDeliveryFeeOtherStates: number;
   /** Plan suggestions: the most of a customer's monthly bank inflow a plan may take. */
   maxRepaymentToIncomePercent: number;
+  /** Automatic collection tries before a payment waits for the overdue step. */
+  collectionRetries: number;
+  /** Overdue payments that put a plan in default (guarantors told, recovery opened). */
+  missedPaymentsBeforeDefault: number;
+  /** Bank accounts Mono checks per application. */
+  maxBankAccounts: number;
+  /** Times a customer may switch plan on one application (each switch is a billed Mono re-check). */
+  maxPlanChanges: number;
 }
 
 /** Used until an admin saves Loan Settings. */
@@ -69,6 +77,10 @@ export const DEFAULT_LOAN_TERMS: LoanTerms = {
   outrightDeliveryFeeLagos: 30000,
   outrightDeliveryFeeOtherStates: 70000,
   maxRepaymentToIncomePercent: 30,
+  collectionRetries: 3,
+  missedPaymentsBeforeDefault: 3,
+  maxBankAccounts: 3,
+  maxPlanChanges: 3,
 };
 
 /** Home delivery fee by state (pick-up is free). Added to the plan total. */

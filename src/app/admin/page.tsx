@@ -800,6 +800,7 @@ export default function AdminDashboard() {
                                         affordability={loan.affordability ?? null}
                                         planMonthly={Number(loan.totalRepayable || 0) / Math.max(1, Number(loan.tenure || 1))}
                                         loanTenure={loan.tenure}
+                                        maxAccounts={loan.maxBankAccounts ?? 3}
                                         onChanged={async () => {
                                             const lRes = await fetch('/api/loans');
                                             if (lRes.ok) { const d = await lRes.json(); setLoans(d.data || []); }

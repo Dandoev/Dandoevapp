@@ -45,6 +45,7 @@ export const GET = withAuth(
         orderBy: { createdAt: 'desc' },
       });
 
+      const maxBankAccounts = isAdmin ? (await getLoanTerms()).maxBankAccounts : 0;
       // Amounts are stored in kobo as BigInt, which JSON can't carry: send staff the naira view.
       const data = loans.map(({ creditChecks, ...loan }: any) =>
         isAdmin
@@ -53,6 +54,7 @@ export const GET = withAuth(
               // Every account the customer connected (unfinished links left out), newest first.
               creditChecks: (creditChecks ?? []).filter((c: any) => c.status !== 'link_started').map(staffView),
               creditCheck: creditChecks?.[0] ? staffView(creditChecks[0]) : null,
+              maxBankAccounts,
             }
           : loan
       );

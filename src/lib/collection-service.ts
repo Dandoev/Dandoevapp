@@ -5,6 +5,7 @@ import { chargePaystackAuthorization } from './paystack';
 import { debitMandate, monoReference, MONO_MIN_DEBIT } from './mono-direct-debit';
 import { settleSuccessfulCharge } from './payment-settlement';
 import { savingsPerRepayment } from './loan-engine';
+import { getLoanTerms } from './loan-settings';
 import type { TxClient } from './prisma-types';
 import { enqueueNotification } from './queue';
 import { naira } from './customer-notice';
@@ -134,11 +135,17 @@ export async function runRepaymentCollectionSweep(targetDate: Date = new Date())
 
     try {
         // Find due repayments (upcoming and due today, or failed and needing retry)
+        // Admin → Loan Settings: automatic tries before a payment waits for the overdue step.
+        const { collectionRetries } = await getLoanTerms();
         const dueRepayments = await prisma.repayment.findMany({
             where: {
-                status: { in: ['upcoming', 'failed'] },
                 dueDate: { lte: endOfToday },
-                retryCount: { lt: 3 },
+                OR: [
+                    // New or recently failed: up to the set number of tries.
+                    { status: { in: ['upcoming', 'failed', 'partial'] }, retryCount: { lt: collectionRetries } },
+                    // Overdue: keep trying every run until it's paid (fee included).
+                    { status: 'overdue' },
+                ],
                 // Only plans whose bike the customer has received (repayments start that day).
                 loanRelation: { disbursedAt: { not: null } },
             },
@@ -293,12 +300,18 @@ export async function collectRepaymentById(repayment: any) {
 
         // --- Final Failure Handling ---
         const newRetryCount = repayment.retryCount + 1;
-        const newStatus = newRetryCount >= 3 ? 'overdue' : 'failed';
+        const wasOverdue = repayment.status === 'overdue';
+        // Only the overdue sweep marks a payment overdue (and adds the late fee, after the grace
+        // period). Here it stays "failed" so the sweep picks it up.
+        const newStatus = wasOverdue ? 'overdue' : 'failed';
 
         await prisma.repayment.update({
             where: { id: repayment.id },
             data: { status: newStatus as any, retryCount: newRetryCount }
         });
+
+        // Already overdue: the customer was told when the fee was added; don't message every run.
+        if (wasOverdue) return { success: false, status: newStatus };
 
         await enqueueNotification({
             userId: user.id,

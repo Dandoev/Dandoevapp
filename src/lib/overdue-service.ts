@@ -1,6 +1,7 @@
 import prisma from './prisma';
 import logger from './logger';
 import { enqueueNotification } from './queue';
+import { getLoanTerms } from './loan-settings';
 
 /**
  * Sweeps all upcoming repayments and identifies those that are past their due date
@@ -18,9 +19,13 @@ export async function runOverdueSweep(now: Date = new Date()) {
     const cutoffDate = new Date(now);
 
     try {
+        // Admin → Loan Settings: overdue payments that put a plan in default.
+        const { missedPaymentsBeforeDefault: toDefault } = await getLoanTerms();
         const pastDueRepayments = await prisma.repayment.findMany({
             where: {
-                status: 'upcoming',
+                // Not paid in full, and not penalised yet: the late fee is charged once per payment.
+                status: { in: ['upcoming', 'failed', 'partial'] },
+                lateFee: 0,
                 dueDate: { lt: cutoffDate },
                 // Only plans whose bike the customer has received (repayments start that day).
                 loanRelation: { disbursedAt: { not: null } },
@@ -41,18 +46,18 @@ export async function runOverdueSweep(now: Date = new Date()) {
             graceEnds.setDate(graceEnds.getDate() + repayment.loanRelation.gracePeriodDays);
             if (graceEnds >= now) continue; // still within this loan's grace period
             try {
-                const amount = Number(repayment.amount);
+                // The fee is a share of what is still unpaid on this payment (Loan Settings, copied onto the loan).
+                const amount = Math.max(0, Number(repayment.amount) - Number(repayment.amountPaid ?? 0));
                 const lateFee = Math.round(amount * (Number(repayment.loanRelation.lateFeePercent) / 100));
 
-                await prisma.$transaction(async (tx) => {
-                    // 2. Notify Buyer about overdue payment
-                    await enqueueNotification({
-                        userId: repayment.userId,
-                        type: 'overdue_payment',
-                        title: 'Your payment is overdue',
-                        message: `Your ₦${amount.toLocaleString()} payment is overdue, and a ₦${lateFee.toLocaleString()} late fee has been added. Pay now in the app to avoid further fees.`,
-                        channels: ['email', 'push', 'sms']
+                const penalised = await prisma.$transaction(async (tx) => {
+                    // 1. Mark it overdue and add the fee. The guard makes this happen once, even if
+                    //    two sweeps overlap or a payment lands at the same moment.
+                    const marked = await tx.repayment.updateMany({
+                        where: { id: repayment.id, lateFee: 0, status: { in: ['upcoming', 'failed', 'partial'] } },
+                        data: { status: 'overdue', lateFee },
                     });
+                    if (marked.count === 0) return false;
 
                     // 3. Status Check: Default logic
                     const overdueForLoan = await tx.repayment.count({
@@ -62,7 +67,7 @@ export async function runOverdueSweep(now: Date = new Date()) {
                         }
                     });
 
-                    if (overdueForLoan >= 3 && (repayment.loanRelation.status as string) !== 'defaulted') {
+                    if (overdueForLoan >= toDefault && (repayment.loanRelation.status as string) !== 'defaulted') {
                         // Mark the entire loan as defaulted
                         await tx.loan.update({
                             where: { id: repayment.loanId },
@@ -77,7 +82,7 @@ export async function runOverdueSweep(now: Date = new Date()) {
                             userId: repayment.userId,
                             type: 'loan_defaulted',
                             title: 'Your plan is in default',
-                            message: 'You have missed 3 or more payments, so your plan is now in default. Your guarantors have been told, and recovery may follow. Pay now in the app, or contact us to agree a way forward.',
+                            message: `You have missed ${toDefault} or more payments, so your plan is now in default. Your guarantors have been told, and recovery may follow. Pay now in the app, or contact us to agree a way forward.`,
                             channels: ['email', 'push', 'sms']
                         });
 
@@ -94,7 +99,7 @@ export async function runOverdueSweep(now: Date = new Date()) {
                                     to: { email: guarantor.email, phone: guarantor.phone },
                                     type: 'guarantor_notice',
                                     title: `${borrower}'s DandoEv plan is in default`,
-                                    message: `Hello ${guarantor.fullName.split(' ')[0]}, you're a guarantor for ${borrower}. They have missed 3 or more payments on their DandoEv bike plan, so it is now in default. Please speak with them about bringing it up to date. Our team may contact you about this.`,
+                                    message: `Hello ${guarantor.fullName.split(' ')[0]}, you're a guarantor for ${borrower}. They have missed ${toDefault} or more payments on their DandoEv bike plan, so it is now in default. Please speak with them about bringing it up to date. Our team may contact you about this.`,
                                     channels: ['email', 'sms']
                                 });
                             }
@@ -107,7 +112,7 @@ export async function runOverdueSweep(now: Date = new Date()) {
                                 action: 'loan_defaulted',
                                 resource: 'loan',
                                 resourceId: repayment.loanId,
-                                details: 'Loan automatically marked as DEFAULTED due to 3+ consecutive missed installments.',
+                                details: `Loan automatically marked as DEFAULTED: ${overdueForLoan} overdue installments (limit ${toDefault}).`,
                             }
                         });
 
@@ -130,7 +135,20 @@ export async function runOverdueSweep(now: Date = new Date()) {
 
                         log.warn({ loanId: repayment.loanId }, 'Loan marked as DEFAULTED and Recovery Case initiated');
                     }
+                    return true;
                 });
+                if (!penalised) continue;
+
+                // 2. Tell the customer, once, after the fee is saved.
+                await enqueueNotification({
+                    userId: repayment.userId,
+                    type: 'overdue_payment',
+                    title: 'Your payment is overdue',
+                    message: lateFee > 0
+                        ? `Your ₦${amount.toLocaleString()} payment is overdue, so a ₦${lateFee.toLocaleString()} late fee has been added. You now owe ₦${(amount + lateFee).toLocaleString()}. Pay in the app to bring your plan up to date.`
+                        : `Your ₦${amount.toLocaleString()} payment is overdue. Pay in the app to bring your plan up to date.`,
+                    channels: ['email', 'push', 'sms']
+                }).catch((err) => log.warn({ error: err.message, repaymentId: repayment.id }, 'Could not queue overdue notice'));
 
                 updatedCount++;
             } catch (err: any) {

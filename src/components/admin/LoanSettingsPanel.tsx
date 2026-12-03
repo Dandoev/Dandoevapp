@@ -157,12 +157,18 @@ export default function LoanSettingsPanel({ canEdit = true }: { canEdit?: boolea
                 </div>
 
                 <div className="card card-elevated" style={{ padding: '1.5rem', marginBottom: '1rem' }}>
-                    <h3 style={{ fontWeight: 700, marginBottom: '0.25rem' }}>Plan suggestions</h3>
+                    <h3 style={{ fontWeight: 700, marginBottom: '0.25rem' }}>Applications: affordability and plan changes</h3>
                     <p style={{ ...hint, marginBottom: '1rem' }}>When Mono says a customer can&apos;t afford their plan, the app suggests plans that cost no more than this share of what is paid into their bank account each month.</p>
                     <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: '1rem' }}>
                         <label style={field}><span className="form-label">Most of monthly income a plan may take (%)</span>
                             <input className="form-input" type="number" min={5} max={100} value={form.maxRepaymentToIncomePercent} onChange={num('maxRepaymentToIncomePercent')} />
                             <span style={hint}>30% is a common limit.</span></label>
+                        <label style={field}><span className="form-label">Bank accounts per application</span>
+                            <input className="form-input" type="number" min={1} max={5} value={form.maxBankAccounts} onChange={num('maxBankAccounts')} />
+                            <span style={hint}>How many accounts Mono checks before we stop asking for another. Each is billed.</span></label>
+                        <label style={field}><span className="form-label">Plan changes per application</span>
+                            <input className="form-input" type="number" min={0} max={10} value={form.maxPlanChanges} onChange={num('maxPlanChanges')} />
+                            <span style={hint}>Each change is re-checked by Mono (billed). 0 turns customer plan changes off.</span></label>
                     </div>
                 </div>
 
@@ -170,9 +176,17 @@ export default function LoanSettingsPanel({ canEdit = true }: { canEdit?: boolea
                     <h3 style={{ fontWeight: 700, marginBottom: '1rem' }}>Late payments and limits</h3>
                     <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: '1rem' }}>
                         <label style={field}><span className="form-label">Late fee (% of the payment)</span>
-                            <input className="form-input" type="number" step="0.1" min={0} value={form.lateFeePercent} onChange={num('lateFeePercent')} /></label>
+                            <input className="form-input" type="number" step="0.1" min={0} value={form.lateFeePercent} onChange={num('lateFeePercent')} />
+                            <span style={hint}>Charged once on what&apos;s unpaid, when the grace period ends.</span></label>
                         <label style={field}><span className="form-label">Grace period (days)</span>
-                            <input className="form-input" type="number" min={0} value={form.gracePeriodDays} onChange={num('gracePeriodDays')} /></label>
+                            <input className="form-input" type="number" min={0} value={form.gracePeriodDays} onChange={num('gracePeriodDays')} />
+                            <span style={hint}>Days after the due date before the late fee.</span></label>
+                        <label style={field}><span className="form-label">Collection tries</span>
+                            <input className="form-input" type="number" min={1} max={10} value={form.collectionRetries} onChange={num('collectionRetries')} />
+                            <span style={hint}>Automatic tries (wallet, bank, card) before a payment waits for the late fee. Overdue payments keep being tried.</span></label>
+                        <label style={field}><span className="form-label">Missed payments before default</span>
+                            <input className="form-input" type="number" min={1} max={20} value={form.missedPaymentsBeforeDefault} onChange={num('missedPaymentsBeforeDefault')} />
+                            <span style={hint}>Overdue payments that put a plan in default: guarantors are told and a recovery case opens.</span></label>
                         <label style={field}><span className="form-label">Smallest loan (₦)</span>
                             <input className="form-input" type="number" min={0} value={form.minLoanAmount} onChange={num('minLoanAmount')} /></label>
                         <label style={field}><span className="form-label">Largest loan (₦)</span>

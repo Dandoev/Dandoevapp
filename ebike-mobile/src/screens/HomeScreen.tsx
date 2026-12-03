@@ -148,11 +148,12 @@ function PlanCard({ a, onPay, onOpen }: { a: Account; onPay: () => void; onOpen:
       </Card>
     );
   }
-  const amount = Number(due.amount) - Number(due.amountPaid || 0);
+  // What they owe now, late fee included (matches Pay now).
+  const amount = Number(due.amount) - Number(due.amountPaid || 0) + Number(due.lateFee || 0);
   const days = daysFromToday(due.dueDate);
 
   if (a.isOverdue) {
-    const fee = lateFee(Number(due.amount));
+    const fee = lateFee(Number(due.amount) - Number(due.amountPaid || 0));
     const shortfall = Math.max(0, amount - a.walletBalance);
     return (
       <Card style={{ padding: 20, borderColor: c.crit, borderWidth: 1.5 }}>

@@ -5,7 +5,7 @@ import { checkRateLimit, rateLimitResponse } from '@/lib/rate-limiter';
 import { CreditCheckError, customerView, latestCheck, startCreditCheck } from '@/lib/credit-check';
 import prisma from '@/lib/prisma';
 import { safeRecommendPlans } from '@/lib/plan-recommendation';
-import { MAX_PLAN_CHANGES, readOffer } from '@/lib/plan-change';
+import { maxPlanChanges, readOffer } from '@/lib/plan-change';
 import logger from '@/lib/logger';
 
 const startSchema = z.object({ loanId: z.string().uuid() });
@@ -29,7 +29,7 @@ export const GET = withAuth(async (req: NextRequest, ctx: ApiContext) => {
   if (!loan || loan.userId !== ctx.user.sub) return NextResponse.json({ error: 'Application not found.' }, { status: 404 });
   const [check, view] = await Promise.all([latestCheck(loanId), customerView(loanId)]);
   const open = loan.status === 'pending' || loan.status === 'under_review';
-  const planChangesLeft = Math.max(0, MAX_PLAN_CHANGES - loan.planChanges);
+  const planChangesLeft = Math.max(0, (await maxPlanChanges()) - loan.planChanges);
 
   // Plans that fit, when Mono says they can't afford this one. The budget itself stays with staff.
   const rec = open && planChangesLeft > 0 && (view.affordability === 'needs_more_evidence' || view.affordability === 'exhausted')

@@ -1,8 +1,11 @@
 # Codemagic: builds the DandoEV iPhone app (ebike-mobile) and sends it to TestFlight.
 #
 # One-time setup in Codemagic (details in the comments below):
-#   1. Team settings > Team integrations > Developer Portal: add the App Store
-#      Connect API key (named "dandoev prod").
+#   1. App Store Connect API key, as three variables in the "prod" group
+#      (App Store Connect > Users and Access > Integrations > App Store Connect API):
+#        APP_STORE_CONNECT_ISSUER_ID       the Issuer ID shown above the keys
+#        APP_STORE_CONNECT_KEY_IDENTIFIER  the key's Key ID
+#        APP_STORE_CONNECT_PRIVATE_KEY     the whole text of the .p8 file (mark it Secret)
 #   2. Team settings > Code signing identities: an Apple Distribution
 #      certificate and the App Store profile for com.dandoev.mobile
 #      (the bundle ID of the App Store Connect app, Apple ID 6826365270).
@@ -74,9 +77,6 @@ workflows:
     instance_type: mac_mini_m2
     working_directory: ebike-mobile
 
-    integrations:
-      app_store_connect: "dandoev prod"
-
     environment:
       groups:
         - prod
@@ -103,7 +103,7 @@ workflows:
     scripts:
       - name: Check settings
         script: |
-          for v in EXPO_PUBLIC_API_URL EXPO_PUBLIC_SUPABASE_URL EXPO_PUBLIC_SUPABASE_ANON_KEY APP_STORE_APPLE_ID; do
+          for v in EXPO_PUBLIC_API_URL EXPO_PUBLIC_SUPABASE_URL EXPO_PUBLIC_SUPABASE_ANON_KEY APP_STORE_APPLE_ID APP_STORE_CONNECT_ISSUER_ID APP_STORE_CONNECT_KEY_IDENTIFIER APP_STORE_CONNECT_PRIVATE_KEY; do
             if [ -z "${!v}" ]; then echo "Missing $v: add it to the prod group in Codemagic."; exit 1; fi
           done
 
@@ -143,7 +143,9 @@ workflows:
 
     publishing:
       app_store_connect:
-        auth: integration
+        api_key: $APP_STORE_CONNECT_PRIVATE_KEY
+        key_id: $APP_STORE_CONNECT_KEY_IDENTIFIER
+        issuer_id: $APP_STORE_CONNECT_ISSUER_ID
         submit_to_testflight: true
         # To let a TestFlight group try it as soon as Apple finishes processing:
         # beta_groups:

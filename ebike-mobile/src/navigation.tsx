@@ -87,15 +87,20 @@ const styles = StyleSheet.create({ hidden: { display: 'none' } });
 /** Lets code outside the screens (e.g. a tapped notification) navigate. */
 export type NavHandle = { nav: Nav; routes: () => RouteName[] };
 
-export function Navigator({ initial, initialParams, screens, handle, onChange }: {
+export function Navigator({ initial, initialParams, initialStack, screens, handle, onChange, onStackChange }: {
   initial: RouteName;
   initialParams?: any;
+  /** Screens to reopen, bottom to top (after the app was closed in the background). Wins over initial. */
+  initialStack?: { name: RouteName; params: unknown }[] | null;
+  /** Called with the open screens and their params whenever they change, to save them. */
+  onStackChange?: (stack: { name: RouteName; params: unknown }[]) => void;
   screens: Record<RouteName, React.ComponentType>;
   handle?: React.MutableRefObject<NavHandle | null>;
   /** Called with the open screens, bottom to top, whenever they change. */
   onChange?: (routes: RouteName[]) => void;
 }) {
-  const [stack, setStack] = useState<Entry[]>(() => [entry(initial, initialParams)]);
+  const [stack, setStack] = useState<Entry[]>(() =>
+    initialStack?.length ? initialStack.map(e => entry(e.name, e.params)) : [entry(initial, initialParams)]);
   const stackRef = useRef(stack);
   stackRef.current = stack;
 
@@ -115,7 +120,12 @@ export function Navigator({ initial, initialParams, screens, handle, onChange }:
 
   const onChangeRef = useRef(onChange);
   onChangeRef.current = onChange;
-  useEffect(() => { onChangeRef.current?.(stack.map(e => e.name)); }, [stack]);
+  const onStackChangeRef = useRef(onStackChange);
+  onStackChangeRef.current = onStackChange;
+  useEffect(() => {
+    onChangeRef.current?.(stack.map(e => e.name));
+    onStackChangeRef.current?.(stack.map(e => ({ name: e.name, params: e.params })));
+  }, [stack]);
 
   useEffect(() => {
     const sub = BackHandler.addEventListener('hardwareBackPress', () => {

@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
+import { clearDrafts, useClearDraftsOnLeave, useDraft } from '../lib/resume';
 import { Alert, KeyboardAvoidingView, Linking, Platform, Pressable, ScrollView, Text, TextInput, View } from 'react-native';
 import { Building2, Check, CircleCheck, Copy, CreditCard, ExternalLink, ShieldCheck } from 'lucide-react-native';
 import * as Clipboard from 'expo-clipboard';
@@ -25,13 +26,15 @@ export default function TopUpScreen() {
   const nav = useNav();
   const params = useParams<'TopUp'>();
   const account = useAccount();
-  const [amountText, setAmountText] = useState(params?.amount ? String(Math.ceil(params.amount)) : '');
+  // Kept if the phone closes the app while they're paying in the browser or their bank app.
+  useClearDraftsOnLeave('topup');
+  const [amountText, setAmountText] = useDraft('topup.amount', params?.amount ? String(Math.ceil(params.amount)) : '');
   const [funding, setFunding] = useState<FundingAccount | null | 'loading' | { error: string; needsPhone?: boolean }>('loading');
-  const [method, setMethod] = useState<Method>('transfer');
-  const [stage, setStage] = useState<Stage>('form');
+  const [method, setMethod] = useDraft<Method>('topup.method', 'transfer');
+  const [stage, setStage] = useDraft<Stage>('topup.stage', 'form');
   const [busy, setBusy] = useState(false);
   const [copied, setCopied] = useState(false);
-  const [checkout, setCheckout] = useState<{ url: string; reference: string } | null>(null);
+  const [checkout, setCheckout] = useDraft<{ url: string; reference: string } | null>('topup.checkout', null);
 
   useEffect(() => {
     api<{ data: FundingAccount }>('/api/wallet/funding-account')
@@ -86,7 +89,7 @@ export default function TopUpScreen() {
     setBusy(true);
     try {
       const res = await api<{ data: { status: string } }>(`/api/payments/verify?reference=${encodeURIComponent(checkout.reference)}`);
-      if (res.data.status === 'success') setStage('success');
+      if (res.data.status === 'success') { clearDrafts('topup'); setStage('success'); }
       else if (['abandoned', 'ongoing', 'pending'].includes(res.data.status)) {
         Alert.alert('Not paid yet', 'Paystack hasn’t received your payment. Finish paying in the browser, then come back.');
       } else {
@@ -125,7 +128,7 @@ export default function TopUpScreen() {
   const footer = stage === 'waiting'
     ? <><Button title="I've paid" onPress={verify} loading={busy} /><Button variant="text" icon={ExternalLink} title="Open checkout again" onPress={() => checkout && Linking.openURL(checkout.url)} /></>
     : method === 'transfer' && transfer
-      ? <Button title="I've sent the money" onPress={() => setStage('sent')} />
+      ? <Button title="I've sent the money" onPress={() => { clearDrafts('topup'); setStage('sent'); }} />
       : <Button title={amount >= MIN_TOPUP ? `Pay ${naira(amount)} by card` : 'Pay by card'} onPress={payByCard} loading={busy} disabled={amount < MIN_TOPUP} />;
 
   return (

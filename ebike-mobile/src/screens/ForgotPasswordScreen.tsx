@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import { useDraft } from '../lib/resume';
 import { KeyboardAvoidingView, Platform } from 'react-native';
 import { KeyRound, MailCheck } from 'lucide-react-native';
 import { supabase } from '../lib/supabase';
@@ -9,7 +10,7 @@ import { RESET_REDIRECT } from '../lib/deepLinks';
 /** 3.19 Reset password — sends the reset link. The new password is set from that link. */
 export default function ForgotPasswordScreen() {
   const nav = useNav();
-  const [email, setEmail] = useState('');
+  const [email, setEmail] = useDraft('forgotPassword.email', '');
   const [sent, setSent] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);

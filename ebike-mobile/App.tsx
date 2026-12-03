@@ -37,6 +37,7 @@ import VerifyIdentityScreen from './src/screens/VerifyIdentityScreen';
 import VerifyBvnScreen from './src/screens/VerifyBvnScreen';
 import SignInActivityScreen from './src/screens/SignInActivityScreen';
 import DeleteAccountScreen from './src/screens/DeleteAccountScreen';
+import { clearResumeState, isSignedOutRoute, loadResumeState, restoredNavStack, saveNavStack } from './src/lib/resume';
 
 const SCREENS: Record<RouteName, React.ComponentType> = {
   Welcome: WelcomeScreen,
@@ -70,7 +71,7 @@ const MIN_SPLASH_MS = 900;
 /** Ask for the password or biometric again after the app has been in the background this long. */
 const RELOCK_AFTER_MS = 5 * 60_000;
 
-type Root = { route: RouteName; params?: any };
+type Root = { route: RouteName; params?: any; /** screens to reopen after the app was closed in the background */ stack?: { name: RouteName; params: unknown }[] | null };
 
 export default function App() {
   const c = useTheme();
@@ -110,12 +111,18 @@ export default function App() {
     loadLoanTerms(); // Admin → Loan Settings; ready long before the shop is shown
 
     (async () => {
+      // Drafts and open screens from before the phone closed the app in the background.
+      await loadResumeState();
       if (await openLink(await Linking.getInitialURL())) return;
       const { data } = await supabase.auth.getSession();
       // Every time the app is opened while signed in: password or fingerprint / Face ID.
       if (data.session) setLocked(true);
       // A returning customer who signed out goes straight to sign in, with their number filled in.
-      setRoot({ route: data.session ? 'Main' : (await rememberedUser()) ? 'SignIn' : 'Welcome' });
+      setRoot({
+        route: data.session ? 'Main' : (await rememberedUser()) ? 'SignIn' : 'Welcome',
+        // Back where they were (behind the lock screen when signed in).
+        stack: restoredNavStack(!!data.session),
+      });
     })();
 
     const linkSub = Linking.addEventListener('url', ({ url }) => { openLink(url); });
@@ -124,6 +131,7 @@ export default function App() {
     const { data: auth } = supabase.auth.onAuthStateChange(event => {
       if (event === 'SIGNED_OUT') {
         setLocked(false);
+        clearResumeState(); // nothing from their session stays on the phone
         goTo({ route: takeSignedOutRoute() });
       }
     });
@@ -163,7 +171,16 @@ export default function App() {
 
   return (
     <View style={{ flex: 1, backgroundColor: c.paper }}>
-      <Navigator key={rootKey} initial={root.route} initialParams={root.params} screens={SCREENS} handle={navHandle} onChange={setRoutes} />
+      <Navigator
+        key={rootKey}
+        initial={root.route}
+        initialParams={root.params}
+        initialStack={root.stack}
+        screens={SCREENS}
+        handle={navHandle}
+        onChange={setRoutes}
+        onStackChange={stack => saveNavStack(stack, !isSignedOutRoute(stack[0]?.name))}
+      />
       {locked ? (
         <View style={{ position: 'absolute', top: 0, left: 0, right: 0, bottom: 0 }}>
           <LockScreen

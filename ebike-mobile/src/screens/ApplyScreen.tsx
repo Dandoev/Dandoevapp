@@ -1,4 +1,5 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
+import { clearDrafts, useDraft } from '../lib/resume';
 import { Alert, KeyboardAvoidingView, Platform, Text, View } from 'react-native';
 import { Check, Lock, ShieldCheck, Users } from 'lucide-react-native';
 import {
@@ -26,18 +27,26 @@ export default function ApplyScreen() {
   const nav = useNav();
   const { bike, tenure } = useParams<'Apply'>();
   const quote = quotePlan(Number(bike.price), tenure);
-  const [step, setStep] = useState(0);
+  // The whole form is kept if the phone closes the app in the background (one draft per bike).
+  const d = `apply.${bike.id}`;
+  const [step, setStep] = useDraft(`${d}.step`, 0);
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [submitting, setSubmitting] = useState(false);
-  const [consent, setConsent] = useState(false);
-  const [shareLocation, setShareLocation] = useState(false);
+  const [consent, setConsent] = useDraft(`${d}.consent`, false);
+  const [shareLocation, setShareLocation] = useDraft(`${d}.shareLocation`, false);
 
-  const [p, setP] = useState({ dateOfBirth: '', address: '', city: '', state: '', employmentStatus: '', employerName: '', monthlyIncome: '' });
-  const [f, setF] = useState({ bankName: '', bankAccountNumber: '', bankAccountName: '', bvn: '', ninNumber: '' });
-  const [g, setG] = useState<Guarantor[]>([
+  const [p, setP] = useDraft(`${d}.personal`, { dateOfBirth: '', address: '', city: '', state: '', employmentStatus: '', employerName: '', monthlyIncome: '' });
+  // BVN, NIN and the account number are never stored on the phone: they're typed again.
+  const [f, setF] = useDraft(`${d}.finance`, { bankName: '', bankAccountNumber: '', bankAccountName: '', bvn: '', ninNumber: '' }, { omit: ['bankAccountNumber', 'bvn', 'ninNumber'] });
+  const [g, setG] = useDraft<Guarantor[]>(`${d}.guarantors`, [
     { fullName: '', phone: '', email: '', relationship: 'Civil Servant' },
     { fullName: '', phone: '', email: '', relationship: '' },
   ]);
+
+  // Back after the app was closed: BVN and account number weren't kept, so pick up on the bank step.
+  useEffect(() => {
+    if (step > 1 && (!f.bvn || !f.bankAccountNumber)) setStep(1);
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   const income = Number(p.monthlyIncome.replace(/\D/g, ''));
 
@@ -110,6 +119,7 @@ export default function ApplyScreen() {
           guarantors: g.map(x => ({ fullName: x.fullName.trim(), phone: x.phone.trim(), relationship: x.relationship, email: x.email.trim() || undefined })),
         },
       });
+      clearDrafts(d);
       nav.reset('Main');
       nav.push('ApplicationStatus', { loanId: res.data?.id });
     } catch (e: any) {

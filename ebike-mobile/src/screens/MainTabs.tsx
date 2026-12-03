@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import { readDraft, writeDraft } from '../lib/resume';
 import { TabContext } from '../tabs';
 import { Pressable, SafeAreaView, StyleSheet, Text, View } from 'react-native';
 import { Bike, House, Lock, Receipt, User, LucideIcon } from 'lucide-react-native';
@@ -24,9 +25,10 @@ const TABS: { name: TabName; icon: LucideIcon; screen: React.ComponentType }[] =
 export default function MainTabs() {
   const params = useParams<'Main'>();
   const stackVisible = useIsVisible();
-  const [tab, setTab] = useState<TabName>(params?.tab ?? 'Home');
+  // A tab asked for wins; otherwise the one they were on before the phone closed the app.
+  const [tab, setTab] = useState<TabName>(() => params?.tab ?? readDraft<TabName>('main.tab') ?? 'Home');
   const [visited, setVisited] = useState<Set<TabName>>(() => new Set([tab]));
-  const select = (t: TabName) => { setTab(t); setVisited(v => new Set(v).add(t)); };
+  const select = (t: TabName) => { setTab(t); writeDraft('main.tab', t); setVisited(v => new Set(v).add(t)); };
 
   return (
     <TabContext.Provider value={{ tab, setTab: select }}>

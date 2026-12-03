@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from 'react';
+import { clearDrafts, useClearDraftsOnLeave, useDraft } from '../lib/resume';
 import { Alert, KeyboardAvoidingView, Linking, Platform, View } from 'react-native';
 import { CircleAlert, CircleCheck, ExternalLink, MapPin, ShieldCheck, Truck } from 'lucide-react-native';
 import { BikeImage, Button, Card, Field, Hairline, Note, Pad, Row, Screen, Segmented, StatusHeader, T, TopBar } from '../components/ui';
@@ -23,15 +24,18 @@ export default function BuyOutrightScreen() {
   const { bike } = useParams<'BuyOutright'>();
   const price = Number(bike.price);
 
-  const [stage, setStage] = useState<Stage>('details');
-  const [delivery, setDelivery] = useState<Delivery>('home');
-  const [form, setForm] = useState({ address: '', city: '', state: '', phone: '' });
+  // Kept if the phone closes the app while they're paying in the browser (one draft per bike).
+  const d = `outright.${bike.id}`;
+  useClearDraftsOnLeave(d);
+  const [stage, setStage] = useDraft<Stage>(`${d}.stage`, 'details');
+  const [delivery, setDelivery] = useDraft<Delivery>(`${d}.delivery`, 'home');
+  const [form, setForm] = useDraft(`${d}.form`, { address: '', city: '', state: '', phone: '' });
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [busy, setBusy] = useState(false);
   // Kept so paying again after leaving checkout reuses the same order.
-  const [order, setOrder] = useState<{ id: string; total: number; fee: number } | null>(null);
-  const [reference, setReference] = useState<string | null>(null);
-  const [url, setUrl] = useState<string | null>(null);
+  const [order, setOrder] = useDraft<{ id: string; total: number; fee: number } | null>(`${d}.order`, null);
+  const [reference, setReference] = useDraft<string | null>(`${d}.reference`, null);
+  const [url, setUrl] = useDraft<string | null>(`${d}.url`, null);
 
   useEffect(() => {
     supabase.auth.getUser().then(({ data }) => {
@@ -99,7 +103,7 @@ export default function BuyOutrightScreen() {
     setBusy(true);
     try {
       const res = await api<{ data: { status: string } }>(`/api/payments/verify?reference=${encodeURIComponent(reference)}`);
-      if (res.data.status === 'success') setStage('success');
+      if (res.data.status === 'success') { clearDrafts(d); setStage('success'); }
       else if (['abandoned', 'ongoing', 'pending'].includes(res.data.status)) {
         Alert.alert('Not paid yet', 'Paystack hasn’t received your payment. Finish paying in the browser, then come back.');
       } else setStage('failed');

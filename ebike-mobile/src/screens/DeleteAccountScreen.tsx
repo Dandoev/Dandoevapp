@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useState } from 'react';
+import { clearDrafts, useDraft } from '../lib/resume';
 import { Alert, TextInput, View } from 'react-native';
 import { Clock, Lock, X } from 'lucide-react-native';
 import { Banner, Button, Card, Pad, Screen, Skeleton, StatusHeader, T, Timeline, TopBar } from '../components/ui';
@@ -38,7 +39,7 @@ export default function DeleteAccountScreen() {
   const [request, setRequest] = useState<DeletionRequest | null>(null);
   const [blockers, setBlockers] = useState<string[]>([]);
   const [reviewDays, setReviewDays] = useState(7);
-  const [reason, setReason] = useState('');
+  const [reason, setReason] = useDraft('deleteAccount.reason', '');
 
   const load = useCallback(async () => {
     try {
@@ -59,6 +60,7 @@ export default function DeleteAccountScreen() {
     setSubmitting(true);
     try {
       const data = await api<{ message?: string }>('/api/user/account/deletion-request', { method, body });
+      if (method === 'POST') clearDrafts('deleteAccount');
       if (data.message) Alert.alert(method === 'POST' ? 'Request sent' : 'Request cancelled', data.message);
       await load();
     } catch (e: any) {

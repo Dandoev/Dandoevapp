@@ -6,6 +6,7 @@ import { rememberUser } from '../lib/auth';
 import { Button, Checkbox, Field, Pad, Screen, T, TopBar } from '../components/ui';
 import { font, useTheme } from '../theme';
 import { useNav } from '../navigation';
+import { clearDrafts, useDraft } from '../lib/resume';
 
 function strength(pw: string): { score: number; label: string } {
   let score = 0;
@@ -20,13 +21,14 @@ function strength(pw: string): { score: number; label: string } {
 export default function SignUpScreen() {
   const c = useTheme();
   const nav = useNav();
-  const [firstName, setFirstName] = useState('');
-  const [lastName, setLastName] = useState('');
-  const [email, setEmail] = useState('');
-  const [phone, setPhone] = useState('');
+  // Kept if the phone closes the app in the background (passwords never are).
+  const [firstName, setFirstName] = useDraft('signup.firstName', '');
+  const [lastName, setLastName] = useDraft('signup.lastName', '');
+  const [email, setEmail] = useDraft('signup.email', '');
+  const [phone, setPhone] = useDraft('signup.phone', '');
   const [password, setPassword] = useState('');
   const [confirm, setConfirm] = useState('');
-  const [accepted, setAccepted] = useState(false);
+  const [accepted, setAccepted] = useDraft('signup.accepted', false);
   const [loading, setLoading] = useState(false);
   const [errors, setErrors] = useState<Record<string, string>>({});
 
@@ -64,6 +66,7 @@ export default function SignUpScreen() {
         Alert.alert("Couldn't create your account", error.message);
         return;
       }
+      clearDrafts('signup');
       // Remember the account on this phone; it switches to the phone number once that's verified.
       await rememberUser({ method: 'email', identifier: email.trim().toLowerCase(), firstName: firstName.trim() || null });
       if (data.session) {

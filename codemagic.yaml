@@ -11,7 +11,8 @@
 #      (the bundle ID of the App Store Connect app, Apple ID 6826365270).
 #      Android stays com.dandoev.app.
 #   3. Environment variables, group "prod": EXPO_PUBLIC_API_URL,
-#      EXPO_PUBLIC_SUPABASE_URL, EXPO_PUBLIC_SUPABASE_ANON_KEY, APP_STORE_APPLE_ID.
+#      EXPO_PUBLIC_SUPABASE_URL, EXPO_PUBLIC_SUPABASE_ANON_KEY, APP_STORE_APPLE_ID,
+#      EAS_PROJECT_ID (expo.dev project ID; without it phones never get a push token).
 #      Optional: LAST_KNOWN_BUILD_NUMBER (defaults to 57).
 #
 # The build number goes up by itself: each build asks App Store Connect for
@@ -43,7 +44,7 @@ workflows:
     scripts:
       - name: Check settings
         script: |
-          for v in EXPO_PUBLIC_API_URL EXPO_PUBLIC_SUPABASE_URL EXPO_PUBLIC_SUPABASE_ANON_KEY; do
+          for v in EXPO_PUBLIC_API_URL EXPO_PUBLIC_SUPABASE_URL EXPO_PUBLIC_SUPABASE_ANON_KEY EAS_PROJECT_ID; do
             if [ -z "${!v}" ]; then echo "Missing $v: add it to the prod group in Codemagic."; exit 1; fi
           done
 
@@ -103,7 +104,7 @@ workflows:
     scripts:
       - name: Check settings
         script: |
-          for v in EXPO_PUBLIC_API_URL EXPO_PUBLIC_SUPABASE_URL EXPO_PUBLIC_SUPABASE_ANON_KEY APP_STORE_APPLE_ID APP_STORE_CONNECT_ISSUER_ID APP_STORE_CONNECT_KEY_IDENTIFIER APP_STORE_CONNECT_PRIVATE_KEY; do
+          for v in EXPO_PUBLIC_API_URL EXPO_PUBLIC_SUPABASE_URL EXPO_PUBLIC_SUPABASE_ANON_KEY EAS_PROJECT_ID APP_STORE_APPLE_ID APP_STORE_CONNECT_ISSUER_ID APP_STORE_CONNECT_KEY_IDENTIFIER APP_STORE_CONNECT_PRIVATE_KEY; do
             if [ -z "${!v}" ]; then echo "Missing $v: add it to the prod group in Codemagic."; exit 1; fi
           done
 
@@ -126,7 +127,13 @@ workflows:
         script: npx expo prebuild --platform ios --clean --no-install
 
       - name: Install pods
-        script: cd ios && pod install
+        # Newer Xcode only accepts libraries that target iOS 15+, but some (react-native-svg,
+        # async-storage) still say 12.4 / 13.4. Raise those to 15.1 (Expo's own minimum).
+        script: |
+          cd ios
+          perl -0pi -e 's/(post_install do \|installer\|\n)/$1    installer.pods_project.targets.each { |t| t.build_configurations.each { |c| c.build_settings["IPHONEOS_DEPLOYMENT_TARGET"] = "15.1" if c.build_settings["IPHONEOS_DEPLOYMENT_TARGET"].to_f < 15.1 } }\n/' Podfile
+          grep -q 'IPHONEOS_DEPLOYMENT_TARGET"\] = "15.1"' Podfile || { echo "Could not patch the Podfile"; exit 1; }
+          pod install
 
       - name: Set up signing
         script: xcode-project use-profiles

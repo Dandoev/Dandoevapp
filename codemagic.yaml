@@ -14,7 +14,7 @@
 #      EXPO_PUBLIC_SUPABASE_URL, EXPO_PUBLIC_SUPABASE_ANON_KEY, APP_STORE_APPLE_ID.
 #      Push notifications go straight to Apple / Google: their keys are set in the
 #      website under Admin > Integrations > Push notifications, not here.
-#      Optional: LAST_KNOWN_BUILD_NUMBER (defaults to 57).
+#      Optional: LAST_KNOWN_BUILD_NUMBER (defaults to 58).
 #
 # The build number goes up by itself: each build asks App Store Connect for
 # the latest TestFlight build number and uses the next one. The version shown
@@ -116,8 +116,8 @@ workflows:
         script: |
           LATEST=$(app-store-connect get-latest-testflight-build-number "$APP_STORE_APPLE_ID" 2>/dev/null || echo 0)
           case "$LATEST" in ''|*[!0-9]*) LATEST=0 ;; esac
-          # Never go below the last build already uploaded (57), even if the lookup fails.
-          FLOOR=${LAST_KNOWN_BUILD_NUMBER:-57}
+          # Never go below the last build already uploaded (58), even if the lookup fails.
+          FLOOR=${LAST_KNOWN_BUILD_NUMBER:-58}
           [ "$LATEST" -lt "$FLOOR" ] && LATEST=$FLOOR
           BUILD_NUMBER=$((LATEST + 1))
           echo "Last build: $LATEST. This build: $BUILD_NUMBER"
@@ -160,6 +160,8 @@ workflows:
         key_id: $APP_STORE_CONNECT_KEY_IDENTIFIER
         issuer_id: $APP_STORE_CONNECT_ISSUER_ID
         submit_to_testflight: true
-        # To let a TestFlight group try it as soon as Apple finishes processing:
-        # beta_groups:
-        #   - Internal testers
+        # These TestFlight groups get each build as soon as Apple finishes processing it.
+        # Names must match App Store Connect > TestFlight exactly.
+        beta_groups:
+          - Team (Expo)
+          - Team A

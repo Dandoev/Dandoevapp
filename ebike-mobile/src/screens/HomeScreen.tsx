@@ -1,8 +1,9 @@
 import React, { useEffect, useState } from 'react';
 import { Image, Pressable, RefreshControl, Text, View } from 'react-native';
 import * as Notifications from 'expo-notifications';
-import { ArrowUpRight, Bell, Check, ChevronRight, CircleHelp, Eye, EyeOff, Lock, List, Truck, WifiOff, Plus, ShieldCheck } from 'lucide-react-native';
+import { ArrowUpRight, Bell, Check, ChevronRight, CircleHelp, Eye, EyeOff, Lock, List, Truck, WifiOff, Plus, ShieldCheck, ShoppingCart } from 'lucide-react-native';
 import { api } from '../lib/api';
+import { useCart } from '../lib/cart';
 import { isKycDone, kycStepCounts } from '../lib/kycLimits';
 import type { KycProgress } from '../lib/types';
 import {
@@ -21,6 +22,7 @@ export default function HomeScreen() {
   const nav = useNav();
   const { setTab } = useTabs();
   const acc = useAccount();
+  const { count: cartCount } = useCart();
   const [hidden, setHidden] = useState(false);
   useFocusEffect(() => { if (acc.data) acc.reload(); });
 
@@ -53,6 +55,15 @@ export default function HomeScreen() {
               <Text style={{ fontFamily: font.regular, fontSize: 13, color: 'rgba(255,255,255,0.6)' }}>{a?.loan || a?.application ? greeting() : 'Welcome'}</Text>
               <Text style={{ fontFamily: font.semibold, fontSize: 17, color: '#fff', marginTop: 1 }}>{a?.firstName || 'there'}</Text>
             </View>
+            <Pressable onPress={() => nav.push('Cart')} accessibilityRole="button" accessibilityLabel={`Cart${cartCount ? `, ${cartCount} items` : ''}`}
+              style={{ width: 40, height: 40, borderRadius: 20, alignItems: 'center', justifyContent: 'center', backgroundColor: 'rgba(255,255,255,0.08)', borderWidth: 1, borderColor: 'rgba(255,255,255,0.1)' }}>
+              <ShoppingCart size={19} color="#fff" strokeWidth={STROKE} />
+              {cartCount > 0 ? (
+                <View style={{ position: 'absolute', top: 4, right: 4, minWidth: 16, height: 16, borderRadius: 8, paddingHorizontal: 4, backgroundColor: '#F2B544', alignItems: 'center', justifyContent: 'center', borderWidth: 1.5, borderColor: '#1C1C1F' }}>
+                  <Text style={{ fontFamily: font.bold, fontSize: 9.5, color: '#1C1C1F', fontVariant: ['tabular-nums'] }}>{cartCount > 9 ? '9+' : cartCount}</Text>
+                </View>
+              ) : null}
+            </Pressable>
             <Pressable onPress={() => nav.push('Activity')} accessibilityLabel={`Activity${a?.unread ? `, ${a.unread} unread` : ''}`}
               style={{ width: 40, height: 40, borderRadius: 20, alignItems: 'center', justifyContent: 'center', backgroundColor: 'rgba(255,255,255,0.08)', borderWidth: 1, borderColor: 'rgba(255,255,255,0.1)' }}>
               <Bell size={20} color="#fff" strokeWidth={STROKE} />

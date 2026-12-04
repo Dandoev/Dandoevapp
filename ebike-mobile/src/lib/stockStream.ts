@@ -13,6 +13,22 @@ export type StockUpdate = {
 
 const POLL_MS = 4000;
 
+function sameBikeSnapshot(a: Bike[], b: Bike[]): boolean {
+  if (a === b) return true;
+  if (a.length !== b.length) return false;
+  for (let i = 0; i < a.length; i++) {
+    if (
+      a[i].id !== b[i].id ||
+      a[i].stockQuantity !== b[i].stockQuantity ||
+      a[i].availability !== b[i].availability ||
+      a[i].price !== b[i].price
+    ) {
+      return false;
+    }
+  }
+  return true;
+}
+
 /**
  * Keeps the bike list updated in real time via Supabase Realtime broadcast
  * (`inventory:bikes`) plus lightweight polling while the screen is visible.
@@ -22,7 +38,7 @@ export function useLiveBikes(initial: Bike[]): Bike[] {
   const [bikes, setBikes] = useState<Bike[]>(initial);
 
   useEffect(() => {
-    setBikes(initial);
+    setBikes(prev => (sameBikeSnapshot(prev, initial) ? prev : initial));
   }, [initial]);
 
   useEffect(() => {
@@ -53,7 +69,9 @@ export function useLiveBikes(initial: Bike[]): Bike[] {
       if (AppState.currentState !== 'active') return;
       api<{ data: Bike[] }>('/api/bikes', { auth: false })
         .then(r => {
-          if (!cancelled && Array.isArray(r.data)) setBikes(r.data);
+          if (!cancelled && Array.isArray(r.data)) {
+            setBikes(prev => (sameBikeSnapshot(prev, r.data) ? prev : r.data));
+          }
         })
         .catch(() => {});
     };

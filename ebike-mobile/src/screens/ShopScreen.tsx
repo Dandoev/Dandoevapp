@@ -9,8 +9,10 @@ import { everyLabel, fromAmount, perLabel } from '../lib/bnpl';
 import { useCart } from '../lib/cart';
 import { stockBadgeText, useLiveBikes } from '../lib/stockStream';
 import { naira } from '../lib/format';
-import { useNav } from '../navigation';
+import { useFocusEffect, useNav } from '../navigation';
 import type { Bike } from '../lib/types';
+
+const EMPTY_BIKES: Bike[] = [];
 
 /** 3.6 Shop — every card leads with the price per payment and live stock countdown. */
 export default function ShopScreen() {
@@ -18,7 +20,10 @@ export default function ShopScreen() {
   const nav = useNav();
   const { count: cartCount } = useCart();
   const bikes = useAsync(() => api<{ data: Bike[] }>('/api/bikes', { auth: false }).then(r => r.data ?? []));
-  const liveBikes = useLiveBikes(bikes.data ?? []);
+  useFocusEffect(() => {
+    if (!bikes.loading && (!bikes.data || bikes.data.length === 0)) bikes.reload();
+  });
+  const liveBikes = useLiveBikes(bikes.data ?? EMPTY_BIKES);
   const [query, setQuery] = useState('');
   const [category, setCategory] = useState<string>('All');
 
@@ -31,20 +36,32 @@ export default function ShopScreen() {
   return (
     <Screen refresh={<RefreshControl refreshing={bikes.refreshing} onRefresh={bikes.refresh} />}>
       <SafeTop />
-      <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingRight: GUTTER }}>
-        <LargeTitle>Shop</LargeTitle>
-        <Pressable
-          onPress={() => nav.push('Cart')}
-          accessibilityRole="button"
-          accessibilityLabel={`Cart, ${cartCount} items`}
-          style={{ flexDirection: 'row', alignItems: 'center', gap: 6, height: 38, paddingHorizontal: 12, borderRadius: 19, backgroundColor: c.tint, marginTop: 8 }}
-        >
-          <ShoppingCart size={18} color={c.brandOnSurface} strokeWidth={STROKE} />
-          <Text style={{ fontFamily: font.semibold, fontSize: 13, color: c.brandOnSurface, fontVariant: ['tabular-nums'] }}>
-            {cartCount > 0 ? `Cart (${cartCount})` : 'Cart'}
-          </Text>
-        </Pressable>
-      </View>
+      <LargeTitle
+        right={
+          <Pressable
+            onPress={() => nav.push('Cart')}
+            accessibilityRole="button"
+            accessibilityLabel={`Cart, ${cartCount} items`}
+            style={({ pressed }) => ({
+              flexDirection: 'row',
+              alignItems: 'center',
+              gap: 6,
+              height: 38,
+              paddingHorizontal: 12,
+              borderRadius: 19,
+              backgroundColor: c.tint,
+              opacity: pressed ? 0.75 : 1,
+            })}
+          >
+            <ShoppingCart size={18} color={c.brandOnSurface} strokeWidth={STROKE} />
+            <Text style={{ fontFamily: font.semibold, fontSize: 13, color: c.brandOnSurface, fontVariant: ['tabular-nums'] }}>
+              {cartCount > 0 ? `Cart (${cartCount})` : 'Cart'}
+            </Text>
+          </Pressable>
+        }
+      >
+        Shop
+      </LargeTitle>
       <Pad style={{ marginTop: 14 }}>
         <View style={{ height: 46, borderRadius: 13, backgroundColor: c.stone, flexDirection: 'row', alignItems: 'center', paddingHorizontal: 14, gap: 10 }}>
           <Search size={20} color={c.ink3} strokeWidth={STROKE} />

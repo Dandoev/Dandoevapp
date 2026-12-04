@@ -37,14 +37,22 @@ export async function api<T = any>(path: string, opts: Options = {}): Promise<T>
   if (opts.idempotent) headers['Idempotency-Key'] = `${Date.now()}-${Math.random().toString(36).slice(2)}`;
 
   let res: Response;
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 20_000);
   try {
     res = await fetch(apiUrl(path), {
       method: opts.method ?? 'GET',
       headers,
       body: opts.body !== undefined ? JSON.stringify(opts.body) : undefined,
+      signal: controller.signal,
     });
-  } catch {
+  } catch (e: any) {
+    if (e?.name === 'AbortError') {
+      throw new ApiError('Request timed out. Please check your connection and try again.', 0, true);
+    }
     throw new ApiError("We couldn't reach DandoEV. Check your connection and try again.", 0, true);
+  } finally {
+    clearTimeout(timer);
   }
 
   const json = await res.json().catch(() => ({}));

@@ -18,7 +18,7 @@
 #
 # The build number goes up by itself: each build asks App Store Connect for
 # the latest TestFlight build number and uses the next one. The version shown
-# to customers (1.0.0) still comes from "version" in ebike-mobile/app.json.
+# to customers still comes from "version" in ebike-mobile/app.json.
 
 workflows:
   # ----------------------------------------------------------------

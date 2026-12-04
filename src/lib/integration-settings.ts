@@ -54,6 +54,17 @@ export const INTEGRATIONS: IntegrationDef[] = [
     ],
   },
   {
+    provider: 'Push notifications',
+    purpose: 'Sends notifications straight to iPhones (Apple APNs) and Android phones (Firebase), no Expo account needed',
+    keys: [
+      { key: 'APNS_KEY_ID', label: 'Apple push key ID', secret: false, pattern: /^[A-Z0-9]{10}$/, description: 'developer.apple.com → Keys → your key with Apple Push Notifications service (10 characters).' },
+      { key: 'APNS_TEAM_ID', label: 'Apple Team ID', secret: false, pattern: /^[A-Z0-9]{10}$/, description: 'Top right of developer.apple.com (e.g. 566749CD53).' },
+      { key: 'APNS_PRIVATE_KEY', label: 'Apple push key (.p8)', secret: true, pattern: /BEGIN PRIVATE KEY|^[A-Za-z0-9+/=s]{100,}$/, description: 'Open the AuthKey_….p8 file in Notepad and paste all of it.' },
+      { key: 'APNS_BUNDLE_ID', label: 'iOS bundle ID', secret: false, description: 'Defaults to com.dandoev.mobile.' },
+      { key: 'FCM_SERVICE_ACCOUNT_JSON', label: 'Firebase service account (JSON)', secret: true, pattern: /"private_key"/, description: 'Firebase → Project settings → Service accounts → Generate new private key. Paste the whole file.' },
+    ],
+  },
+  {
     provider: 'Paystack',
     purpose: 'Card payments, direct debits and payment webhooks',
     keys: [{ key: 'PAYSTACK_SECRET_KEY', label: 'Secret key', secret: true, pattern: /^sk_(test|live)_/ }],

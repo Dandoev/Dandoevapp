@@ -3,6 +3,7 @@ import logger from '../logger';
 import prisma from '../prisma';
 import { sendEmail } from '../resend';
 import { sendSms } from '../termii';
+import { sendApns, sendFcm } from '../native-push';
 
 export async function processNotificationJob(job: Job) {
   const { userId, type, title, message, channels = ['email'], inApp = true, payload, to } = job.data as {
@@ -50,7 +51,7 @@ export async function processNotificationJob(job: Job) {
           break;
         case 'push':
           if ((user as any).pushToken) {
-            await sendPushNotification((user as any).pushToken, title, message, { type, ...(payload ?? {}) }, userId);
+            await sendPushNotification((user as any).pushToken, title, message, { type, ...(payload ?? {}) }, userId, (user as any).pushPlatform);
           } else {
             logger.info({ userId }, 'Push notification triggered but no token found');
           }
@@ -83,7 +84,27 @@ export async function processNotificationJob(job: Job) {
   }
 }
 
-async function sendPushNotification(token: string, title: string, body: string, extra: Record<string, unknown> = {}, userId?: string) {
+async function sendPushNotification(token: string, title: string, body: string, extra: Record<string, unknown> = {}, userId?: string, platform?: string | null) {
+  // Phones register their own Apple / Google token (no Expo account needed).
+  if (platform === 'apns' || platform === 'apns-sandbox' || platform === 'fcm') {
+    try {
+      const msg = { title, body, data: extra };
+      const result = platform === 'fcm' ? await sendFcm(token, msg) : await sendApns(token, msg, platform === 'apns-sandbox');
+      if (result.ok) {
+        logger.info({ userId, title, platform }, 'Push notification sent');
+      } else {
+        logger.error({ userId, platform, reason: result.reason }, 'Push notification refused');
+        if (result.unregister && userId) {
+          await prisma.user.updateMany({ where: { id: userId, pushToken: token }, data: { pushToken: null } }).catch(() => null);
+        }
+      }
+    } catch (error: any) {
+      logger.error({ userId, platform, error: error.message }, 'Failed to send push notification');
+    }
+    return;
+  }
+
+  // Older app versions registered an Expo token.
   try {
     const response = await fetch('https://exp.host/--/api/v2/push/send', {
       method: 'POST',

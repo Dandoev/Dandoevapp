@@ -2,7 +2,6 @@ import { useEffect } from 'react';
 import { Platform } from 'react-native';
 import * as Device from 'expo-device';
 import * as Notifications from 'expo-notifications';
-import Constants from 'expo-constants';
 import { supabase } from './supabase';
 import { apiUrl } from './config';
 
@@ -57,15 +56,17 @@ export async function registerPushToken(): Promise<void> {
     const { data: { session } } = await supabase.auth.getSession();
     if (!session) return;
 
-    // Needs an EAS project ID (see app.config.js); Android also needs google-services.json.
-    const token = (await Notifications.getExpoPushTokenAsync({
-      projectId: Constants.expoConfig?.extra?.eas?.projectId ?? Constants.easConfig?.projectId,
-    })).data;
+    // The phone's own Apple (APNs) or Google (FCM) token: the server sends to Apple and
+    // Google directly, so no Expo account or project ID is needed.
+    // Android needs google-services.json; iPhone needs the Push Notifications capability.
+    const device = await Notifications.getDevicePushTokenAsync();
+    const token = typeof device.data === 'string' ? device.data : String(device.data);
+    const platform = Platform.OS === 'ios' ? (__DEV__ ? 'apns-sandbox' : 'apns') : 'fcm';
 
     await fetch(apiUrl('/api/user/push-token'), {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${session.access_token}` },
-      body: JSON.stringify({ token, platform: 'expo' }),
+      body: JSON.stringify({ token, platform }),
     });
   } catch (error) {
     console.warn('Push registration failed', error);

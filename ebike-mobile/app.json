@@ -61,7 +61,8 @@
         {
           "icon": "./assets/notification-icon.png",
           "color": "#2E3192",
-          "defaultChannel": "default"
+          "defaultChannel": "default",
+          "mode": "production"
         }
       ]
     ],

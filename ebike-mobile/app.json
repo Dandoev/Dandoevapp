@@ -64,7 +64,8 @@
           "defaultChannel": "default",
           "mode": "production"
         }
-      ]
+      ],
+      "./plugins/with-ui-scene"
     ],
     "scheme": "dandoev"
   }

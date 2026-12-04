@@ -190,7 +190,7 @@ function statementHtml(month: Date, items: Transaction[], totals: Totals, me: Me
   </style></head><body>
     <div class="brand">DANDOEV</div>
     <h1>Statement · ${esc(title)}</h1>
-    <div class="muted">${esc(`${me.firstName} ${me.lastName}`)} · ${esc(me.email)}</div>
+    <div class="muted">${esc(`${me.firstName} ${me.lastName}`)} · ${esc(me.email ?? me.phone ?? "")}</div>
     <div class="boxes">
       <div class="box"><span class="muted">Money in</span><b class="in">+${esc(naira(totals.in))}</b></div>
       <div class="box"><span class="muted">Money out</span><b>−${esc(naira(totals.out))}</b></div>

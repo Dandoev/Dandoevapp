@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { withAuth, withIdempotency, withValidation, type ApiContext } from '@/lib/api-handler';
 import { createLoanSchema, type CreateLoanInput } from '@/lib/schemas';
 import prisma from '@/lib/prisma';
+import { getKycProgress } from '@/lib/kyc-levels';
 import logger from '@/lib/logger';
 import { type TxClient } from '@/lib/prisma-types';
 import { encryptField } from '@/lib/field-encryption';
@@ -89,9 +90,22 @@ export const POST = withAuth(
           if (!terms.tenureOptions.includes(data.tenure)) {
             return NextResponse.json({ error: `Choose a plan of ${terms.tenureOptions.join(', ')} months.` }, { status: 400 });
           }
+          // Two guarantors: one family member or friend, and one working person.
+          const kinds = (data.guarantors ?? []).map((g) => g.kind).filter(Boolean);
+          if (kinds.length && !(data.guarantors!.length === 2 && kinds.includes('family_friend') && kinds.includes('professional'))) {
+            return NextResponse.json({ error: 'Add 2 guarantors: one family member or friend, and one working person.' }, { status: 400 });
+          }
           const principal = Number(bike.price) - (data.downPayment || 0);
           if (principal < terms.minLoanAmount || principal > terms.maxLoanAmount) {
             return NextResponse.json({ error: 'This bike is outside the amounts we can finance right now.' }, { status: 400 });
+          }
+          // BVN (Level 1) and NIN (Level 2), both checked with Bytid, are required before anyone can apply.
+          const kyc = await getKycProgress(ctx.user.sub);
+          if (kyc.level1.state !== 'verified' || kyc.level1.nin !== 'verified') {
+            return NextResponse.json(
+              { error: kyc.level1.state !== 'verified' ? 'Please verify your BVN first (Verify account → Level 1).' : 'Please verify your NIN first (Verify account → Level 2).', code: 'LEVEL1_REQUIRED' },
+              { status: 412 }
+            );
           }
           if (data.monthlyIncome && data.monthlyIncome < terms.minMonthlyIncome) {
             return NextResponse.json({ error: 'Your monthly income is below the minimum for a plan.' }, { status: 400 });
@@ -108,7 +122,7 @@ export const POST = withAuth(
           const result = await prisma.$transaction(async (tx: TxClient) => {
             const applicant = await tx.user.findUnique({
               where: { id: ctx.user.sub },
-              select: { bvnVerified: true },
+              select: { bvnVerified: true, ninVerified: true },
             });
 
             // Create the loan
@@ -145,7 +159,7 @@ export const POST = withAuth(
             // Sensitive identifiers are stored encrypted. A BVN confirmed through Mono is never
             // overwritten by a typed-in value.
             if (data.bvn && !applicant?.bvnVerified) userUpdate.bvn = encryptField(data.bvn);
-            if (data.ninNumber) userUpdate.ninNumber = encryptField(data.ninNumber);
+            if (data.ninNumber && !applicant?.ninVerified) userUpdate.ninNumber = encryptField(data.ninNumber);
             if (data.bankName) userUpdate.bankName = data.bankName;
             if (data.bankAccountNumber) userUpdate.bankAccountNumber = encryptField(data.bankAccountNumber);
             if (data.bankAccountName) userUpdate.bankAccountName = data.bankAccountName;
@@ -167,6 +181,8 @@ export const POST = withAuth(
                   email: g.email || null,
                   phone: g.phone,
                   relationship: g.relationship,
+                  kind: g.kind ?? null,
+                  jobType: g.kind === 'professional' ? g.jobType ?? null : null,
                   status: 'invited',
                 })),
               });

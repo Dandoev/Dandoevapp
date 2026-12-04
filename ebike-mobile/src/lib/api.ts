@@ -60,3 +60,18 @@ export function assetUrl(path: string | null | undefined): string | null {
   if (/^https?:\/\//.test(path)) return path;
   return `${API_BASE}${path.startsWith('/') ? path : `/${path}`}`;
 }
+
+/** Multipart upload (photos as { uri, name, type }). Same errors as api(). */
+export async function apiForm<T = any>(path: string, form: FormData): Promise<T> {
+  const token = await accessToken();
+  if (!token) throw new ApiError('Your session has ended. Please sign in again.', 401);
+  let res: Response;
+  try {
+    res = await fetch(apiUrl(path), { method: 'POST', headers: { Authorization: `Bearer ${token}`, 'User-Agent': userAgent }, body: form });
+  } catch {
+    throw new ApiError("We couldn't reach DandoEV. Check your connection and try again.", 0, true);
+  }
+  const json = await res.json().catch(() => ({}));
+  if (!res.ok) throw new ApiError(json.error || json.message || 'Something went wrong. Please try again.', res.status, false, json.code);
+  return json as T;
+}

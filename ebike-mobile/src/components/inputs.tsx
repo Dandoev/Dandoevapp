@@ -1,8 +1,8 @@
 import React from 'react';
-import { Modal, Pressable, StyleSheet, Text, View, SafeAreaView } from 'react-native';
+import { Modal, Pressable, StyleSheet, Text, View } from 'react-native';
 import { Check, Delete } from 'lucide-react-native';
 import { font, radius, useTheme } from '../theme';
-import { STROKE } from './ui';
+import { SafeBottom, STROKE } from './ui';
 
 /* ------------------------------------------------------------- Code boxes */
 
@@ -64,12 +64,12 @@ export function Sheet({ visible, onClose, children, dismissable = true }: {
       <View style={{ flex: 1, justifyContent: 'flex-end' }}>
         <Pressable style={[StyleSheet.absoluteFill, { backgroundColor: 'rgba(8,9,24,0.48)' }]} onPress={dismissable ? onClose : undefined} accessibilityLabel="Close" />
         <View style={{ backgroundColor: c.surface, borderTopLeftRadius: radius.sheet, borderTopRightRadius: radius.sheet }}>
-          <SafeAreaView>
+          <SafeBottom>
             <View style={{ alignItems: 'center', paddingTop: 10 }}>
               <View style={{ width: 38, height: 5, borderRadius: 3, backgroundColor: c.line }} />
             </View>
             <View style={{ paddingHorizontal: 22, paddingTop: 18, paddingBottom: 26 }}>{children}</View>
-          </SafeAreaView>
+          </SafeBottom>
         </View>
       </View>
     </Modal>

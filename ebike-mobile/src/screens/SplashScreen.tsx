@@ -1,9 +1,9 @@
 import React, { useEffect, useRef } from 'react';
 import { Animated, Image, StatusBar, StyleSheet, Text, View } from 'react-native';
 import { HeroBackground } from '../components/ui';
-import { font } from '../theme';
+import { font, heroBase } from '../theme';
 
-/** 3.1 Splash — app icon on the Night gradient, held only while the app loads. */
+/** 3.1 Splash — app icon on the soft-black hero, held only while the app loads. */
 export default function SplashScreen() {
   const fade = useRef(new Animated.Value(0)).current;
 
@@ -27,7 +27,7 @@ export default function SplashScreen() {
 }
 
 const styles = StyleSheet.create({
-  container: { flex: 1, backgroundColor: '#0E0F2A' },
+  container: { flex: 1, backgroundColor: heroBase },
   center: { flex: 1, alignItems: 'center', justifyContent: 'center' },
   icon: {
     width: 104, height: 104, borderRadius: 26, backgroundColor: '#FFFFFF', alignItems: 'center', justifyContent: 'center',

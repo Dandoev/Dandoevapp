@@ -2,14 +2,14 @@
   "expo": {
     "name": "DandoEV",
     "slug": "ebike-mobile",
-    "version": "1.0.2",
+    "version": "1.1.2",
     "orientation": "portrait",
     "icon": "./assets/icon.png",
     "userInterfaceStyle": "automatic",
     "splash": {
       "image": "./assets/splash-icon.png",
       "resizeMode": "contain",
-      "backgroundColor": "#0E0F2A"
+      "backgroundColor": "#1C1C1F"
     },
     "ios": {
       "supportsTablet": true,
@@ -64,7 +64,8 @@
           "defaultChannel": "default",
           "mode": "production"
         }
-      ]
+      ],
+      "./plugins/with-ui-scene"
     ],
     "scheme": "dandoev"
   }

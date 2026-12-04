@@ -3,15 +3,18 @@ import { z } from 'zod';
 import { withAuth, withValidation, type ApiContext } from '@/lib/api-handler';
 import { checkRateLimit, rateLimitResponse } from '@/lib/rate-limiter';
 import { getKycProgress, stageBlockedReason } from '@/lib/kyc-levels';
-import { encryptField } from '@/lib/field-encryption';
+import { decryptField, encryptField } from '@/lib/field-encryption';
 import { bytidReference, createLivenessSession, BytidError } from '@/lib/bytid';
 import { bytidLevel2Enabled, finishBytidLevel2, LEVEL2_CHECKS_PER_DAY } from '@/lib/bytid-level2';
 import prisma from '@/lib/prisma';
 import logger from '@/lib/logger';
 
 const startSchema = z.object({
-  nin: z.string().trim().regex(/^\d{11}$/, 'Enter your 11-digit NIN.'),
+  // Optional: the NIN saved (and verified) at Level 1 is used when it isn't sent.
+  nin: z.string().trim().regex(/^\d{11}$/, 'Enter your 11-digit NIN.').optional(),
   consent: z.literal(true, { message: 'Please agree to the NIN and face check.' }),
+  /** 'app': come back to the mobile app (dandoev://kyc-selfie-done) instead of the website. */
+  returnTo: z.enum(['web', 'app']).optional(),
 });
 
 type StartContext = ApiContext & { validatedBody: z.infer<typeof startSchema> };
@@ -22,13 +25,18 @@ export const GET = withAuth(async () => {
 });
 
 /**
- * POST /api/kyc/bytid/liveness  { nin, consent: true }
+ * POST /api/kyc/bytid/liveness  { nin?, consent: true, returnTo? }
  * Starts Level 2: returns the Bytid page where the customer does the live selfie.
  */
 export const POST = withAuth(
   withValidation(startSchema, async (_req: NextRequest, ctx: StartContext) => {
     const userId = ctx.user.sub;
-    const { nin } = ctx.validatedBody;
+    let nin = ctx.validatedBody.nin;
+    if (!nin) {
+      const saved = await prisma.user.findUnique({ where: { id: userId }, select: { ninNumber: true } });
+      try { nin = saved?.ninNumber ? decryptField(saved.ninNumber) : undefined; } catch { nin = undefined; }
+      if (!nin || !/^\d{11}$/.test(nin)) return NextResponse.json({ error: 'Please add your NIN first (Level 1).' }, { status: 400 });
+    }
     const log = logger.child({ requestId: ctx.requestId, route: 'kyc/bytid/liveness', userId });
 
     if (!(await bytidLevel2Enabled())) {
@@ -58,7 +66,8 @@ export const POST = withAuth(
 
     try {
       const appUrl = (process.env.NEXT_PUBLIC_APP_URL || '').replace(/\/+$/, '');
-      const session = await createLivenessSession(bytidReference('l2', job.id), `${appUrl}/bnpl/kyc?selfie=done`);
+      const back = ctx.validatedBody.returnTo === 'app' ? `${appUrl}/app-return?to=kyc-selfie-done` : `${appUrl}/bnpl/kyc?selfie=done`;
+      const session = await createLivenessSession(bytidReference('l2', job.id), back);
       if (!session.url) throw new BytidError('Bytid did not return a liveness link', 502);
       await prisma.smileIdJob.update({ where: { id: job.id }, data: { livenessSessionId: session.id } });
 

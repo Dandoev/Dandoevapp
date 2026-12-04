@@ -2,7 +2,7 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 // A fake database: each test describes one customer's situation.
 const db = {
-  user: null as null | { bvnVerified: boolean; ninNumber: string | null },
+  user: null as null | { bvnVerified: boolean; ninNumber: string | null; ninVerified?: boolean },
   riders: [] as any[],
   bvn: null as any,
   docs: [] as { type: string; verificationStatus: 'pending' | 'verified' | 'rejected' }[],
@@ -41,8 +41,8 @@ describe('verification journey: rider → Level 1 → Level 2 → Level 3', () =
     const p = await getKycProgress('u1');
     expect(p.nextStep).toBe('rider');
     expect(p.verifiedLevel).toBe(0);
-    expect(stageBlockedReason(p, 'level1')).toMatch(/rider verification/i);
-    expect(stageBlockedReason(p, 'level2')).toMatch(/rider verification/i);
+    expect(stageBlockedReason(p, 'level1')).toMatch(/delivery company/i);
+    expect(stageBlockedReason(p, 'level2')).toMatch(/delivery company/i);
   });
 
   it('a submitted (pending) rider verification unlocks Level 1 but not Level 2', async () => {
@@ -62,9 +62,36 @@ describe('verification journey: rider → Level 1 → Level 2 → Level 3', () =
     expect(p.nextStep).toBe('rider');
   });
 
+  it('Level 1 is the BVN; the NIN belongs to Level 2', async () => {
+    db.riders = [rider('verified')];
+    db.user = { bvnVerified: true, ninNumber: null, ninVerified: false };
+    const p = await getKycProgress('u1');
+    expect(p.level1).toMatchObject({ state: 'verified', bvn: 'verified', nin: 'not_started' });
+    expect(p.level2.state).toBe('not_started');
+    expect(p.nextStep).toBe('level2');
+  });
+
+  it('a NIN on its own does not submit Level 2: the selfie is needed', async () => {
+    db.riders = [rider('verified')];
+    db.user = { bvnVerified: true, ninNumber: 'enc:v1:x', ninVerified: true };
+    const p = await getKycProgress('u1');
+    expect(p.level2.state).toBe('not_started');
+    expect(p.nextStep).toBe('level2');
+    expect(stageBlockedReason(p, 'level3')).toMatch(/NIN and take your selfie/);
+  });
+
+  it('a Bytid live selfie matched to the NIN completes Level 2 without an ID card photo', async () => {
+    db.riders = [rider('verified')];
+    db.user = { bvnVerified: true, ninNumber: 'enc:v1:x', ninVerified: true };
+    db.smile = { status: 'clear', submittedAt: new Date(), reviewOutcome: null, provider: 'bytid' };
+    const p = await getKycProgress('u1');
+    expect(p.level2).toMatchObject({ state: 'verified', selfie: 'verified', idDocument: 'not_started' });
+    expect(p.verifiedLevel).toBe(2);
+  });
+
   it('Level 1 is verified once the BVN check passes', async () => {
     db.riders = [rider('verified')];
-    db.user = { bvnVerified: true, ninNumber: null };
+    db.user = { bvnVerified: true, ninNumber: null, ninVerified: false };
     const p = await getKycProgress('u1');
     expect(p.level1.state).toBe('verified');
     expect(p.verifiedLevel).toBe(1);
@@ -82,8 +109,9 @@ describe('verification journey: rider → Level 1 → Level 2 → Level 3', () =
 
   it('Smile ID "clear" completes all of Level 2 at once', async () => {
     db.riders = [rider('verified')];
-    db.user = { bvnVerified: true, ninNumber: 'enc:v1:x' };
+    db.user = { bvnVerified: true, ninNumber: 'enc:v1:x', ninVerified: true };
     db.smile = { status: 'clear', submittedAt: new Date(), reviewOutcome: null };
+    db.docs = [{ type: 'national_id', verificationStatus: 'verified' }];
     const p = await getKycProgress('u1');
     expect(p.level2).toMatchObject({ state: 'verified', nin: 'verified', idDocument: 'verified', selfie: 'verified', method: 'smile_id' });
     expect(p.verifiedLevel).toBe(2);
@@ -92,8 +120,9 @@ describe('verification journey: rider → Level 1 → Level 2 → Level 3', () =
 
   it('a Bytid live selfie + NIN match completes Level 2 and is labelled as Bytid', async () => {
     db.riders = [rider('verified')];
-    db.user = { bvnVerified: true, ninNumber: 'enc:v1:x' };
+    db.user = { bvnVerified: true, ninNumber: 'enc:v1:x', ninVerified: true };
     db.smile = { status: 'clear', submittedAt: new Date(), reviewOutcome: null, provider: 'bytid' };
+    db.docs = [{ type: 'national_id', verificationStatus: 'verified' }];
     const p = await getKycProgress('u1');
     expect(p.level2).toMatchObject({ state: 'verified', method: 'bytid' });
     expect(p.verifiedLevel).toBe(2);
@@ -101,8 +130,9 @@ describe('verification journey: rider → Level 1 → Level 2 → Level 3', () =
 
   it('a Bytid result waiting for staff counts as submitted', async () => {
     db.riders = [rider('verified')];
-    db.user = { bvnVerified: true, ninNumber: null };
+    db.user = { bvnVerified: true, ninNumber: null, ninVerified: true };
     db.smile = { status: 'attention', submittedAt: new Date(), reviewOutcome: null, provider: 'bytid' };
+    db.docs = [{ type: 'national_id', verificationStatus: 'pending' }];
     const p = await getKycProgress('u1');
     expect(p.level2.state).toBe('pending');
     expect(stageBlockedReason(p, 'level3')).toBeNull();
@@ -110,16 +140,16 @@ describe('verification journey: rider → Level 1 → Level 2 → Level 3', () =
 
   it('a started-but-unfinished Smile ID check does not count', async () => {
     db.riders = [rider('verified')];
-    db.user = { bvnVerified: true, ninNumber: null };
+    db.user = { bvnVerified: true, ninNumber: null, ninVerified: true };
     db.smile = { status: 'initiated', submittedAt: null, reviewOutcome: null };
     const p = await getKycProgress('u1');
     expect(p.level2.state).toBe('not_started');
-    expect(stageBlockedReason(p, 'level3')).toMatch(/ID document and selfie/);
+    expect(stageBlockedReason(p, 'level3')).toMatch(/NIN and take your selfie/);
   });
 
   it('a failed Smile ID check falls back to manual upload', async () => {
     db.riders = [rider('verified')];
-    db.user = { bvnVerified: true, ninNumber: 'enc:v1:x' };
+    db.user = { bvnVerified: true, ninNumber: 'enc:v1:x', ninVerified: true };
     db.smile = { status: 'block', submittedAt: new Date(), reviewOutcome: null };
     expect((await getKycProgress('u1')).level2.state).toBe('rejected');
 
@@ -129,9 +159,9 @@ describe('verification journey: rider → Level 1 → Level 2 → Level 3', () =
     expect(p.level2.method).toBe('smile_id'); // still records that Smile ID was tried
   });
 
-  it('manual Level 2 needs NIN, ID and selfie all verified', async () => {
+  it('manual Level 2 needs the NIN and selfie verified', async () => {
     db.riders = [rider('verified')];
-    db.user = { bvnVerified: true, ninNumber: 'enc:v1:x' };
+    db.user = { bvnVerified: true, ninNumber: 'enc:v1:x', ninVerified: true };
     db.bvn = { status: 'verified', ninMatched: true };
     db.docs = [{ type: 'passport', verificationStatus: 'verified' }, { type: 'selfie', verificationStatus: 'pending' }];
     expect((await getKycProgress('u1')).level2.state).toBe('pending');
@@ -142,8 +172,9 @@ describe('verification journey: rider → Level 1 → Level 2 → Level 3', () =
 
   it('Level 3 is verified by a clean Bytid address check', async () => {
     db.riders = [rider('verified')];
-    db.user = { bvnVerified: true, ninNumber: 'enc:v1:x' };
+    db.user = { bvnVerified: true, ninNumber: 'enc:v1:x', ninVerified: true };
     db.smile = { status: 'clear', submittedAt: new Date(), reviewOutcome: null };
+    db.docs = [{ type: 'national_id', verificationStatus: 'verified' }];
     db.address = { status: 'verified', isFlagged: false, reviewOutcome: null };
     const p = await getKycProgress('u1');
     expect(p.level3).toMatchObject({ state: 'verified', method: 'visit' });
@@ -153,8 +184,9 @@ describe('verification journey: rider → Level 1 → Level 2 → Level 3', () =
 
   it('a flagged visit waits for staff; approval completes Level 3', async () => {
     db.riders = [rider('verified')];
-    db.user = { bvnVerified: true, ninNumber: 'enc:v1:x' };
+    db.user = { bvnVerified: true, ninNumber: 'enc:v1:x', ninVerified: true };
     db.smile = { status: 'clear', submittedAt: new Date(), reviewOutcome: null };
+    db.docs = [{ type: 'national_id', verificationStatus: 'verified' }];
     db.address = { status: 'verified', isFlagged: true, reviewOutcome: null };
     expect((await getKycProgress('u1')).level3.state).toBe('pending');
     db.address = { status: 'verified', isFlagged: true, reviewOutcome: 'approved' };
@@ -163,8 +195,9 @@ describe('verification journey: rider → Level 1 → Level 2 → Level 3', () =
 
   it('"unable to verify" asks the customer to rebook or upload a bill', async () => {
     db.riders = [rider('verified')];
-    db.user = { bvnVerified: true, ninNumber: 'enc:v1:x' };
+    db.user = { bvnVerified: true, ninNumber: 'enc:v1:x', ninVerified: true };
     db.smile = { status: 'clear', submittedAt: new Date(), reviewOutcome: null };
+    db.docs = [{ type: 'national_id', verificationStatus: 'verified' }];
     db.address = { status: 'unable_to_verify', isFlagged: false, reviewOutcome: null };
     expect((await getKycProgress('u1')).level3.state).toBe('needs_info');
 
@@ -174,7 +207,7 @@ describe('verification journey: rider → Level 1 → Level 2 → Level 3', () =
 
   it('levels count only in order: Level 3 without Level 2 is still verified level 1', async () => {
     db.riders = [rider('verified')];
-    db.user = { bvnVerified: true, ninNumber: null };
+    db.user = { bvnVerified: true, ninNumber: null, ninVerified: true };
     db.address = { status: 'verified', isFlagged: false, reviewOutcome: null };
     expect((await getKycProgress('u1')).verifiedLevel).toBe(1);
   });

@@ -1,11 +1,12 @@
 // ============================================================
 // Verification journey
-//   Step 0  Rider verification — works for a delivery / ride-hailing platform
-//   Level 1 BVN                — Mono BVN lookup (one-time code)
-//   Level 2 Identity           — NIN + live selfie face match (Smile ID, or Bytid until Smile ID
-//                                is set up), or NIN + government ID + selfie reviewed by staff
-//   Level 3 Proof of address   — Bytid address check with phone location, or a utility bill /
-//                                bank statement under 3 months old reviewed by staff
+// What the customer sees:
+//   Level 1  Delivery company + BVN — key 'rider' (company and screenshots) and key 'level1' (BVN
+//            looked up with Bytid, name must match the account)
+//   Level 2  NIN + live selfie       — the NIN is looked up with Bytid, then the live selfie is matched
+//            to the NIN photo. That match is the ID check, so no ID card photo is needed.
+//   Level 3  Proof of address        — a utility bill / bank statement under 3 months old, checked by
+//            Bytid against the sign-up address (or a Bytid address check)
 // Each stage opens only after the previous one has been submitted, so customers
 // can't skip ahead; the loan decision uses the verified level.
 // ============================================================
@@ -34,7 +35,7 @@ export interface KycProgress {
     state: StepState;
     platforms: { platform: string; state: StepState; expiresAt: string | null; rejectionReason: string | null }[];
   };
-  level1: { state: StepState };
+  level1: { state: StepState; bvn: StepState; nin: StepState };
   level2: { state: StepState; nin: StepState; idDocument: StepState; selfie: StepState; method: 'smile_id' | 'bytid' | 'manual' | null };
   level3: { state: StepState; method: 'visit' | 'document' | null };
   /** Highest level fully verified, in order (0 = none). */
@@ -63,7 +64,7 @@ export async function getKycProgress(userId: string): Promise<KycProgress> {
   const now = new Date();
 
   const [user, riderVerifications, latestBvn, documents, latestSmile, latestAddress] = await Promise.all([
-    prisma.user.findUnique({ where: { id: userId }, select: { bvnVerified: true, ninNumber: true } }),
+    prisma.user.findUnique({ where: { id: userId }, select: { bvnVerified: true, ninNumber: true, ninVerified: true } }),
     prisma.riderVerification.findMany({
       where: { userId },
       orderBy: { createdAt: 'desc' },
@@ -111,14 +112,18 @@ export async function getKycProgress(userId: string): Promise<KycProgress> {
             ? 'rejected'
             : 'not_started';
 
-  // ---- Level 1: BVN ----
-  const level1: StepState = user?.bvnVerified
+  // ---- Level 1: BVN + NIN ----
+  const bvnState: StepState = user?.bvnVerified
     ? 'verified'
     : latestBvn?.status === 'review'
       ? 'pending'
       : latestBvn?.status === 'failed'
         ? 'rejected'
         : 'not_started';
+  // NIN: Bytid lookup at Level 1, or (older accounts) matched on the BVN record.
+  const ninState: StepState = user?.ninVerified || latestBvn?.ninMatched === true ? 'verified' : 'not_started';
+  // Level 1 is the BVN (the delivery company is the 'rider' step, shown in the same level).
+  const level1: StepState = bvnState;
 
   // ---- Level 2: NIN + ID + selfie ----
   // Preferred: an automatic check — NIN looked up with NIMC and the selfie matched to the
@@ -139,7 +144,7 @@ export async function getKycProgress(userId: string): Promise<KycProgress> {
   const manualSelfie = docState(latestOf(['selfie']));
   // NIN is verified when it matched the BVN record, or staff verified a national ID document.
   const manualNin: StepState =
-    latestBvn?.ninMatched === true || latestOf(['national_id']) === 'verified'
+    user?.ninVerified || latestBvn?.ninMatched === true || latestOf(['national_id']) === 'verified'
       ? 'verified'
       : latestBvn?.ninMatched === false
         ? 'rejected'
@@ -149,14 +154,16 @@ export async function getKycProgress(userId: string): Promise<KycProgress> {
 
   const useSmile = smile === 'verified' || smile === 'pending';
   const nin = useSmile ? smile : manualNin;
-  const idDocument = useSmile ? smile : manualId;
+  // The live selfie matched to the NIN photo is the ID check; an ID card photo is optional.
+  const idDocument = manualId;
   const selfie = useSmile ? smile : manualSelfie;
-  const manualStarted = manualId !== 'not_started' || manualSelfie !== 'not_started';
+  // Level 2 starts with the selfie: a NIN typed on its own doesn't count as submitted.
+  const manualStarted = manualSelfie !== 'not_started';
   const level2: StepState = useSmile
     ? smile
-    : smile === 'rejected' && !manualStarted
-      ? 'rejected'
-      : combine([manualNin, manualId, manualSelfie]);
+    : !manualStarted
+      ? smile === 'rejected' ? 'rejected' : 'not_started'
+      : combine([manualNin, manualSelfie]);
 
   // ---- Level 3: proof of address ----
   // Preferred: a Bytid address check from the customer's phone. Partial or negative results wait for staff.
@@ -203,7 +210,7 @@ export async function getKycProgress(userId: string): Promise<KycProgress> {
 
   return {
     rider: { state: riderState, platforms },
-    level1: { state: level1 },
+    level1: { state: level1, bvn: bvnState, nin: ninState },
     level2: {
       state: level2,
       nin,
@@ -226,14 +233,14 @@ export async function getKycProgress(userId: string): Promise<KycProgress> {
  */
 export function stageBlockedReason(progress: KycProgress, stage: 'level1' | 'level2' | 'level3'): string | null {
   if (!isSubmitted(progress.rider.state)) {
-    return 'Please complete rider verification first.';
+    return 'Please choose your delivery company first (Level 1).';
   }
   if (stage === 'level1') return null;
-  if (!isSubmitted(progress.level1.state)) return 'Please verify your BVN (Level 1) first.';
+  if (!isSubmitted(progress.level1.state)) return 'Please add your BVN first (Level 1).';
   if (stage === 'level2') return null;
-  // Level 3 needs Level 2 submitted: NIN plus ID and selfie uploaded.
-  if (!isSubmitted(progress.level2.idDocument) || !isSubmitted(progress.level2.selfie)) {
-    return 'Please upload your ID document and selfie (Level 2) first.';
+  // Level 3 needs Level 2 submitted: NIN and the live selfie.
+  if (!isSubmitted(progress.level2.nin) || !isSubmitted(progress.level2.selfie)) {
+    return 'Please add your NIN and take your selfie first (Level 2).';
   }
   return null;
 }

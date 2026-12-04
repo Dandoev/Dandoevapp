@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import { readDraft, writeDraft } from '../lib/resume';
 import { TabContext } from '../tabs';
-import { Pressable, SafeAreaView, StyleSheet, Text, View } from 'react-native';
+import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { Bike, House, Lock, Receipt, User, LucideIcon } from 'lucide-react-native';
 import { font, useTheme } from '../theme';
 import { TabName, useIsVisible, useParams, VisibleContext } from '../navigation';
@@ -11,6 +11,7 @@ import PaymentsScreen from './PaymentsScreen';
 import SavingsScreen from './SavingsScreen';
 import ProfileScreen from './ProfileScreen';
 import { SecurityCheck } from '../components/SecurityCheck';
+import { SafeBottom } from '../components/ui';
 
 const TABS: { name: TabName; icon: LucideIcon; screen: React.ComponentType }[] = [
   { name: 'Home', icon: House, screen: HomeScreen },
@@ -51,7 +52,7 @@ function TabBar({ tab, onSelect }: { tab: TabName; onSelect: (t: TabName) => voi
   const c = useTheme();
   return (
     <View style={{ backgroundColor: c.tabBar, borderTopWidth: 1, borderTopColor: c.line2 }}>
-      <SafeAreaView>
+      <SafeBottom>
         <View style={{ flexDirection: 'row', paddingTop: 9, paddingBottom: 6, paddingHorizontal: 6 }} accessibilityRole="tablist">
           {TABS.map(t => {
             const on = t.name === tab;
@@ -65,7 +66,7 @@ function TabBar({ tab, onSelect }: { tab: TabName; onSelect: (t: TabName) => voi
             );
           })}
         </View>
-      </SafeAreaView>
+      </SafeBottom>
     </View>
   );
 }

@@ -25,14 +25,22 @@ export const GET = withRoles(['super_admin', 'finance_admin', 'compliance_office
     phone: g.phone,
     email: g.email,
     relationship: g.relationship,
-    kind: guarantorKind(g.relationship),
+    kind: guarantorKind(g),
+    jobType: g.jobType,
     occupation: g.occupation,
     status: g.status,
     invitedAt: g.invitedAt,
     respondedAt: g.respondedAt,
     inviteExpired: g.status === 'invited' && !!g.inviteExpiresAt && g.inviteExpiresAt < new Date(),
     inviteLink: g.status === 'invited' && g.inviteToken ? inviteUrl(g.inviteToken) : null,
+    address: g.address,
+    ninLast4: g.ninLast4,
+    ninVerified: g.ninVerified,
+    ninNameOnRecord: g.ninNameOnRecord,
+    addressProofStatus: g.addressProofStatus,
     idDocument: await viewableUrl(g.idDocumentUrl).catch(() => null),
+    addressProof: await viewableUrl(g.addressProofUrl).catch(() => null),
+    workplaceProof: await viewableUrl(g.workplaceProofUrl).catch(() => null),
   })));
 
   return NextResponse.json({ success: true, data: { guarantorsVerified: loan.guarantorsVerified, guarantors, mandate: mandateView(mandate) } });

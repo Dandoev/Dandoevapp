@@ -9,6 +9,7 @@ import { useAccount } from '../lib/account';
 import { naira, shortDate, time } from '../lib/format';
 import { loanStatus, repaymentStatus } from '../lib/status';
 import type { Repayment } from '../lib/types';
+import DirectDebitCard from '../components/DirectDebitCard';
 
 /** 3.9 My plan — ring, next payment and the start of the schedule. */
 export default function PaymentsScreen() {
@@ -83,6 +84,8 @@ export default function PaymentsScreen() {
                 <Button title="Pay now" onPress={() => nav.push('PayNow', { loan, repayment: next })} style={{ height: 46, marginTop: 14, borderRadius: 13 }} />
               </Card>
             ) : null}
+
+            <DirectDebitCard />
 
             <View style={{ flexDirection: 'row', alignItems: 'center', marginTop: 12 }}>
               <T v="headline" style={{ flex: 1 }}>Schedule</T>

@@ -4,8 +4,10 @@ import { useCallback, useEffect, useState } from 'react';
 
 type G = {
     id: string; fullName: string; phone: string | null; email: string | null; relationship: string | null;
-    kind: 'civil_servant' | 'family_member'; occupation: string | null; status: string;
+    kind: 'family_friend' | 'professional'; jobType: string | null; occupation: string | null; status: string;
     invitedAt: string | null; respondedAt: string | null; inviteExpired: boolean; inviteLink: string | null; idDocument: string | null;
+    address: string | null; ninLast4: string | null; ninVerified: boolean; ninNameOnRecord: string | null; addressProofStatus: string | null;
+    addressProof: string | null; workplaceProof: string | null;
 };
 type Data = { guarantorsVerified: boolean; guarantors: G[]; mandate: { status: string; bankName: string | null; accountLast4: string | null } | null };
 
@@ -46,15 +48,19 @@ export default function GuarantorReview({ loanId, onChange }: { loanId: string; 
                     {data.guarantors.map(g => (
                         <div key={g.id} style={{ display: 'flex', justifyContent: 'space-between', gap: '0.75rem', flexWrap: 'wrap', padding: '0.5rem 0', borderBottom: '1px solid var(--gray-100)' }}>
                             <div>
-                                <strong>{g.fullName}</strong> <span style={{ color: 'var(--gray-500)' }}>· {g.relationship || (g.kind === 'civil_servant' ? 'Civil servant' : 'Family')}{g.occupation ? ` · ${g.occupation}` : ''}</span>
+                                <strong>{g.fullName}</strong> <span style={{ color: 'var(--gray-500)' }}>· {g.kind === 'professional' ? `Working person${g.jobType ? ` (${g.jobType})` : ''}` : 'Family / friend'}{g.relationship ? ` · ${g.relationship}` : ''}{g.occupation ? ` · ${g.occupation}` : ''}</span>
                                 <div style={{ color: 'var(--gray-500)', fontSize: 'var(--text-xs)' }}>
                                     {[g.phone, g.email].filter(Boolean).join(' · ')}
+                                    {g.address ? ` · ${g.address}` : ''}
                                     {g.respondedAt ? ` · answered ${new Date(g.respondedAt).toLocaleDateString('en-NG')}` : g.invitedAt ? ` · invited ${new Date(g.invitedAt).toLocaleDateString('en-NG')}` : ' · invite not sent'}
                                 </div>
                             </div>
                             <div className="flex items-center gap-2" style={{ flexWrap: 'wrap' }}>
                                 <span className={`badge badge-${badge[g.status] ?? 'info'}`}>{g.inviteExpired ? 'Link expired' : g.status}</span>
-                                {g.idDocument && <a href={g.idDocument} target="_blank" rel="noreferrer" style={{ color: 'var(--primary)', fontWeight: 600 }}>View {g.kind === 'civil_servant' ? 'work ID' : 'ID'}</a>}
+                                {g.status === 'accepted' && <span className={`badge badge-${g.ninVerified ? 'success' : 'warning'}`} title={g.ninNameOnRecord ?? undefined}>{g.ninVerified ? `NIN ✓ ••${g.ninLast4 ?? ''}` : 'NIN not checked'}</span>}
+                                {g.addressProof && <a href={g.addressProof} target="_blank" rel="noreferrer" style={{ color: 'var(--primary)', fontWeight: 600 }}>Address proof{g.addressProofStatus ? ` (${g.addressProofStatus})` : ''}</a>}
+                                {g.workplaceProof && <a href={g.workplaceProof} target="_blank" rel="noreferrer" style={{ color: 'var(--primary)', fontWeight: 600 }}>Workplace proof</a>}
+                                {g.idDocument && <a href={g.idDocument} target="_blank" rel="noreferrer" style={{ color: 'var(--primary)', fontWeight: 600 }}>View ID</a>}
                                 {g.status === 'invited' && <button className="btn btn-outline btn-sm" disabled={busy} onClick={() => act({ action: 'resend', guarantorId: g.id }, 'Invite sent again.')}>Resend invite</button>}
                                 {g.inviteLink && <button className="btn btn-ghost btn-sm" onClick={() => navigator.clipboard.writeText(g.inviteLink!).then(() => alert('Link copied.'))}>Copy link</button>}
                             </div>
@@ -67,7 +73,7 @@ export default function GuarantorReview({ loanId, onChange }: { loanId: string; 
                         {data.guarantorsVerified
                             ? <button className="btn btn-ghost btn-sm" disabled={busy} onClick={() => act({ action: 'unverify' })}>Undo verified</button>
                             : <button className="btn btn-primary btn-sm" disabled={busy || !data.guarantors.length || data.guarantors.some(g => g.status !== 'accepted')}
-                                onClick={() => confirm('Have you checked each guarantor’s ID? Mark them verified?') && act({ action: 'verify' })}>Mark guarantors verified</button>}
+                                onClick={() => confirm('Guarantors are verified automatically once each has accepted with a matching NIN. Mark them verified now anyway?') && act({ action: 'verify' })}>Mark guarantors verified</button>}
                     </div>
                 </div>
             )}

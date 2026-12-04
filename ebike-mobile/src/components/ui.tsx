@@ -1,16 +1,16 @@
 import React, { useState } from 'react';
 import {
   ActivityIndicator, Image, Platform, Pressable, RefreshControlProps, ScrollView, StatusBar,
-  StyleProp, StyleSheet, Text, TextInput, TextInputProps, TextStyle, View, ViewStyle, SafeAreaView,
+  StyleProp, StyleSheet, Text, TextInput, TextInputProps, TextStyle, View, ViewStyle,
 } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Svg, { Circle, Defs, RadialGradient, Rect, Stop } from 'react-native-svg';
 import { Check, ChevronLeft, ChevronRight, Eye, EyeOff, X, LucideIcon } from 'lucide-react-native';
-import { font, GUTTER, heroGradient, Palette, radius, type, useTheme } from '../theme';
+import { font, GUTTER, heroBase, heroGlow, Palette, radius, type, useTheme } from '../theme';
 import { assetUrl } from '../lib/api';
 import { useIsVisible } from '../navigation';
 
 export const STROKE = 1.6;
-const ANDROID_TOP = Platform.OS === 'android' ? StatusBar.currentHeight ?? 24 : 0;
 
 /* ------------------------------------------------------------------ Text */
 
@@ -74,18 +74,23 @@ export function Screen({ children, scroll = true, footer, tabBar, topBar, refres
 
 /** Pads content below the status bar / notch. */
 export function SafeTop({ children, style }: { children?: React.ReactNode; style?: StyleProp<ViewStyle> }) {
-  return (
-    <SafeAreaView style={style}>
-      <View style={{ paddingTop: ANDROID_TOP }}>{children}</View>
-    </SafeAreaView>
-  );
+  const insets = useSafeAreaInsets();
+  // Real notch / status-bar height on every phone (falls back to the Android status bar height).
+  const top = insets.top || (Platform.OS === 'android' ? StatusBar.currentHeight ?? 24 : 20);
+  return <View style={[{ paddingTop: top }, style]}>{children}</View>;
+}
+
+/** Pads content above the home indicator / Android navigation bar. */
+export function SafeBottom({ children, style, min = 0 }: { children?: React.ReactNode; style?: StyleProp<ViewStyle>; min?: number }) {
+  const insets = useSafeAreaInsets();
+  return <View style={[{ paddingBottom: Math.max(insets.bottom, min) }, style]}>{children}</View>;
 }
 
 function Footer({ children }: { children: React.ReactNode }) {
   const c = useTheme();
   return (
     <View style={{ backgroundColor: c.paper, paddingHorizontal: GUTTER, paddingTop: 12 }}>
-      <SafeAreaView><View style={{ paddingBottom: Platform.OS === 'android' ? 16 : 8, gap: 6 }}>{children}</View></SafeAreaView>
+      <SafeBottom min={16}><View style={{ paddingBottom: 8, gap: 6 }}>{children}</View></SafeBottom>
     </View>
   );
 }
@@ -487,18 +492,19 @@ export function Timeline({ steps }: { steps: TimelineStep[] }) {
 
 /* ------------------------------------------------------------------ Hero */
 
-/** The Night radial gradient used behind identity and money. */
+/** Soft black with a faint brand-blue glow from the top-right corner. */
 export function HeroBackground({ rounded = true }: { rounded?: boolean }) {
   return (
     <Svg style={[StyleSheet.absoluteFill]} preserveAspectRatio="none">
       <Defs>
-        <RadialGradient id="hero" cx="90%" cy="0%" rx="120%" ry="90%" fx="90%" fy="0%">
-          <Stop offset="0" stopColor={heroGradient[0]} />
-          <Stop offset="0.48" stopColor={heroGradient[1]} />
-          <Stop offset="1" stopColor={heroGradient[2]} />
+        <RadialGradient id="heroGlow" cx="92%" cy="0%" rx="110%" ry="85%" fx="92%" fy="0%">
+          <Stop offset="0" stopColor={heroGlow} stopOpacity={0.55} />
+          <Stop offset="0.55" stopColor={heroGlow} stopOpacity={0.12} />
+          <Stop offset="1" stopColor={heroGlow} stopOpacity={0} />
         </RadialGradient>
       </Defs>
-      <Rect x="0" y="0" width="100%" height="100%" fill="url(#hero)" rx={rounded ? 0 : 0} />
+      <Rect x="0" y="0" width="100%" height="100%" fill={heroBase} rx={rounded ? 0 : 0} />
+      <Rect x="0" y="0" width="100%" height="100%" fill="url(#heroGlow)" />
     </Svg>
   );
 }

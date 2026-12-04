@@ -101,7 +101,7 @@ export default function VerifyPhoneScreen() {
   };
 
   const top = <TopBar title={stepLabel ?? undefined} onBack={!setup && nav.canGoBack ? nav.back : undefined}
-    right={setup && stage !== 'done' ? <Text onPress={finish} style={{ fontFamily: font.medium, fontSize: 15, color: c.brandOnSurface }}>Later</Text> : undefined} />;
+    right={undefined} />; // the phone number is required at sign-up: no "Later"
 
   if (stage === 'loading') {
     return <Screen scroll={false} topBar={top}><View style={{ flex: 1, alignItems: 'center', justifyContent: 'center' }}><ActivityIndicator color={c.brandOnSurface} /></View></Screen>;

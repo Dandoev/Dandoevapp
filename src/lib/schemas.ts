@@ -82,6 +82,9 @@ export const createLoanSchema = z.object({
     email: z.string().email().optional(),
     phone: z.string().min(10).max(15).trim(),
     relationship: z.string().min(2).max(50).trim(),
+    /** one family member or friend, and one working person (civil servant, company staff…) */
+    kind: z.enum(['family_friend', 'professional']).optional(),
+    jobType: z.string().min(2).max(60).trim().optional(),
   })).optional(),
   // Documents
   documents: z.array(z.object({

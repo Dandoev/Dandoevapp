@@ -1,26 +1,24 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { z } from 'zod';
 import { withRoles, withValidation, type ApiContext } from '@/lib/api-handler';
-import { syncAddressLink } from '@/lib/bytid-address';
 import { enqueueNotification } from '@/lib/queue';
 import prisma from '@/lib/prisma';
 import logger from '@/lib/logger';
 
 const actionSchema = z.object({
-  action: z.enum(['approve', 'reject', 'refresh']),
+  action: z.enum(['approve', 'reject']),
   notes: z.string().max(1000).trim().optional(),
 });
 
 type Context = ApiContext & { validatedBody: z.infer<typeof actionSchema> };
 
 /**
- * PATCH /api/admin/address-verifications/[id]  { action: 'approve' | 'reject' | 'refresh', notes? }
- *   approve / reject — resolve a flagged (partial) or negative address result
- *   refresh          — fetch the latest status from Bytid (if a webhook was missed)
+ * PATCH /api/admin/address-verifications/[id]  { action: 'approve' | 'reject', notes? }
+ * Resolve a flagged or negative Mono address result.
  */
 export const PATCH = withRoles(
   ['super_admin', 'compliance_officer'],
-  withValidation(actionSchema, async (req: NextRequest, ctx: Context) => {
+  withValidation(actionSchema, async (_req: NextRequest, ctx: Context) => {
     const { id } = await ctx.params;
     const { action, notes } = ctx.validatedBody;
     const log = logger.child({ requestId: ctx.requestId, route: 'admin/address-verifications/[id]', verificationId: id });
@@ -28,13 +26,6 @@ export const PATCH = withRoles(
     try {
       const v = await prisma.addressVerification.findUnique({ where: { id } });
       if (!v) return NextResponse.json({ error: 'Address verification not found' }, { status: 404 });
-
-      if (action === 'refresh') {
-        if (!v.providerId || v.provider !== 'bytid') return NextResponse.json({ error: 'This request was never sent to Bytid.' }, { status: 409 });
-        await syncAddressLink(id, log);
-        const updated = await prisma.addressVerification.findUnique({ where: { id } });
-        return NextResponse.json({ success: true, data: updated });
-      }
 
       if (v.status === 'requested' || v.reviewOutcome) {
         return NextResponse.json({ error: 'This address check is not waiting for review.' }, { status: 409 });
@@ -68,14 +59,14 @@ export const PATCH = withRoles(
         message:
           action === 'approve'
             ? 'Your home address has been verified.'
-            : `We could not verify your address. ${notes ? notes + ' ' : ''}Please start the address check again or upload a utility bill.`,
+            : `We could not verify your address. ${notes ? notes + ' ' : ''}Please re-run the Mono address check or upload a utility bill.`,
         channels: ['push', 'email'],
       }).catch(() => null);
 
       return NextResponse.json({ success: true });
     } catch (error: any) {
       log.error({ error: error.message }, 'Address verification action failed');
-      return NextResponse.json({ error: action === 'refresh' ? 'Could not reach Bytid. Try again later.' : 'Failed to update the verification' }, { status: 500 });
+      return NextResponse.json({ error: 'Failed to update the verification' }, { status: 500 });
     }
   })
 );

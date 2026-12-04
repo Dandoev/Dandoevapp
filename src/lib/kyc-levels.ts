@@ -1,12 +1,12 @@
 // ============================================================
-// Unified KYC Verification (no levels)
+// Unified KYC Verification (no levels) — powered exclusively by Mono
 // Required only for Buy Now, Pay Later (BNPL). Outright buyers do not do KYC.
 // All KYC parts are completed together:
 //   1. Personal details  — name, verified phone, home address, date of birth (key 'details')
 //   2. Work details      — delivery company, month started, activity screenshot (key 'rider')
-//   3. Selfie & NIN      — live selfie matched to NIMC NIN (or manual ID + selfie) (key 'level2')
-//   4. BVN               — checked with Mono (key 'level1')
-//   5. Proof of address  — Bytid address check or utility bill / bank statement (key 'level3')
+//   3. Selfie & NIN      — Mono Prove live selfie + NIN check (or manual ID + selfie) (key 'level2')
+//   4. BVN               — Mono BVN lookup / iGree OTP (key 'level1')
+//   5. Proof of address  — Mono House Address lookup or utility bill / bank statement (key 'level3')
 // ============================================================
 import prisma from './prisma';
 import type { DocumentType } from '@prisma/client';
@@ -36,7 +36,7 @@ export interface KycProgress {
     platforms: { platform: string; state: StepState; expiresAt: string | null; rejectionReason: string | null }[];
   };
   level1: { state: StepState; bvn: StepState; nin: StepState };
-  level2: { state: StepState; nin: StepState; idDocument: StepState; selfie: StepState; method: 'smile_id' | 'bytid' | 'manual' | null };
+  level2: { state: StepState; nin: StepState; idDocument: StepState; selfie: StepState; method: 'mono' | 'manual' | null };
   level3: { state: StepState; method: 'visit' | 'document' | null };
   /** Highest level verified (legacy compatibility; 3 = all KYC verified). */
   verifiedLevel: 0 | 1 | 2 | 3;
@@ -248,7 +248,7 @@ export async function getKycProgress(userId: string): Promise<KycProgress> {
       selfie,
       method:
         useSmile || smile === 'rejected'
-          ? latestSmile?.provider === 'bytid' ? 'bytid' : 'smile_id'
+          ? 'mono'
           : manualStarted ? 'manual' : null,
     },
     level3: { state: level3, method: level3Method },

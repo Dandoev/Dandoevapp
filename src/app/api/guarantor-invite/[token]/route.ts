@@ -2,7 +2,8 @@ import { NextRequest, NextResponse } from 'next/server';
 import { checkRateLimit, rateLimitResponse, RATE_LIMITS } from '@/lib/rate-limiter';
 import { uploadPrivateFile, UploadRejectedError } from '@/lib/storage';
 import { guarantorKind } from '@/lib/guarantor-invites';
-import { bytidConfig, bytidReference, lookupFullName, lookupIdNumber, lookupNameMatches, verifyAddressDocument } from '@/lib/bytid';
+import { lookupNin, monoEnabled, ninFullName } from '@/lib/mono';
+import { namesMatch } from '@/lib/bvn-matching';
 import { encryptField } from '@/lib/field-encryption';
 import { enqueueNotification } from '@/lib/queue';
 import { frequencyOf } from '@/lib/loan-terms';
@@ -119,25 +120,33 @@ export async function POST(req: NextRequest, { params }: Params) {
   if (form.get('consent') !== 'true') errors.consent = 'Please agree to the guarantor terms.';
   if (Object.keys(errors).length) return NextResponse.json({ error: Object.values(errors)[0], fields: errors }, { status: 422 });
 
-  // ---- NIN: checked automatically with Bytid, name must match ----
+  // ---- NIN: checked automatically with Mono, name must match ----
   const [firstName, ...rest] = fullName.split(/\s+/);
   const lastName = rest[rest.length - 1] ?? '';
   let ninVerified = false;
   let ninNameOnRecord: string | null = null;
-  if ((await bytidConfig()).enabled) {
+  if (await monoEnabled()) {
     const ninLimit = await checkRateLimit(`ginvite-nin:${g.id}`, { maxRequests: 4, windowSeconds: 86_400 });
     if (!ninLimit.allowed) return rateLimitResponse(ninLimit);
     try {
-      const r = await lookupIdNumber('nin', { idNumber: nin, reference: bytidReference('gnin', `${g.id.slice(0, 12)}${Date.now()}`), firstName, lastName });
-      if (r.status === 'failed') return NextResponse.json({ error: 'The NIN office is not answering right now. Please try again in a few minutes.' }, { status: 503 });
-      if (r.status === 'not_found') return NextResponse.json({ error: "We couldn't find this NIN. Check the 11 numbers.", fields: { nin: "We couldn't find this NIN." } }, { status: 422 });
-      ninNameOnRecord = lookupFullName(r);
-      if (!lookupNameMatches(r, firstName, lastName)) {
+      const r = await lookupNin(nin);
+      if (!r) return NextResponse.json({ error: "We couldn't find this NIN. Check the 11 numbers.", fields: { nin: "We couldn't find this NIN." } }, { status: 422 });
+      ninNameOnRecord = ninFullName(r);
+      const parts = ninNameOnRecord.split(/\s+/);
+      const matched = namesMatch(
+        { firstName, lastName },
+        {
+          first_name: r.first_name ?? r.firstname ?? parts[0],
+          middle_name: r.middle_name ?? r.middlename,
+          last_name: r.last_name ?? r.surname ?? (parts.length > 1 ? parts[parts.length - 1] : undefined),
+        }
+      );
+      if (!matched) {
         return NextResponse.json({ error: 'The name on this NIN is not the name you typed. Type your name exactly as it is on your NIN.', fields: { fullName: 'Not the same as the name on your NIN.' } }, { status: 422 });
       }
       ninVerified = true;
     } catch (err) {
-      log.error({ error: (err as Error).message }, 'Guarantor NIN check failed');
+      log.error({ error: (err as Error).message }, 'Guarantor Mono NIN check failed');
       return NextResponse.json({ error: 'We could not check your NIN just now. Please try again in a few minutes.' }, { status: 503 });
     }
   }
@@ -162,24 +171,8 @@ export async function POST(req: NextRequest, { params }: Params) {
     return NextResponse.json({ error: 'We could not save your documents. Please try again.' }, { status: 503 });
   }
 
-  // ---- Proof of address: checked automatically with Bytid ----
-  let addressProofStatus: string | null = null;
-  if ((await bytidConfig()).enabled) {
-    try {
-      const r = await verifyAddressDocument({
-        frontImage: addressStored.buffer.toString('base64'), address, state, name: fullName, reference: bytidReference('gaddr', `${g.id.slice(0, 12)}${Date.now()}`),
-      });
-      addressProofStatus = r.status;
-      if (r.status === 'unreadable') {
-        return NextResponse.json({ error: 'The photo of your bill is not clear. Take it again in good light, with the whole page showing.', fields: { addressProof: 'Not clear. Take it again.' } }, { status: 422 });
-      }
-      if (r.status === 'failed' && r.checks?.recency === false) {
-        return NextResponse.json({ error: 'This bill is too old. Use one from the last 3 months.', fields: { addressProof: 'Too old.' } }, { status: 422 });
-      }
-    } catch (err) {
-      log.error({ error: (err as Error).message }, 'Guarantor address document check failed');
-    }
-  }
+  // ---- Proof of address stored for review ----
+  const addressProofStatus: string | null = 'pending';
 
   const done = await prisma.guarantor.updateMany({
     where: { id: g.id, status: 'invited' },

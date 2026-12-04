@@ -1243,10 +1243,10 @@ export default function AdminDashboard() {
                             ))}
                         </div>
 
-                        {/* ---- Bytid address checks needing a person ---- */}
+                        {/* ---- Mono address checks needing a person ---- */}
                         <h3 style={{ fontWeight: 700, marginBottom: '0.25rem' }}>Address checks needing review ({addressReviews.length})</h3>
                         <p style={{ fontSize: 'var(--text-sm)', color: 'var(--gray-500)', marginBottom: '1rem' }}>
-                            Bytid only partly matched the address, or the customer&apos;s phone wasn&apos;t at the address when they confirmed.
+                            Mono only partly matched the address, or could not verify it against the electricity meter.
                         </p>
                         <div className="flex flex-col gap-3" style={{ marginBottom: '2rem' }}>
                             {addressReviews.length === 0 && <div className="text-center py-6 text-gray-400">No address checks waiting.</div>}
@@ -1286,14 +1286,13 @@ export default function AdminDashboard() {
                                                 const notes = prompt('Reason (sent to the customer):');
                                                 if (notes) actOnAddress(a.id, 'reject', notes);
                                             }}>Reject</button>
-                                            <button className="btn btn-ghost btn-sm" onClick={() => actOnAddress(a.id, 'refresh')}>Refresh from Bytid</button>
                                         </div>
                                     </div>
                                 </div>
                             ))}
                         </div>
 
-                        {/* ---- Automatic face checks (Smile ID / Bytid) needing a person ---- */}
+                        {/* ---- Automatic face checks (Mono Prove) needing a person ---- */}
                         <h3 style={{ fontWeight: 700, marginBottom: '0.25rem' }}>Face checks needing review ({smileReviews.length})</h3>
                         <p style={{ fontSize: 'var(--text-sm)', color: 'var(--gray-500)', marginBottom: '1rem' }}>
                             The face match was borderline or medium risk, or the NIMC name or date of birth doesn&apos;t match the customer&apos;s profile or BVN. Compare the selfie with the NIMC photo.
@@ -1320,8 +1319,8 @@ export default function AdminDashboard() {
                                         <div>Name on BVN: <strong>{j.customer.bvnName || '—'}</strong></div>
                                         <div>Date of birth — NIMC: <strong>{j.nimcDob || '—'}</strong> · BVN: <strong>{j.customer.bvnDob || '—'}</strong> {j.dobMatched === false && <span className="badge badge-danger">Mismatch</span>}</div>
                                         {j.faceConfidence != null && <div>Face match score: <strong>{j.faceConfidence}</strong>{j.faceThreshold != null && <> (pass mark {j.faceThreshold})</>}</div>}
-                                        {j.provider === 'bytid' && <div>Live selfie: {j.livenessPassed ? <span className="badge badge-success">Passed{j.livenessScore != null ? ` (score ${j.livenessScore})` : ''}</span> : <span className="badge badge-danger">Not passed</span>}</div>}
-                                        {j.reason && <div style={{ color: 'var(--gray-500)', marginTop: '0.25rem' }}>{j.provider === 'bytid' ? 'Bytid' : 'Smile ID'} reason: {String(j.reason).replace(/_/g, ' ')}</div>}
+                                        <div>Live selfie: {j.livenessPassed ? <span className="badge badge-success">Passed{j.livenessScore != null ? ` (score ${j.livenessScore})` : ''}</span> : <span className="badge badge-danger">Not passed</span>}</div>
+                                        {j.reason && <div style={{ color: 'var(--gray-500)', marginTop: '0.25rem' }}>Mono reason: {String(j.reason).replace(/_/g, ' ')}</div>}
                                     </div>
                                     <div className="flex gap-2" style={{ alignItems: 'flex-start' }}>
                                         <button className="btn btn-success btn-sm" onClick={() => {

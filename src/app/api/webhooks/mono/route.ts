@@ -6,6 +6,7 @@ import logger from '@/lib/logger';
 import { applyMandateUpdate } from '@/lib/mandate-service';
 import { settleSuccessfulCharge } from '@/lib/payment-settlement';
 import { onAccountConnected, onAccountUpdated, onCreditworthiness } from '@/lib/credit-check';
+import { finishMonoProveJob } from '@/lib/mono-kyc';
 
 /**
  * POST /api/webhooks/mono
@@ -69,6 +70,23 @@ export async function POST(req: NextRequest) {
       }
 
       default:
+        if (event.event?.startsWith('mono.prove.')) {
+          const ref = event.data?.reference ? String(event.data.reference) : null;
+          const sid = event.data?.id ? String(event.data.id) : null;
+          const job = await prisma.smileIdJob.findFirst({
+            where: {
+              provider: 'mono',
+              OR: [...(ref ? [{ smileJobId: ref }] : []), ...(sid ? [{ livenessSessionId: sid }] : [])],
+            },
+            select: { id: true },
+          });
+          if (!job) {
+            log.warn({ event: event.event, ref, sid }, 'Mono Prove event for unknown job');
+            break;
+          }
+          await finishMonoProveJob(job.id, log, { ...event.data, event: event.event });
+          break;
+        }
         if (event.event?.startsWith('events.mandates.debit.')) {
           await handleDebitEvent(event.event, event.data, log);
           break;

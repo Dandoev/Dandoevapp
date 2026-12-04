@@ -1,10 +1,10 @@
 import React, { useEffect, useState } from 'react';
-import { ActivityIndicator, Alert, Text, View } from 'react-native';
+import { ActivityIndicator, Alert, KeyboardAvoidingView, Linking, Platform, Text, TextInput, View } from 'react-native';
 import * as WebBrowser from 'expo-web-browser';
-import { Camera, CircleCheck, ScanFace } from 'lucide-react-native';
-import { Banner, Button, Checkbox, IconTile, Note, Pad, Screen, StatusHeader, T, TopBar } from '../components/ui';
+import { Camera, CircleCheck, Phone, ScanFace } from 'lucide-react-native';
+import { Banner, Button, Checkbox, IconTile, Pad, Screen, StatusHeader, T, TopBar } from '../components/ui';
 import { StepDots } from '../components/kyc';
-import { font, useTheme } from '../theme';
+import { font, radius, useTheme } from '../theme';
 import { useNav, useParams } from '../navigation';
 import { api } from '../lib/api';
 import { advanceKyc } from '../lib/kycLimits';
@@ -16,8 +16,9 @@ const RETURN_URL = 'dandoev://kyc-selfie-done';
 type Stage = 'loading' | 'selfie' | 'done';
 
 /**
- * KYC step: a live selfie (facial recognition). Next the rider types their NIN and
- * it is matched to this selfie, then continues to the remaining KYC steps.
+ * KYC step: Selfie & NIN via Mono Prove.
+ * The rider enters their 11-digit NIN, opens Mono Prove's live selfie check, and returns
+ * once verified. Falls back to photo upload + Mono NIN Lookup if Prove is unavailable.
  */
 export default function KycLevel2Screen() {
   const c = useTheme();
@@ -26,6 +27,7 @@ export default function KycLevel2Screen() {
   const bike = params?.bike;
   const [stage, setStage] = useState<Stage>('loading');
   const [liveAvailable, setLiveAvailable] = useState(true);
+  const [nin, setNin] = useState('');
   const [consent, setConsent] = useState(false);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<{ tone: 'crit' | 'warn'; text: string } | null>(null);
@@ -33,30 +35,42 @@ export default function KycLevel2Screen() {
   const load = async () => {
     const [s, live] = await Promise.all([
       api<{ data: KycProgress }>('/api/kyc/status').then(r => r.data),
-      api<{ data: { enabled: boolean } }>('/api/kyc/bytid/liveness').then(r => r.data.enabled).catch(() => false),
+      api<{ data: { enabled: boolean } }>('/api/kyc/mono/liveness').then(r => r.data.enabled).catch(() => false),
     ]);
     setLiveAvailable(live);
-    // Selfie already matched to the NIN: continue to next incomplete KYC step.
-    if (s.level2.state === 'verified') { await advanceKyc(nav.replace, bike); return; }
+    if (s.level2.state === 'verified') {
+      await advanceKyc(nav.replace, bike);
+      return;
+    }
     setStage('selfie');
   };
-  useEffect(() => { load().catch(() => setStage('selfie')); }, []);
+  useEffect(() => { load().catch(() => setStage('selfie')); }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   const liveSelfie = async () => {
+    if (!/^\d{11}$/.test(nin)) {
+      setMessage({ tone: 'crit', text: 'Enter your 11-digit NIN first.' });
+      return;
+    }
     setBusy(true);
     setMessage(null);
     try {
-      const { data } = await api<{ data: { url: string } }>('/api/kyc/bytid/liveness', { method: 'POST', body: { consent: true, returnTo: 'app' } });
+      const { data } = await api<{ data: { url: string } }>('/api/kyc/mono/liveness', {
+        method: 'POST',
+        body: { nin, consent: true, returnTo: 'app' },
+      });
       await WebBrowser.openAuthSessionAsync(data.url, RETURN_URL);
-      const r = await api<{ data: { state: 'pending' | 'need_nin' | 'done'; status?: string; message?: string } }>('/api/kyc/bytid/liveness', { method: 'PATCH' });
-      if (r.data.state === 'need_nin') {
-        nav.replace('KycLevel1', { kind: 'nin', withSelfie: true, ...(bike ? { bike } : {}) }); // straight on: the selfie is kept for 30 minutes
-      } else if (r.data.state === 'pending') {
-        setMessage({ tone: 'warn', text: "You didn't finish the selfie. Tap the button to try again." });
+      const r = await api<{ data: { state: 'pending' | 'done'; status?: string; message?: string } }>('/api/kyc/mono/liveness', {
+        method: 'PATCH',
+      });
+      if (r.data.state === 'pending') {
+        setMessage({ tone: 'warn', text: "You didn't finish the Mono selfie check. Tap the button to continue." });
       } else if (r.data.status === 'clear' || r.data.status === 'attention') {
         await advanceKyc(nav.replace, bike);
       } else {
-        setMessage({ tone: 'crit', text: r.data.message || "Your face didn't match your NIN photo. Try again in good light, with nothing covering your face." });
+        setMessage({
+          tone: 'crit',
+          text: r.data.message || "Mono couldn't verify your selfie against your NIN. Try again in good light.",
+        });
       }
     } catch (e: any) {
       setMessage({ tone: 'crit', text: e.message });
@@ -65,7 +79,7 @@ export default function KycLevel2Screen() {
     }
   };
 
-  /** When the live check isn't switched on: a plain selfie photo. */
+  /** Fallback when Mono Prove is not switched on: take a selfie and look up NIN directly with Mono. */
   const photoSelfie = async () => {
     const p = await getPhoto('camera', { front: true });
     if (!p?.base64) return;
@@ -81,54 +95,132 @@ export default function KycLevel2Screen() {
   };
 
   if (stage === 'loading') {
-    return <Screen scroll={false} topBar={<TopBar onBack={nav.back} />}><View style={{ flex: 1, alignItems: 'center', justifyContent: 'center' }}><ActivityIndicator color={c.brandOnSurface} /></View></Screen>;
+    return (
+      <Screen scroll={false} topBar={<TopBar onBack={nav.back} />}>
+        <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center' }}>
+          <ActivityIndicator color={c.brandOnSurface} />
+        </View>
+      </Screen>
+    );
   }
 
   if (stage === 'done') {
     return (
-      <Screen topBar={<TopBar />} footer={<>
-        <Button title="Continue" onPress={() => advanceKyc(nav.replace, bike)} />
-        <Button variant="text" title="Later" onPress={nav.back} />
-      </>}>
+      <Screen
+        topBar={<TopBar />}
+        footer={
+          <>
+            <Button title="Continue" onPress={() => advanceKyc(nav.replace, bike)} />
+            <Button variant="text" title="Later" onPress={nav.back} />
+          </>
+        }
+      >
         <Pad style={{ paddingTop: 40 }}>
-          <StatusHeader icon={CircleCheck} tone="pos" title="Selfie and NIN done">Your face matches your NIN. Let&apos;s finish the rest of your KYC.</StatusHeader>
+          <StatusHeader icon={CircleCheck} tone="pos" title="Selfie and NIN done">
+            Your face and NIN were verified via Mono. Let&apos;s finish the rest of your KYC.
+          </StatusHeader>
         </Pad>
       </Screen>
     );
   }
 
-  const banner = message ? <View style={{ marginTop: 16 }}><Banner tone={message.tone}>{message.text}</Banner></View> : null;
+  const readyLive = /^\d{11}$/.test(nin) && consent;
 
   return (
-    <Screen topBar={<TopBar title="KYC · Selfie" onBack={nav.back} />}
-      footer={<Button icon={Camera} title={liveAvailable ? 'Start selfie' : 'Take a selfie'} loading={busy}
-        disabled={liveAvailable && !consent} onPress={liveAvailable ? liveSelfie : photoSelfie} />}>
-      <Pad>
-        <StepDots total={5} current={2} />
-        <IconTile icon={ScanFace} size={56} />
-        <T v="title1" style={{ marginTop: 18 }}>Take a selfie</T>
-        <T v="body" style={{ marginTop: 8 }}>
-          {liveAvailable ? 'Your camera opens. Look at the screen and do what it says (blink or turn your head).' : 'Your front camera opens. Take a clear photo of your face.'}
-        </T>
-        <View style={{ marginTop: 18, gap: 10 }}>
-          {['Stand in a bright place', 'Remove your cap, hat or glasses', 'Only your face, no one else'].map(tip => (
-            <View key={tip} style={{ flexDirection: 'row', gap: 10, alignItems: 'center' }}>
-              <CircleCheck size={20} color={c.pos} />
-              <Text style={{ fontFamily: font.medium, fontSize: 16, color: c.ink }}>{tip}</Text>
-            </View>
-          ))}
-        </View>
-        {banner}
-        {liveAvailable ? (
-          <View style={{ marginTop: 22 }}>
-            <Checkbox checked={consent} onChange={setConsent}>
-              <Text style={{ fontFamily: font.regular, fontSize: 14, lineHeight: 20, color: c.ink2 }}>
-                I agree that DandoEV checks my face, and matches it to the photo on my NIN record in the next step.
-              </Text>
-            </Checkbox>
+    <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
+      <Screen
+        topBar={<TopBar title="KYC · Selfie & NIN" onBack={nav.back} />}
+        footer={
+          <Button
+            icon={Camera}
+            title={liveAvailable ? 'Start Mono live selfie' : 'Take a selfie'}
+            loading={busy}
+            disabled={liveAvailable && !readyLive}
+            onPress={liveAvailable ? liveSelfie : photoSelfie}
+          />
+        }
+      >
+        <Pad>
+          <StepDots total={5} current={2} />
+          <IconTile icon={ScanFace} size={56} />
+          <T v="title1" style={{ marginTop: 18 }}>
+            {liveAvailable ? 'NIN & live selfie' : 'Take a selfie'}
+          </T>
+          <T v="body" style={{ marginTop: 8 }}>
+            {liveAvailable
+              ? 'Enter your 11-digit NIN and complete a quick live selfie through Mono Prove.'
+              : 'Your front camera opens. Take a clear photo of your face.'}
+          </T>
+
+          {liveAvailable ? (
+            <>
+              <TextInput
+                value={nin}
+                onChangeText={v => {
+                  setNin(v.replace(/\D/g, '').slice(0, 11));
+                  setMessage(null);
+                }}
+                keyboardType="number-pad"
+                maxLength={11}
+                placeholder="11-digit NIN"
+                placeholderTextColor={c.ink3}
+                accessibilityLabel="NIN number"
+                style={{
+                  marginTop: 18,
+                  height: 58,
+                  borderRadius: radius.tile,
+                  borderWidth: 1.5,
+                  borderColor: c.line,
+                  backgroundColor: c.surface,
+                  paddingHorizontal: 16,
+                  fontFamily: font.semibold,
+                  fontSize: 22,
+                  letterSpacing: 2,
+                  color: c.ink,
+                }}
+              />
+              <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginTop: 8 }}>
+                <Text style={{ fontFamily: font.medium, fontSize: 13, color: nin.length === 11 ? c.pos : c.ink2 }}>
+                  {nin.length} of 11 numbers · Dial *346# if needed
+                </Text>
+                {Platform.OS === 'android' ? (
+                  <Text
+                    onPress={() => Linking.openURL('tel:*346%23').catch(() => null)}
+                    style={{ fontFamily: font.semibold, fontSize: 13, color: c.brandOnSurface }}
+                  >
+                    <Phone size={12} color={c.brandOnSurface} /> Dial *346#
+                  </Text>
+                ) : null}
+              </View>
+            </>
+          ) : null}
+
+          <View style={{ marginTop: 18, gap: 10 }}>
+            {['Stand in a bright place', 'Remove your cap, hat or glasses', 'Only your face, no one else'].map(tip => (
+              <View key={tip} style={{ flexDirection: 'row', gap: 10, alignItems: 'center' }}>
+                <CircleCheck size={20} color={c.pos} />
+                <Text style={{ fontFamily: font.medium, fontSize: 16, color: c.ink }}>{tip}</Text>
+              </View>
+            ))}
           </View>
-        ) : null}
-      </Pad>
-    </Screen>
+
+          {message ? (
+            <View style={{ marginTop: 16 }}>
+              <Banner tone={message.tone}>{message.text}</Banner>
+            </View>
+          ) : null}
+
+          {liveAvailable ? (
+            <View style={{ marginTop: 22 }}>
+              <Checkbox checked={consent} onChange={setConsent}>
+                <Text style={{ fontFamily: font.regular, fontSize: 14, lineHeight: 20, color: c.ink2 }}>
+                  I agree that DandoEV and Mono verify my NIN and match my live selfie to my official record.
+                </Text>
+              </Checkbox>
+            </View>
+          ) : null}
+        </Pad>
+      </Screen>
+    </KeyboardAvoidingView>
   );
 }

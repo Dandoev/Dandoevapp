@@ -56,7 +56,7 @@ export const GET = withRoles(ROLES, async (req: NextRequest, ctx: ApiContext) =>
 });
 
 const createSchema = z.object({
-  bikeId: z.string().uuid(),
+  bikeId: z.string().trim().min(1).max(100),
   chassisNumber: z.string().trim().min(3).max(60).transform((s) => s.toUpperCase()),
   motorNumber: z.string().trim().max(60).optional(),
   batterySerial: z.string().trim().max(60).optional(),

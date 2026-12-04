@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { ActivityIndicator, Alert, KeyboardAvoidingView, Linking, Platform, Text, TextInput, View } from 'react-native';
+import { ActivityIndicator, KeyboardAvoidingView, Linking, Platform, Text, TextInput, View } from 'react-native';
 import { CircleCheck, Lock, Phone } from 'lucide-react-native';
 import { Button, Note, Pad, Screen, StatusHeader, T, TopBar } from '../components/ui';
 import { StepDots } from '../components/kyc';
@@ -29,16 +29,14 @@ const COPY: Record<Kind, { title: string; what: string; code: string; dial: stri
 };
 
 /**
- * Level 2 · step 2 of 3: the NIN. A big box, the code to dial if they don't know it, and an answer
- * straight away. withSelfie: the NIN photo is matched to the live selfie just taken
- * (POST /api/kyc/bytid/liveness/nin); otherwise only the NIN is looked up. Next: the BVN (Mono).
+ * Direct Mono NIN Lookup (fallback when photo selfie was used instead of Mono Prove),
+ * or Mono BVN check.
  */
 export default function KycLevel1Screen() {
   const c = useTheme();
   const nav = useNav();
   const params = useParams<'KycLevel1'>();
   const asked = params?.kind;
-  const withSelfie = params?.withSelfie ?? true;
   const bike = params?.bike;
   const [kind, setKind] = useState<Kind | 'done' | null>(null);
   const [number, setNumber] = useState('');
@@ -65,19 +63,12 @@ export default function KycLevel1Screen() {
     setBusy(true);
     setError(null);
     try {
-      if (kind === 'nin' && withSelfie) {
-        const r = await api<{ data: { state: string; status?: string; message?: string } }>('/api/kyc/bytid/liveness/nin', { method: 'POST', body: { nin: number } });
-        if (r.data.status === 'clear' || r.data.status === 'attention') { await advanceKyc(nav.replace, bike); return; }
-        setError(r.data.message || "Your face didn't match the photo on this NIN. Check the number, or take the selfie again.");
-        return;
-      }
       const r = await api<{ data: { nameOnRecord?: string | null } }>('/api/kyc/level1', { method: 'POST', body: { kind, number } });
       setNameFound(r.data.nameOnRecord ?? null);
       setNumber('');
       if (kind === 'nin') await advanceKyc(nav.replace, bike);
       else setKind('done');
     } catch (e: any) {
-      if (e?.code === 'SELFIE_EXPIRED') { Alert.alert('Take the selfie again', e.message, [{ text: 'OK', onPress: () => nav.replace('KycLevel2', bike ? { bike } : undefined) }]); return; }
       setError(e.message);
     } finally {
       setBusy(false);

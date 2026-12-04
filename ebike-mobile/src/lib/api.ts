@@ -57,7 +57,8 @@ export async function api<T = any>(path: string, opts: Options = {}): Promise<T>
 
   const json = await res.json().catch(() => ({}));
   if (!res.ok) {
-    throw new ApiError(json.error || json.message || 'Something went wrong. Please try again.', res.status, false, json.code);
+    const detail = Array.isArray(json.details) ? json.details[0]?.message : undefined;
+    throw new ApiError(detail || json.error || json.message || 'Something went wrong. Please try again.', res.status, false, json.code);
   }
   return json as T;
 }

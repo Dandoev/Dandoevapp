@@ -103,6 +103,19 @@ workflows:
     #     - pattern: main
 
     scripts:
+      - name: Use Xcode 26
+        # Apps built with the iOS 27 SDK (Xcode 27) must use the UIScene app lifecycle or
+        # iOS kills them at launch. Expo 55 / React Native 0.83 don't adopt it yet, so build
+        # with the newest Xcode 26 on the machine. Remove this step once Expo supports UIScene.
+        script: |
+          XC=$(ls -d /Applications/Xcode-26*.app 2>/dev/null | sort -V | tail -1)
+          if [ -z "$XC" ]; then
+            echo "No Xcode 26 on this machine. Installed:"; ls -d /Applications/Xcode*.app; exit 1
+          fi
+          sudo xcode-select -s "$XC"
+          echo "DEVELOPER_DIR=$XC/Contents/Developer" >> "$CM_ENV"
+          xcodebuild -version
+
       - name: Check settings
         script: |
           for v in EXPO_PUBLIC_API_URL EXPO_PUBLIC_SUPABASE_URL EXPO_PUBLIC_SUPABASE_ANON_KEY APP_STORE_APPLE_ID APP_STORE_CONNECT_ISSUER_ID APP_STORE_CONNECT_KEY_IDENTIFIER APP_STORE_CONNECT_PRIVATE_KEY; do

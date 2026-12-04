@@ -4,6 +4,9 @@
 import { z } from 'zod';
 import prisma from './prisma';
 import { DEFAULT_LOAN_TERMS, REPAYMENT_FREQUENCIES, type LoanTerms } from './loan-terms';
+import { DEFAULT_SAVINGS_PLANS, savingsPlanSettingsSchema, type SavingsPlanSettings } from './savings-plans';
+
+const SAVINGS_PLANS_CONFIG_KEY = 'savings_plan_settings';
 
 let cache: { at: number; terms: LoanTerms } | null = null;
 const CACHE_MS = 30_000;
@@ -43,12 +46,27 @@ function fromRow(row: NonNullable<Row>): LoanTerms {
   };
 }
 
+async function getSavingsPlansFromConfig(): Promise<SavingsPlanSettings> {
+  try {
+    const row = await prisma.systemConfig.findUnique({ where: { key: SAVINGS_PLANS_CONFIG_KEY } });
+    if (!row?.value) return DEFAULT_SAVINGS_PLANS;
+    const parsed = savingsPlanSettingsSchema.safeParse(JSON.parse(row.value));
+    return parsed.success ? parsed.data : DEFAULT_SAVINGS_PLANS;
+  } catch {
+    return DEFAULT_SAVINGS_PLANS;
+  }
+}
+
 /** Current terms for new applications. Falls back to the defaults if the table isn't there yet. */
 export async function getLoanTerms(): Promise<LoanTerms & { updatedAt: string | null }> {
   if (cache && Date.now() - cache.at < CACHE_MS) return { ...cache.terms, updatedAt: null };
   try {
-    const row = await prisma.loanSettings.findUnique({ where: { id: 'default' } });
-    const terms = row ? fromRow(row) : DEFAULT_LOAN_TERMS;
+    const [row, savingsPlans] = await Promise.all([
+      prisma.loanSettings.findUnique({ where: { id: 'default' } }),
+      getSavingsPlansFromConfig(),
+    ]);
+    const base = row ? fromRow(row) : DEFAULT_LOAN_TERMS;
+    const terms: LoanTerms = { ...base, savingsPlans };
     cache = { at: Date.now(), terms };
     return { ...terms, updatedAt: row?.updatedAt.toISOString() ?? null };
   } catch {
@@ -88,6 +106,7 @@ export const loanTermsSchema = z
     level2MaxBikes: z.number().int().min(0).max(50),
     level3MaxLoan: money(100_000_000),
     level3MaxBikes: z.number().int().min(0).max(50),
+    savingsPlans: savingsPlanSettingsSchema.optional(),
   })
   .refine((t) => t.level1MaxLoan <= t.level2MaxLoan && t.level2MaxLoan <= t.level3MaxLoan, { message: 'Each level should allow at least as much as the level before.', path: ['level2MaxLoan'] })
   .refine((t) => t.level1MaxBikes <= t.level2MaxBikes && t.level2MaxBikes <= t.level3MaxBikes, { message: 'Each level should allow at least as many bikes as the level before.', path: ['level2MaxBikes'] })
@@ -95,16 +114,25 @@ export const loanTermsSchema = z
   .refine((t) => t.minLoanAmount <= t.maxLoanAmount, { message: 'The minimum loan must not be more than the maximum.', path: ['minLoanAmount'] });
 
 export async function saveLoanTerms(input: z.infer<typeof loanTermsSchema>, adminId: string): Promise<LoanTerms> {
+  const { savingsPlans, ...rest } = input;
   const data = {
-    ...input,
+    ...rest,
     // A weekday only applies to weekly and fortnightly plans.
-    repaymentDayOfWeek: input.repaymentIntervalDays === 7 || input.repaymentIntervalDays === 14 ? input.repaymentDayOfWeek : null,
-    tenureOptions: [...new Set(input.tenureOptions)].sort((a, b) => a - b),
+    repaymentDayOfWeek: rest.repaymentIntervalDays === 7 || rest.repaymentIntervalDays === 14 ? rest.repaymentDayOfWeek : null,
+    tenureOptions: [...new Set(rest.tenureOptions)].sort((a, b) => a - b),
     updatedBy: adminId,
   };
   const row = await prisma.loanSettings.upsert({ where: { id: 'default' }, create: { id: 'default', ...data }, update: data });
+  if (savingsPlans) {
+    await prisma.systemConfig.upsert({
+      where: { key: SAVINGS_PLANS_CONFIG_KEY },
+      create: { key: SAVINGS_PLANS_CONFIG_KEY, value: JSON.stringify(savingsPlans) },
+      update: { value: JSON.stringify(savingsPlans) },
+    });
+  }
+  const latestPlans = savingsPlans ?? (await getSavingsPlansFromConfig());
   cache = null;
-  return fromRow(row);
+  return { ...fromRow(row), savingsPlans: latestPlans };
 }
 
 /** The terms copied onto a new loan. */

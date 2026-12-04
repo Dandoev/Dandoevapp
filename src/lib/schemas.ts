@@ -3,6 +3,7 @@
 // ============================================================
 import { z } from 'zod';
 import { capturedLocationSchema } from './location';
+import { savingsSelectionSchema } from './savings-plans';
 
 // ---- Auth ----
 
@@ -92,6 +93,8 @@ export const createLoanSchema = z.object({
     fileUrl: z.string().url(),
     fileName: z.string().max(255),
   })).optional(),
+  // Optional savings plan (none, daily, weekly, monthly, or custom)
+  savingsPlan: savingsSelectionSchema.optional(),
   // One-time location captured with the applicant's permission (optional)
   applicationLocation: capturedLocationSchema.optional(),
 });

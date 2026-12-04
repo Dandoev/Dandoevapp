@@ -13,7 +13,7 @@ import { missingDetails } from '../lib/profileCheck';
 import { isKycDone, nextScreenFor } from '../lib/kycLimits';
 import type { KycProgress, Me } from '../lib/types';
 import { captureLocationOnce } from '../lib/location';
-import { BNPL, everyLabel, quotePlan } from '../lib/bnpl';
+import { BNPL, everyLabel, quotePlan, quoteSavingsPlan } from '../lib/bnpl';
 import { naira } from '../lib/format';
 import { Select } from '../components/Select';
 
@@ -49,8 +49,9 @@ type Gate = 'loading' | 'ok' | 'kyc' | 'profile';
  */
 export default function ApplyScreen() {
   const nav = useNav();
-  const { bike, tenure } = useParams<'Apply'>();
-  const quote = quotePlan(Number(bike.price), tenure);
+  const { bike, tenure, savingsPlan } = useParams<'Apply'>();
+  const sq = quoteSavingsPlan(savingsPlan, tenure);
+  const quote = quotePlan(Number(bike.price), tenure, BNPL.interestRate, sq.equivalentDailyRate);
   // The whole form is kept if the phone closes the app in the background (one draft per bike).
   const d = `apply.${bike.id}`;
   const [step, setStep] = useDraft(`${d}.step`, 0);
@@ -140,6 +141,7 @@ export default function ApplyScreen() {
           totalRepayable: quote.totalRepayable,
           ...(manual ? { bankName: f.bankName.trim(), bankAccountNumber: f.bankAccountNumber, bankAccountName: f.bankAccountName.trim() } : {}),
           ...(applicationLocation ? { applicationLocation } : {}),
+          ...(savingsPlan ? { savingsPlan } : {}),
           guarantors: g.map((x: Guarantor, i: number) => ({
             fullName: x.fullName.trim(), phone: x.phone.trim(), relationship: x.relationship, email: x.email.trim() || undefined,
             kind: GUARANTOR_KINDS[i].kind, ...(i === 1 && x.jobType ? { jobType: x.jobType } : {}),

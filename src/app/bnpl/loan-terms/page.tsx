@@ -8,7 +8,9 @@ import { NIGERIAN_STATES } from '@/lib/constants';
 import { quotePlan, deliveryFeeFor, frequencyOf } from '@/lib/loan-terms';
 import { useLoanTerms } from '@/lib/use-loan-terms';
 import { useSelectedBike } from '@/lib/catalogue';
-import { Bike, AlertTriangle } from 'lucide-react';
+import { DEFAULT_SAVINGS_PLANS, quoteSavingsPlan, type SavingsSelection } from '@/lib/savings-plans';
+import SavingsPlanSheet from '@/components/bnpl/SavingsPlanSheet';
+import { Bike, AlertTriangle, PiggyBank } from 'lucide-react';
 
 const BNPL_STEPS = ['KYC Verification', 'Financial', 'Guarantor', 'Loan Terms', 'Submit'];
 /**
@@ -64,6 +66,15 @@ export default function LoanTermsPage() {
     const [deliveryType, setDeliveryType] = useState<'pickup' | 'home'>('home');
     const [deliveryState, setDeliveryState] = useState('');
     const [deliveryAddress, setDeliveryAddress] = useState('');
+    const [savingsPlan, setSavingsPlan] = useState<SavingsSelection>(() => {
+        try {
+            const saved = JSON.parse(sessionStorage.getItem('bnpl_data') || '{}');
+            return saved.savingsPlan && typeof saved.savingsPlan.type === 'string' ? saved.savingsPlan : { type: 'none' };
+        } catch {
+            return { type: 'none' };
+        }
+    });
+    const [savingsSheetOpen, setSavingsSheetOpen] = useState(false);
 
     if (bikeLoading) {
         return <div style={{ minHeight: '100vh', display: 'flex', alignItems: 'center', justifyContent: 'center', color: 'var(--gray-500)' }}>Loading your bike…</div>;
@@ -81,10 +92,12 @@ export default function LoanTermsPage() {
 
     const downPayment = 0; // No down payment
     const loanAmount = bike.price;
+    const savingsSettings = terms.savingsPlans ?? DEFAULT_SAVINGS_PLANS;
+    const savingsQuote = quoteSavingsPlan(savingsPlan, selectedTenure, savingsSettings);
     // Delivery is part of the plan; the server works the same figures out from Loan Settings.
     const deliveryFee = deliveryFeeFor(deliveryType, deliveryState, terms);
     const { installmentAmount: installmentAmountWithDelivery, totalRepayable: totalRepayableWithDelivery, totalInterest, numberOfInstallments, healthInsuranceFee, processingFee, totalSavings } =
-        quotePlan(loanAmount, selectedTenure, terms, deliveryFee);
+        quotePlan(loanAmount, selectedTenure, { ...terms, savingsPerDay: savingsQuote.equivalentDailyRate }, deliveryFee);
 
     return (
         <div style={{ minHeight: '100vh', background: 'var(--gray-50)' }}>
@@ -182,7 +195,12 @@ export default function LoanTermsPage() {
                             { label: `Interest (${terms.interestRatePercent}% a month)`, value: formatNaira(totalInterest) },
                             { label: `Health Insurance Fee (Fixed)`, value: formatNaira(healthInsuranceFee || 0) },
                             { label: `Processing Fee (Fixed)`, value: formatNaira(processingFee) },
-                            ...(terms.savingsPerDay > 0 ? [{ label: `Compulsory Savings (${formatNaira(terms.savingsPerDay)}/day, paid with each payment)`, value: formatNaira(totalSavings || 0) }] : []),
+                            {
+                                label: savingsQuote.type === 'none'
+                                    ? 'Savings Plan (Optional)'
+                                    : `Optional Savings (${savingsQuote.intervalLabel} · +${savingsQuote.interestRatePercent}%/mo)`,
+                                value: savingsQuote.type === 'none' ? 'Not added' : formatNaira(totalSavings || 0),
+                            },
                             { label: `Delivery Fee ${deliveryType === 'pickup' ? '(Pick Up)' : (deliveryState ? `(${deliveryState})` : '')}`, value: deliveryFee === 0 ? 'Free' : formatNaira(deliveryFee) },
                         ].map(r => (
                             <div key={r.label} className="flex justify-between" style={{ fontSize: 'var(--text-sm)' }}>
@@ -200,8 +218,27 @@ export default function LoanTermsPage() {
                                 <span style={{ fontWeight: 800, color: 'var(--accent-dark)', fontSize: 'var(--text-xl)' }}>{formatNaira(installmentAmountWithDelivery)}</span>
                             </div>
                         </div>
+                        <button
+                            type="button"
+                            onClick={() => setSavingsSheetOpen(true)}
+                            className="btn btn-outline btn-full btn-sm"
+                            style={{ marginTop: '0.5rem', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '0.5rem' }}
+                        >
+                            <PiggyBank size={16} />
+                            {savingsPlan.type === 'none'
+                                ? 'Add Optional Savings Plan'
+                                : `Savings: ${savingsQuote.intervalLabel} (${formatNaira(savingsQuote.monthlyContribution)}/mo) · Change`}
+                        </button>
                     </div>
                 </div>
+                <SavingsPlanSheet
+                    open={savingsSheetOpen}
+                    onClose={() => setSavingsSheetOpen(false)}
+                    value={savingsPlan}
+                    onChange={setSavingsPlan}
+                    tenureMonths={selectedTenure}
+                    settings={savingsSettings}
+                />
 
                 {/* Late Fee Notice */}
                 <div className="alert alert-warning" style={{ marginBottom: '1rem', display: 'flex', gap: '0.75rem' }}>
@@ -294,6 +331,8 @@ export default function LoanTermsPage() {
                                     })) || [],
                                     // One-time location, only if the applicant opted in
                                     applicationLocation,
+                                    // Optional savings plan
+                                    savingsPlan,
                                     // Documents are uploaded during the KYC step and attached to the loan by the server.
                                 };
                                 

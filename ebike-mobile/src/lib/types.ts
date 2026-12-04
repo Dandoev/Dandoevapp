@@ -75,6 +75,14 @@ export type Savings = {
   lockedSaving: number;
   lockedUntil: string;
   loanStatus: string;
+  savingsPerDay?: number;
+  savingsPlan?: {
+    type?: string;
+    intervalLabel?: string;
+    interestRatePercent?: number;
+    monthlyContribution?: number;
+    estimatedInterest?: number;
+  } | null;
   dailyStats: { collected: number; missed: number; pending: number; total: number };
 };
 

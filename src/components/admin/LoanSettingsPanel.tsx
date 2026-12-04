@@ -4,10 +4,15 @@ import { useEffect, useMemo, useState } from 'react';
 import { Save, RotateCcw } from 'lucide-react';
 import { formatNaira } from '@/lib/utils';
 import { DEFAULT_LOAN_TERMS, REPAYMENT_FREQUENCIES, WEEKDAYS, frequencyOf, quotePlan, type LoanTerms } from '@/lib/loan-terms';
+import { DEFAULT_SAVINGS_PLANS, type SavingsPlanSettings } from '@/lib/savings-plans';
 
-type Form = Omit<LoanTerms, 'tenureOptions'> & { tenureOptions: string };
+type Form = Omit<LoanTerms, 'tenureOptions' | 'savingsPlans'> & { tenureOptions: string; savingsPlans: SavingsPlanSettings };
 
-const toForm = (t: LoanTerms): Form => ({ ...t, tenureOptions: t.tenureOptions.join(', ') });
+const toForm = (t: LoanTerms): Form => ({
+    ...t,
+    tenureOptions: t.tenureOptions.join(', '),
+    savingsPlans: t.savingsPlans ?? DEFAULT_SAVINGS_PLANS,
+});
 
 const field: React.CSSProperties = { display: 'flex', flexDirection: 'column', gap: '0.3rem' };
 const hint: React.CSSProperties = { fontSize: 'var(--text-xs)', color: 'var(--gray-500)' };
@@ -133,9 +138,9 @@ export default function LoanSettingsPanel({ canEdit = true }: { canEdit?: boolea
                             <input className="form-input" type="number" min={0} value={form.processingFee} onChange={num('processingFee')} /></label>
                         <label style={field}><span className="form-label">Health insurance (₦)</span>
                             <input className="form-input" type="number" min={0} value={form.healthInsuranceFee} onChange={num('healthInsuranceFee')} /></label>
-                        <label style={field}><span className="form-label">Compulsory savings (₦ per day)</span>
+                        <label style={field}><span className="form-label">Legacy fallback savings (₦ per day)</span>
                             <input className="form-input" type="number" min={0} value={form.savingsPerDay} onChange={num('savingsPerDay')} />
-                            <span style={hint}>Collected inside each payment. 0 turns savings off.</span></label>
+                            <span style={hint}>Savings are now optional via the 4 plans below.</span></label>
                         <label style={field}><span className="form-label">Delivery fee — Lagos (₦)</span>
                             <input className="form-input" type="number" min={0} value={form.deliveryFeeLagos} onChange={num('deliveryFeeLagos')} />
                             <span style={hint}>For bikes on a plan. Added to the plan total.</span></label>
@@ -154,6 +159,47 @@ export default function LoanSettingsPanel({ canEdit = true }: { canEdit?: boolea
                         <label style={field}><span className="form-label">Delivery fee — other states (₦)</span>
                             <input className="form-input" type="number" min={0} value={form.outrightDeliveryFeeOtherStates} onChange={num('outrightDeliveryFeeOtherStates')} /></label>
                     </div>
+                </div>
+
+                <div className="card card-elevated" style={{ padding: '1.5rem', marginBottom: '1rem' }}>
+                    <h3 style={{ fontWeight: 700, marginBottom: '0.25rem' }}>Optional savings plans &amp; interest rates</h3>
+                    <p style={{ ...hint, marginBottom: '1rem' }}>Customers can optionally pick one of these 4 savings plans during BNPL application. Update the monthly interest rate (%) and default contribution for each plan.</p>
+                    {([
+                        { key: 'daily', label: 'Daily plan', amountLabel: 'Default daily amount (₦)' },
+                        { key: 'weekly', label: 'Weekly plan', amountLabel: 'Default weekly amount (₦)' },
+                        { key: 'monthly', label: 'Monthly plan', amountLabel: 'Default monthly amount (₦)' },
+                        { key: 'custom', label: 'Custom plan (hours / days)', amountLabel: 'Default per-interval amount (₦)' },
+                    ] as const).map(plan => {
+                        const cfg = form.savingsPlans[plan.key];
+                        const setPlan = (patch: Partial<{ interestRatePercent: number; defaultAmount: number }>) =>
+                            set('savingsPlans', { ...form.savingsPlans, [plan.key]: { ...cfg, ...patch } });
+                        return (
+                            <div key={plan.key} style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: '1rem', marginBottom: '0.85rem' }}>
+                                <label style={field}>
+                                    <span className="form-label">{plan.label} — interest rate (% / month)</span>
+                                    <input
+                                        className="form-input"
+                                        type="number"
+                                        step="0.1"
+                                        min={0}
+                                        max={50}
+                                        value={cfg.interestRatePercent}
+                                        onChange={e => setPlan({ interestRatePercent: e.target.value === '' ? 0 : Number(e.target.value) })}
+                                    />
+                                </label>
+                                <label style={field}>
+                                    <span className="form-label">{plan.amountLabel}</span>
+                                    <input
+                                        className="form-input"
+                                        type="number"
+                                        min={0}
+                                        value={cfg.defaultAmount}
+                                        onChange={e => setPlan({ defaultAmount: e.target.value === '' ? 0 : Number(e.target.value) })}
+                                    />
+                                </label>
+                            </div>
+                        );
+                    })}
                 </div>
 
                 <div className="card card-elevated" style={{ padding: '1.5rem', marginBottom: '1rem' }}>

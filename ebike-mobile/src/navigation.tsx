@@ -1,6 +1,7 @@
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { BackHandler, StyleSheet, View } from 'react-native';
 import type { Bike, Loan, Order, Repayment } from './lib/types';
+import type { SavingsSelection } from './lib/bnpl';
 
 export type TabName = 'Home' | 'Shop' | 'Payments' | 'Savings' | 'Profile';
 
@@ -15,7 +16,7 @@ export type Routes = {
   BikeDetail: { bike: Bike };
   PlanPicker: { bike: Bike };
   BuyOutright: { bike: Bike };
-  Apply: { bike: Bike; tenure: number };
+  Apply: { bike: Bike; tenure: number; savingsPlan?: SavingsSelection };
   ApplicationStatus: { loanId?: string } | undefined;
   Schedule: { loan: Loan };
   PayNow: { loan: Loan; repayment: Repayment };

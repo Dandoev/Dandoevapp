@@ -13,6 +13,8 @@
 // when it is paid (savings per day × days between payments).
 // ============================================================
 
+import { DEFAULT_SAVINGS_PLANS, type SavingsPlanSettings } from './savings-plans';
+
 export const REPAYMENT_FREQUENCIES = [
   { days: 1, id: 'daily', label: 'Daily', every: 'day', noun: 'daily' },
   { days: 2, id: 'every_2_days', label: 'Every 2 days', every: '2 days', noun: 'bi-daily' },
@@ -62,6 +64,8 @@ export interface LoanTerms {
   level2MaxBikes: number;
   level3MaxLoan: number;
   level3MaxBikes: number;
+  /** Optional savings plans & their monthly interest rates (admin-configurable). */
+  savingsPlans?: SavingsPlanSettings;
 }
 
 /** Used until an admin saves Loan Settings. */
@@ -94,6 +98,7 @@ export const DEFAULT_LOAN_TERMS: LoanTerms = {
   level2MaxBikes: 2,
   level3MaxLoan: 5000000,
   level3MaxBikes: 5,
+  savingsPlans: DEFAULT_SAVINGS_PLANS,
 };
 
 /** Home delivery fee by state (pick-up is free). Added to the plan total. */

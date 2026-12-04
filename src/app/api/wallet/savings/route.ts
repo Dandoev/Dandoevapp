@@ -41,6 +41,14 @@ export const GET = withAuth(
         pendingCount = count('upcoming', 'partial');
       }
 
+      const savedPlanRow = activeLoan
+        ? await prisma.systemConfig.findUnique({ where: { key: `loan_savings_plan:${activeLoan.id}` } }).catch(() => null)
+        : null;
+      let savingsPlan: Record<string, unknown> | null = null;
+      if (savedPlanRow?.value) {
+        try { savingsPlan = JSON.parse(savedPlanRow.value); } catch {}
+      }
+
       return NextResponse.json({
         success: true,
         data: {
@@ -49,6 +57,8 @@ export const GET = withAuth(
           savedSoFar: Number(wallet.lockedSaving), // Helper mapping name
           lockedUntil: nextUnlockDate ? nextUnlockDate.toISOString() : 'No active restriction',
           loanStatus: activeLoan?.status || 'none',
+          savingsPerDay: activeLoan ? Number(activeLoan.savingsPerDay) : 0,
+          savingsPlan,
           dailyStats: {
             collected: collectedCount,
             missed: missedCount,

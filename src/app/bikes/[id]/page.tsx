@@ -8,7 +8,9 @@ import { formatNaira, calculateDownPayment } from '@/lib/utils';
 import { APP_NAME } from '@/lib/constants';
 import { quotePlan, perPaymentLabel, frequencyOf } from '@/lib/loan-terms';
 import { useLoanTerms } from '@/lib/use-loan-terms';
-import { Zap, Battery, Activity, Gauge, Clock, Scale, ShieldCheck, Truck } from 'lucide-react';
+import { DEFAULT_SAVINGS_PLANS, quoteSavingsPlan, type SavingsSelection } from '@/lib/savings-plans';
+import SavingsPlanSheet from '@/components/bnpl/SavingsPlanSheet';
+import { Zap, Battery, Activity, Gauge, Clock, Scale, ShieldCheck, Truck, PiggyBank } from 'lucide-react';
 
 export default function BikeDetailPage() {
     const params = useParams();
@@ -20,13 +22,15 @@ export default function BikeDetailPage() {
     const selectedTenure = chosenTenure && terms.tenureOptions.includes(chosenTenure) ? chosenTenure : terms.defaultTenure;
     const [paymentChoice, setPaymentChoice] = useState<'buy' | 'bnpl'>('bnpl');
     const [checkingKyc, setCheckingKyc] = useState(false);
+    const [savingsPlan, setSavingsPlan] = useState<SavingsSelection>({ type: 'none' });
+    const [savingsSheetOpen, setSavingsSheetOpen] = useState(false);
 
     const startBnpl = async () => {
         if (!bike || checkingKyc) return;
         rememberSelectedBike(bike.id);
         try {
             const saved = JSON.parse(sessionStorage.getItem('bnpl_data') || '{}');
-            sessionStorage.setItem('bnpl_data', JSON.stringify({ ...saved, selectedTenure }));
+            sessionStorage.setItem('bnpl_data', JSON.stringify({ ...saved, selectedTenure, savingsPlan }));
         } catch {}
         setCheckingKyc(true);
         try {
@@ -66,7 +70,13 @@ export default function BikeDetailPage() {
 
     const downPayment = 0;
     const loanAmount = bike.price;
-    const { installmentAmount, numberOfInstallments, totalInterest, totalRepayable, healthInsuranceFee, processingFee, totalSavings } = quotePlan(loanAmount, selectedTenure, terms);
+    const savingsSettings = terms.savingsPlans ?? DEFAULT_SAVINGS_PLANS;
+    const savingsQuote = quoteSavingsPlan(savingsPlan, selectedTenure, savingsSettings);
+    const { installmentAmount, numberOfInstallments, totalInterest, totalRepayable, healthInsuranceFee, processingFee, totalSavings } = quotePlan(
+        loanAmount,
+        selectedTenure,
+        { ...terms, savingsPerDay: savingsQuote.equivalentDailyRate }
+    );
 
     return (
         <div style={{ minHeight: '100vh', background: 'var(--white)' }}>
@@ -215,18 +225,40 @@ export default function BikeDetailPage() {
                                         <div className="flex justify-between"><span style={{ color: 'var(--gray-500)' }}>Loan Amount</span><span style={{ fontWeight: 600 }}>{formatNaira(loanAmount)}</span></div>
                                         <div className="flex justify-between"><span style={{ color: 'var(--gray-500)' }}>Processing Fee</span><span style={{ fontWeight: 600 }}>{formatNaira(processingFee)}</span></div>
                                         <div className="flex justify-between"><span style={{ color: 'var(--gray-500)' }}>Health Insurance</span><span style={{ fontWeight: 600 }}>{formatNaira(healthInsuranceFee)}</span></div>
-                                        <div className="flex justify-between"><span style={{ color: 'var(--gray-500)' }}>Compulsory Savings</span><span style={{ fontWeight: 600 }}>{formatNaira(totalSavings)}</span></div>
+                                        <div className="flex justify-between items-center">
+                                            <span style={{ color: 'var(--gray-500)' }}>
+                                                Savings (Optional){savingsQuote.type !== 'none' ? ` · ${savingsQuote.intervalLabel} (+${savingsQuote.interestRatePercent}%/mo)` : ''}
+                                            </span>
+                                            <span style={{ fontWeight: 600 }}>{savingsQuote.type === 'none' ? 'Not added' : formatNaira(totalSavings)}</span>
+                                        </div>
                                         <div className="flex justify-between"><span style={{ color: 'var(--gray-500)' }}>Total Interest</span><span style={{ fontWeight: 600 }}>{formatNaira(totalInterest)}</span></div>
                                         <div style={{ borderTop: '1px solid var(--gray-300)', paddingTop: '0.375rem', marginTop: '0.25rem' }} className="flex justify-between">
                                             <span style={{ fontWeight: 700 }}>Total Repayable</span><span style={{ fontWeight: 700, color: 'var(--primary)' }}>{formatNaira(totalRepayable)}</span>
                                         </div>
                                     </div>
-                                    <button type="button" onClick={startBnpl} disabled={checkingKyc} className="btn btn-accent btn-full" style={{ marginTop: '1rem' }}>
+                                    <button
+                                        type="button"
+                                        onClick={() => setSavingsSheetOpen(true)}
+                                        className="btn btn-outline btn-full btn-sm"
+                                        style={{ marginTop: '0.85rem', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '0.5rem' }}
+                                    >
+                                        <PiggyBank size={16} />
+                                        {savingsPlan.type === 'none' ? 'Choose a Savings Plan (Optional)' : `Savings: ${savingsPlan.type.toUpperCase()} · Change`}
+                                    </button>
+                                    <button type="button" onClick={startBnpl} disabled={checkingKyc} className="btn btn-accent btn-full" style={{ marginTop: '0.75rem' }}>
                                         {checkingKyc ? 'Checking KYC…' : 'Apply for Buy Now, Pay Later →'}
                                     </button>
                                 </div>
                             )}
                         </div>
+                        <SavingsPlanSheet
+                            open={savingsSheetOpen}
+                            onClose={() => setSavingsSheetOpen(false)}
+                            value={savingsPlan}
+                            onChange={setSavingsPlan}
+                            tenureMonths={selectedTenure}
+                            settings={savingsSettings}
+                        />
 
                         <div className="flex items-center gap-2" style={{ fontSize: 'var(--text-sm)', color: 'var(--gray-500)' }}>
                             <ShieldCheck size={16} color="var(--primary)" /> {bike.warranty} Warranty • <Truck size={16} color="var(--primary)" /> Free Delivery

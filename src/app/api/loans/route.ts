@@ -9,6 +9,7 @@ import { encryptField } from '@/lib/field-encryption';
 import { checkApplicationAddress } from '@/lib/address-check';
 import { getLoanTerms, loanSnapshot } from '@/lib/loan-settings';
 import { quotePlan, deliveryFeeFor } from '@/lib/loan-terms';
+import { DEFAULT_SAVINGS_PLANS, quoteSavingsPlan } from '@/lib/savings-plans';
 import { newInviteToken, sendGuarantorInvites, INVITE_DAYS } from '@/lib/guarantor-invites';
 import { staffView } from '@/lib/credit-check';
 
@@ -117,7 +118,13 @@ export const POST = withAuth(
             return NextResponse.json({ error: 'Your monthly income is below the minimum for a plan.' }, { status: 400 });
           }
           const deliveryFee = deliveryFeeFor(data.deliveryType, data.deliveryState, terms);
-          const quote = quotePlan(principal, data.tenure, terms, deliveryFee);
+          const savingsQuote = quoteSavingsPlan(
+            data.savingsPlan ?? { type: 'none' },
+            data.tenure,
+            terms.savingsPlans ?? DEFAULT_SAVINGS_PLANS
+          );
+          const effectiveTerms = { ...terms, savingsPerDay: savingsQuote.equivalentDailyRate };
+          const quote = quotePlan(principal, data.tenure, effectiveTerms, deliveryFee);
           if (Math.abs(quote.installmentAmount - data.monthlyRepayment) > 1) {
             // Terms changed since the customer's page loaded; they get the current terms.
             log.info({ shown: data.monthlyRepayment, actual: quote.installmentAmount }, 'Plan figures differ from what the customer saw');
@@ -142,7 +149,7 @@ export const POST = withAuth(
                 monthlyRepayment: quote.installmentAmount,
                 totalRepayable: quote.totalRepayable,
                 numberOfInstallments: quote.numberOfInstallments,
-                ...loanSnapshot(terms, deliveryFee),
+                ...loanSnapshot(effectiveTerms, deliveryFee),
                 status: 'under_review',
                 // BVN confirmed through Mono; document and selfie checks are still reviewed by staff.
                 kycVerified: applicant?.bvnVerified ?? false,
@@ -215,6 +222,27 @@ export const POST = withAuth(
               where: { userId: ctx.user.sub, loanId: null },
               data: { loanId: loan.id },
             });
+
+            if (savingsQuote.type !== 'none') {
+              await tx.systemConfig.upsert({
+                where: { key: `loan_savings_plan:${loan.id}` },
+                create: {
+                  key: `loan_savings_plan:${loan.id}`,
+                  value: JSON.stringify({
+                    ...savingsQuote,
+                    customEvery: data.savingsPlan?.customEvery,
+                    customUnit: data.savingsPlan?.customUnit,
+                  }),
+                },
+                update: {
+                  value: JSON.stringify({
+                    ...savingsQuote,
+                    customEvery: data.savingsPlan?.customEvery,
+                    customUnit: data.savingsPlan?.customUnit,
+                  }),
+                },
+              });
+            }
 
             return loan;
           });

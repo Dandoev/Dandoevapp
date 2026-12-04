@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { Alert, AppState, Linking, View } from 'react-native';
 import * as Notifications from 'expo-notifications';
 import { useFonts, InterTight_400Regular, InterTight_500Medium, InterTight_600SemiBold, InterTight_700Bold } from '@expo-google-fonts/inter-tight';
@@ -19,6 +20,7 @@ import ForgotPasswordScreen from './src/screens/ForgotPasswordScreen';
 import SetNewPasswordScreen from './src/screens/SetNewPasswordScreen';
 import TermsScreen from './src/screens/TermsScreen';
 import VerifyPhoneScreen from './src/screens/VerifyPhoneScreen';
+import AboutYouScreen from './src/screens/AboutYouScreen';
 import EnableBiometricsScreen from './src/screens/EnableBiometricsScreen';
 import NotificationPermissionScreen from './src/screens/NotificationPermissionScreen';
 import MainTabs from './src/screens/MainTabs';
@@ -35,6 +37,10 @@ import ActivityScreen from './src/screens/ActivityScreen';
 import OrderScreen from './src/screens/OrderScreen';
 import VerifyIdentityScreen from './src/screens/VerifyIdentityScreen';
 import VerifyBvnScreen from './src/screens/VerifyBvnScreen';
+import KycRiderScreen from './src/screens/KycRiderScreen';
+import KycLevel1Screen from './src/screens/KycLevel1Screen';
+import KycLevel2Screen from './src/screens/KycLevel2Screen';
+import KycLevel3Screen from './src/screens/KycLevel3Screen';
 import SignInActivityScreen from './src/screens/SignInActivityScreen';
 import DeleteAccountScreen from './src/screens/DeleteAccountScreen';
 import { clearResumeState, isSignedOutRoute, loadResumeState, restoredNavStack, saveNavStack } from './src/lib/resume';
@@ -47,6 +53,7 @@ const SCREENS: Record<RouteName, React.ComponentType> = {
   SetNewPassword: SetNewPasswordScreen,
   Terms: TermsScreen,
   VerifyPhone: VerifyPhoneScreen,
+  AboutYou: AboutYouScreen,
   EnableBiometrics: EnableBiometricsScreen,
   NotificationPermission: NotificationPermissionScreen,
   Main: MainTabs,
@@ -63,6 +70,10 @@ const SCREENS: Record<RouteName, React.ComponentType> = {
   Order: OrderScreen,
   VerifyIdentity: VerifyIdentityScreen,
   VerifyBvn: VerifyBvnScreen,
+  KycRider: KycRiderScreen,
+  KycLevel1: KycLevel1Screen,
+  KycLevel2: KycLevel2Screen,
+  KycLevel3: KycLevel3Screen,
   SignInActivity: SignInActivityScreen,
   DeleteAccount: DeleteAccountScreen,
 };
@@ -73,7 +84,7 @@ const RELOCK_AFTER_MS = 5 * 60_000;
 
 type Root = { route: RouteName; params?: any; /** screens to reopen after the app was closed in the background */ stack?: { name: RouteName; params: unknown }[] | null };
 
-export default function App() {
+function App() {
   const c = useTheme();
   const [root, setRoot] = useState<Root | null>(null);
   const [rootKey, setRootKey] = useState(0);
@@ -190,5 +201,14 @@ export default function App() {
         </View>
       ) : null}
     </View>
+  );
+}
+
+/** Safe-area insets (notch, status bar, home indicator) for every screen. */
+export default function Root() {
+  return (
+    <SafeAreaProvider>
+      <App />
+    </SafeAreaProvider>
   );
 }

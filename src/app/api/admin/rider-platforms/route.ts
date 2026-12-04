@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { z } from 'zod';
 import { withRoles, withValidation, type ApiContext } from '@/lib/api-handler';
 import prisma from '@/lib/prisma';
+import { ensureDefaultRiderPlatforms } from '@/lib/rider-platforms';
 import logger from '@/lib/logger';
 
 const PLATFORM_ROLES = ['super_admin', 'operations_admin'];
@@ -21,6 +22,7 @@ const slugify = (name: string) => name.toLowerCase().replace(/[^a-z0-9]+/g, '-')
 
 /** GET /api/admin/rider-platforms — all platforms, including inactive, with verification counts. */
 export const GET = withRoles([...PLATFORM_ROLES, 'compliance_officer'], async () => {
+  await ensureDefaultRiderPlatforms();
   const platforms = await prisma.riderPlatform.findMany({
     orderBy: [{ sortOrder: 'asc' }, { name: 'asc' }],
     include: { _count: { select: { verifications: true } } },

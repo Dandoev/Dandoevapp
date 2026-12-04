@@ -10,8 +10,8 @@ describe('Bytid Level 2 decision (live selfie + NIN face match)', () => {
   it('passes a found NIN whose NIMC photo matches the live selfie', () => {
     expect(decideLevel2({ status: 'verified', face_match: face('matched') }, false)).toEqual({ status: 'clear', reason: null });
   });
-  it('sends a matching face with a name or date-of-birth mismatch to staff', () => {
-    expect(decideLevel2({ status: 'verified', face_match: face('matched') }, true)).toEqual({ status: 'attention', reason: 'details_mismatch' });
+  it('clears a matching face even when the name or date of birth differs (name was matched at Level 1)', () => {
+    expect(decideLevel2({ status: 'verified', face_match: face('matched') }, true)).toEqual({ status: 'clear', reason: null });
   });
   it('fails a face that does not match', () => {
     expect(decideLevel2({ status: 'verified', face_match: face('not_matched', 20) }, false)).toEqual({ status: 'block', reason: 'face_not_matched' });

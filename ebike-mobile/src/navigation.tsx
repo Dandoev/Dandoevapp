@@ -24,11 +24,16 @@ export type Routes = {
   DeleteAccount: undefined;
   // Setup after signing up / in (each takes `setup: true` when part of the sequence)
   VerifyPhone: { setup?: boolean } | undefined;
+  AboutYou: { setup?: boolean } | undefined;
   EnableBiometrics: { setup?: boolean } | undefined;
   NotificationPermission: { setup?: boolean } | undefined;
   SetNewPassword: { email?: string } | undefined;
   // Account
   VerifyIdentity: undefined;
+  KycRider: undefined;
+  KycLevel1: { kind?: 'bvn' | 'nin' } | undefined;
+  KycLevel2: undefined;
+  KycLevel3: undefined;
   VerifyBvn: undefined;
   TopUp: { amount?: number } | undefined;
   Transactions: undefined;

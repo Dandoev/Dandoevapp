@@ -105,7 +105,7 @@ export default function KYCPage() {
     // Rider verification must be submitted before KYC.
     const riderDone = submitted(progress?.rider.state);
     const level1Done = bvnStatus !== 'unverified' || submitted(progress?.level1.state);
-    const level2Docs = submitted(progress?.level2.idDocument) && submitted(progress?.level2.selfie);
+    const level2Docs = submitted(progress?.level2.selfie); // the live selfie matched to the NIN photo is the ID check
     // An automatic check confirms the NIN itself (including vNIN); manual uploads need the typed NIN.
     const autoMethod = progress?.level2.method === 'smile_id' || progress?.level2.method === 'bytid';
     const level2Done = level2Docs && (autoMethod || nin.length === 11);

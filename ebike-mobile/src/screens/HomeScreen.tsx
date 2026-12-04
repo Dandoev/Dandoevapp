@@ -1,7 +1,9 @@
 import React, { useEffect, useState } from 'react';
 import { Image, Pressable, RefreshControl, Text, View } from 'react-native';
 import * as Notifications from 'expo-notifications';
-import { ArrowUpRight, Bell, Check, CircleHelp, Eye, EyeOff, Lock, List, Truck, WifiOff, Plus } from 'lucide-react-native';
+import { ArrowUpRight, Bell, Check, ChevronRight, CircleHelp, Eye, EyeOff, Lock, List, Truck, WifiOff, Plus, ShieldCheck } from 'lucide-react-native';
+import { api } from '../lib/api';
+import type { KycProgress } from '../lib/types';
 import {
   Avatar, Banner, BikeImage, Button, Card, Cell, Chip, ErrorState, Group, Hero, Pad, ProgressBar, Screen, Skeleton, STROKE, T,
 } from '../components/ui';
@@ -53,7 +55,7 @@ export default function HomeScreen() {
             <Pressable onPress={() => nav.push('Activity')} accessibilityLabel={`Activity${a?.unread ? `, ${a.unread} unread` : ''}`}
               style={{ width: 40, height: 40, borderRadius: 20, alignItems: 'center', justifyContent: 'center', backgroundColor: 'rgba(255,255,255,0.08)', borderWidth: 1, borderColor: 'rgba(255,255,255,0.1)' }}>
               <Bell size={20} color="#fff" strokeWidth={STROKE} />
-              {a?.unread ? <View style={{ position: 'absolute', top: 9, right: 10, width: 8, height: 8, borderRadius: 4, backgroundColor: '#F2B544', borderWidth: 1.5, borderColor: '#1E2060' }} /> : null}
+              {a?.unread ? <View style={{ position: 'absolute', top: 9, right: 10, width: 8, height: 8, borderRadius: 4, backgroundColor: '#F2B544', borderWidth: 1.5, borderColor: '#1C1C1F' }} /> : null}
             </Pressable>
           </View>
 
@@ -90,6 +92,7 @@ export default function HomeScreen() {
 
         {!a ? <ErrorState title="Couldn't load your account" message={acc.error?.message ?? ''} onRetry={acc.refresh} /> : (
           <>
+            {!a.loan ? <VerifyCard onOpen={() => nav.push('VerifyIdentity')} /> : null}
             {a.loan ? <PlanCard a={a} onPay={() => nav.push('PayNow', { loan: a.loan!, repayment: a.nextDue! })} onOpen={() => setTab('Payments')} />
               : a.application ? <ApplicationCard a={a} onOpen={() => nav.push('ApplicationStatus', { loanId: a.application!.id })} />
               : <NewCustomer onBrowse={() => setTab('Shop')} />}
@@ -251,6 +254,32 @@ function NewCustomer({ onBrowse }: { onBrowse: () => void }) {
         ))}
       </Group>
     </>
+  );
+}
+
+/** "Verify your account": which level the rider is on, until all levels are done. */
+function VerifyCard({ onOpen }: { onOpen: () => void }) {
+  const c = useTheme();
+  const [k, setK] = useState<KycProgress | null>(null);
+  useFocusEffect(() => { api<{ data: KycProgress }>('/api/kyc/status').then(r => setK(r.data)).catch(() => null); });
+  if (!k || k.nextStep === 'complete') return null;
+  const order = ['rider', 'level1', 'level2', 'level3'] as const;
+  const at = order.indexOf(k.nextStep);
+  const label = ['Level 1: Delivery company', 'Level 1: BVN', 'Level 2: NIN and selfie', 'Level 3: Proof of address'][at];
+  const levelsDone = at <= 1 ? 0 : at === 2 ? 1 : 2;
+  return (
+    <Card onPress={onOpen} style={{ padding: 18, borderWidth: 1.5, borderColor: c.brandOnSurface }}>
+      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
+        <ShieldCheck size={26} color={c.brandOnSurface} strokeWidth={STROKE} />
+        <View style={{ flex: 1 }}>
+          <T v="headline">Verify your account</T>
+          <T v="caption" style={{ marginTop: 2 }}>{`${levelsDone} of 3 levels done · Next: ${label}`}</T>
+        </View>
+        <ChevronRight size={20} color={c.ink3} />
+      </View>
+      <View style={{ marginTop: 14 }}><ProgressBar value={(levelsDone / 3) * 100} /></View>
+      <Button small title={at === 0 ? 'Start now' : 'Continue'} onPress={onOpen} style={{ marginTop: 14 }} />
+    </Card>
   );
 }
 

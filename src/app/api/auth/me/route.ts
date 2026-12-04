@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { verifySupabaseToken, extractBearerToken } from '@/lib/auth';
 import prisma from '@/lib/prisma';
 import { ensureUserProfile } from '@/lib/user-profile';
+import { isPlaceholderEmail } from '@/lib/signup-verification';
 
 export async function GET(req: NextRequest) {
   try {
@@ -35,6 +36,15 @@ export async function GET(req: NextRequest) {
         isPhoneVerified: true,
         createdAt: true,
         lastLoginAt: true,
+        // For filling in the application form
+        dateOfBirth: true,
+        address: true,
+        city: true,
+        state: true,
+        bankName: true,
+        bankAccountName: true,
+        bvnVerified: true,
+        ninVerified: true,
       },
     });
 
@@ -42,7 +52,8 @@ export async function GET(req: NextRequest) {
       return NextResponse.json({ error: 'User not found' }, { status: 404 });
     }
 
-    return NextResponse.json({ user });
+    // Phone-only accounts have a placeholder login email: don't show it.
+    return NextResponse.json({ user: { ...user, email: isPlaceholderEmail(user.email) ? null : user.email, phoneOnly: isPlaceholderEmail(user.email) } });
   } catch (error: any) {
     return NextResponse.json({ error: 'Authentication internal error' }, { status: 500 });
   }

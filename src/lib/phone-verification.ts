@@ -5,7 +5,7 @@ import crypto from 'crypto';
 import redis from './redis';
 
 export const CODE_TTL_SECONDS = 600;
-export const RESEND_AFTER_SECONDS = 30;
+export const RESEND_AFTER_SECONDS = 60;
 export const MAX_ATTEMPTS = 5;
 
 /** +234XXXXXXXXXX from 0803…, 803…, 234803… or +234803…; null if it isn't a Nigerian mobile number. */

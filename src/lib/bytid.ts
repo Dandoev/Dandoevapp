@@ -123,8 +123,8 @@ export async function verifyNinWithLiveness(input: {
 
 /**
  * Decide a Level 2 result.
- *  clear     — NIN found, live face matches the NIMC photo, no name / date-of-birth mismatch
- *  attention — face matches but details differ, or the NIMC photo was unavailable
+ *  clear     — NIN found and the live face matches the NIMC photo
+ *  attention — the NIMC photo was unavailable (the ID card check then decides)
  *  block     — NIN not found, or the face doesn't match
  *  error     — the registry was down (customer can simply retry; not their fault)
  */
@@ -137,7 +137,10 @@ export function decideLevel2(result: Pick<BytidIdentityResult, 'status' | 'face_
   const face = result.face_match?.status;
   if (face === 'not_matched') return { status: 'block', reason: 'face_not_matched' };
   if (face !== 'matched') return { status: 'attention', reason: 'face_match_unavailable' };
-  return detailsMismatch ? { status: 'attention', reason: 'details_mismatch' } : { status: 'clear', reason: null };
+  // The live face matches the NIMC photo. A small name / date-of-birth difference is not sent to staff:
+  // the name was already matched at Level 1, so the face match settles it.
+  void detailsMismatch;
+  return { status: 'clear', reason: null };
 }
 
 // ---------------- Address with phone location ----------------
@@ -207,6 +210,128 @@ export function extractAddressLink(link: BytidAddressLink) {
     distanceMeters: num(link.location?.distance_m),
     agentNotes: (link.reasons ?? []).map(String).slice(0, 20),
   };
+}
+
+// ---------------- Number lookups (no selfie): Level 1 and guarantors ----------------
+
+export interface BytidLookupResult {
+  id: string;
+  status: 'verified' | 'not_found' | 'failed';
+  message?: string;
+  field_matches?: { first_name?: boolean | null; last_name?: boolean | null; date_of_birth?: boolean | null } | null;
+  data?: {
+    first_name?: string;
+    middle_name?: string;
+    last_name?: string;
+    full_name?: string;
+    date_of_birth?: string; // e.g. "15-Jan-1990"
+    phone_number?: string;
+    gender?: string;
+  } | null;
+}
+
+/** NIN (POST /identity/nin) or BVN (POST /identity/bvn) lookup, compared with the name given. Billed. */
+export async function lookupIdNumber(kind: 'nin' | 'bvn', input: {
+  idNumber: string;
+  reference: string;
+  firstName?: string | null;
+  lastName?: string | null;
+}): Promise<BytidLookupResult> {
+  return bytidFetch('POST', `/identity/${kind}`, {
+    id_number: input.idNumber,
+    reference: input.reference,
+    ...(input.firstName ? { first_name: input.firstName } : {}),
+    ...(input.lastName ? { last_name: input.lastName } : {}),
+  });
+}
+
+const nameWords = (s: string | null | undefined) =>
+  (s ?? '').toLowerCase().normalize('NFKD').replace(/[^a-z\s-]/g, ' ').split(/[\s-]+/).filter((w) => w.length >= 2);
+
+/**
+ * Does the record belong to this person? Bytid's own first/last name match, or (names are
+ * often in a different order in Nigerian records) both the given first and last name appear
+ * somewhere in the record's full name.
+ */
+export function lookupNameMatches(result: BytidLookupResult, firstName: string, lastName: string): boolean {
+  if (result.status !== 'verified') return false;
+  const fm = result.field_matches;
+  if (fm?.first_name && fm?.last_name) return true;
+  const d = result.data ?? {};
+  const record = new Set(nameWords([d.full_name, d.first_name, d.middle_name, d.last_name].filter(Boolean).join(' ')));
+  const first = nameWords(firstName);
+  const last = nameWords(lastName);
+  return first.some((w) => record.has(w)) && last.some((w) => record.has(w));
+}
+
+/** The record's name, for showing back to the customer ("JOHN ADEBAYO"). */
+export function lookupFullName(result: BytidLookupResult): string | null {
+  const d = result.data;
+  if (!d) return null;
+  return (d.full_name || [d.first_name, d.middle_name, d.last_name].filter(Boolean).join(' ')).trim() || null;
+}
+
+/** "15-Jan-1990" or "1990-01-15" → Date (UTC), or null. */
+export function parseRecordDate(value: string | null | undefined): Date | null {
+  if (!value) return null;
+  const iso = /^(\d{4})-(\d{2})-(\d{2})/.exec(value);
+  if (iso) return new Date(Date.UTC(+iso[1], +iso[2] - 1, +iso[3]));
+  const m = /^(\d{1,2})[-\s/]([A-Za-z]{3})[A-Za-z]*[-\s/](\d{4})$/.exec(value.trim());
+  if (!m) return null;
+  const month = ['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec'].indexOf(m[2].toLowerCase());
+  return month < 0 ? null : new Date(Date.UTC(+m[3], month, +m[1]));
+}
+
+// ---------------- Document checks: ID card photo and proof of address ----------------
+
+export type BytidIdDocumentType = 'nin_slip' | 'nin_card' | 'drivers_license' | 'voters_card' | 'passport';
+
+export interface BytidDocumentResult {
+  id: string;
+  status: 'verified' | 'review' | 'rejected';
+  reasons?: string[];
+  document_type?: string;
+  extracted?: { id_number?: string; first_name?: string; middle_name?: string; last_name?: string; date_of_birth?: string; expiry_date?: string } | null;
+}
+
+/** Reads an ID card photo, checks it isn't fake or expired, and checks the number with the registry. Billed. */
+export async function verifyIdDocument(input: {
+  frontImage: string; // base64
+  documentType?: BytidIdDocumentType;
+  livenessSessionId?: string | null;
+  reference: string;
+}): Promise<BytidDocumentResult> {
+  return bytidFetch('POST', '/documents/verify', {
+    front_image: input.frontImage,
+    reference: input.reference.slice(0, 90),
+    ...(input.documentType ? { document_type: input.documentType } : {}),
+    ...(input.livenessSessionId ? { liveness_session_id: input.livenessSessionId } : {}),
+  });
+}
+
+export interface BytidAddressDocumentResult {
+  id: string;
+  status: 'verified' | 'partial' | 'failed' | 'unreadable';
+  reasons?: string[];
+  checks?: { name_match?: boolean | null; address_match?: boolean | null; recency?: boolean | null } | null;
+  extracted?: { document_type?: string; issuer?: string; name?: string; address?: string; issue_date?: string } | null;
+}
+
+/** Reads a utility bill / bank statement: recent, names this person, shows this address. Billed. */
+export async function verifyAddressDocument(input: {
+  frontImage: string; // base64
+  address: string;
+  state: string;
+  name?: string | null;
+  reference: string;
+}): Promise<BytidAddressDocumentResult> {
+  return bytidFetch('POST', '/address/documents', {
+    front_image: input.frontImage,
+    address: input.address,
+    state: input.state,
+    ...(input.name ? { name: input.name } : {}),
+    reference: input.reference.slice(0, 100),
+  });
 }
 
 // ---------------- Webhooks ----------------

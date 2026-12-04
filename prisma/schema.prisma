@@ -197,6 +197,8 @@ model User {
   ninNumber         String?        // encrypted at app level
   bvnVerified       Boolean        @default(false)
   bvnVerifiedAt     DateTime?
+  ninVerified       Boolean        @default(false) // NIN found with Bytid and the name matched
+  ninVerifiedAt     DateTime?
   bankName          String?
   bankAccountNumber String?        // encrypted at app level
   bankAccountName   String?
@@ -415,7 +417,9 @@ model Guarantor {
   fullName        String
   email           String?
   phone           String?
-  relationship    String?
+  relationship    String?         // how they know the applicant
+  kind            String?         // family_friend | professional (one of each per application)
+  jobType         String?         // professional guarantors: Civil servant, Company staff, Business owner, Professional
   status          GuarantorStatus @default(invited)
   idDocumentUrl   String?
   signatureUrl    String?
@@ -426,7 +430,16 @@ model Guarantor {
   inviteExpiresAt DateTime?
   invitedAt       DateTime?
   respondedAt     DateTime?
-  occupation      String?         // employer / ministry for civil-servant guarantors
+  occupation      String?         // workplace: employer / business name and what they do
+  address         String?         // home address
+  ninEncrypted    String?         // encrypted at app level
+  ninLast4        String?
+  ninVerified     Boolean         @default(false) // checked automatically with Bytid
+  ninNameOnRecord String?
+  ninCheckedAt    DateTime?
+  addressProofUrl   String?       // private storage paths
+  workplaceProofUrl String?
+  addressProofStatus String?      // Bytid: verified | partial | failed | unreadable
   consentText     String?         // the wording they agreed to
 
   // Relations
@@ -495,7 +508,9 @@ model KycDocument {
   fileUrl            String
   fileName           String?
   verificationStatus VerificationStatus @default(pending)
-  verifiedBy         String?
+  verifiedBy         String?            // admin id, or "bytid" for an automatic check
+  providerId         String?            // Bytid document / address-document check id
+  rejectionReason    String?            // shown to the customer in plain words
   verifiedAt         DateTime?
   uploadedAt         DateTime           @default(now())
 

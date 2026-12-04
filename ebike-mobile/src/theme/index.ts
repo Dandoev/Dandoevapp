@@ -31,7 +31,7 @@ export type Palette = {
 };
 
 export const light: Palette = {
-  night: '#0E0F2A',
+  night: '#1C1C1F',
   brand: '#2E3192',
   brandOnSurface: '#2E3192',
   primaryButton: '#2E3192',
@@ -56,19 +56,19 @@ export const light: Palette = {
 };
 
 export const dark: Palette = {
-  night: '#2E3192',
+  night: '#1C1C1F',
   brand: '#2E3192',
   brandOnSurface: '#9A9DF7',
   primaryButton: '#5458E0',
   tint: '#23264F',
-  paper: '#0B0C1A',
-  surface: '#16172B',
-  stone: '#222439',
-  line: '#2C2E46',
-  line2: '#23253B',
+  paper: '#121214',
+  surface: '#1C1C1F',
+  stone: '#26262A',
+  line: '#2E2E33',
+  line2: '#242428',
   ink: '#F3F3F7',
-  ink2: '#A2A3B5',
-  ink3: '#6E7086',
+  ink2: '#A6A6AE',
+  ink3: '#76767F',
   pos: '#4CC38A',
   posTint: '#14301F',
   warn: '#E3A64C',
@@ -76,12 +76,18 @@ export const dark: Palette = {
   crit: '#F07866',
   critTint: '#3A1C18',
   critInk: '#F5A193',
-  tabBar: 'rgba(22,23,43,0.97)',
+  tabBar: 'rgba(28,28,31,0.97)',
   isDark: true,
 };
 
-/** Hero gradient stops (drawn with react-native-svg). */
-export const heroGradient = ['#2E3192', '#191B4F', '#0E0F2A'] as const;
+/**
+ * Hero background: a soft black, with the brand blue only as a faint glow laid
+ * over one corner (drawn with react-native-svg in HeroBackground).
+ */
+export const heroBase = '#1C1C1F';
+export const heroGlow = '#2E3192';
+/** @deprecated kept for old imports: base colour stops of the hero. */
+export const heroGradient = [heroGlow, '#232329', heroBase] as const;
 
 export function useTheme(): Palette {
   return useColorScheme() === 'dark' ? dark : light;

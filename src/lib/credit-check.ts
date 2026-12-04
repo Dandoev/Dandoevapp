@@ -12,7 +12,7 @@
 import crypto from 'crypto';
 import prisma from './prisma';
 import logger from './logger';
-import { decryptField } from './field-encryption';
+import { decryptField, encryptField } from './field-encryption';
 import { getSetting } from './integration-settings';
 import { enqueueNotification } from './queue';
 import { getLoanTerms } from './loan-settings';
@@ -194,6 +194,16 @@ export async function onAccountUpdated(data: Record<string, any>) {
       accountLast4: accountNumber ? accountNumber.slice(-4) : check.accountLast4,
     },
   });
+
+  // The customer doesn't type bank details when they connect with Mono: save the
+  // account Mono read (number, name, bank) on their profile and on the application.
+  const accountName = account.name ? String(account.name).trim() : '';
+  const bankName = account.institution?.name ? String(account.institution.name) : '';
+  if (/^\d{10}$/.test(accountNumber) && accountName && bankName) {
+    const details = { bankName, bankAccountNumber: encryptField(accountNumber), bankAccountName: accountName };
+    await prisma.user.update({ where: { id: check.userId }, data: details }).catch((e) =>
+      logger.warn({ error: e.message, checkId: check.id }, 'Could not save Mono bank details on the profile'));
+  }
 
   const dataStatus = String(data?.meta?.data_status ?? '').toUpperCase();
   if (isReady(data?.meta)) {

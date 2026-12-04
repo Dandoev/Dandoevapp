@@ -39,7 +39,7 @@ export function BankCheckCard({ loanId, info, onChanged }: { loanId: string; inf
       if (e instanceof ApiError && e.code === 'bvn_required') {
         Alert.alert('Verify your BVN first', 'We need your BVN before you connect your bank.', [
           { text: 'Not now', style: 'cancel' },
-          { text: 'Verify BVN', onPress: () => nav.push('VerifyBvn') },
+          { text: 'Verify now', onPress: () => nav.push('KycLevel1', { kind: 'bvn' }) },
         ]);
       } else if (e instanceof ApiError && e.code === 'bank_limit_reached') {
         Alert.alert('No more accounts', "You've connected the most bank accounts we can check for this application.");

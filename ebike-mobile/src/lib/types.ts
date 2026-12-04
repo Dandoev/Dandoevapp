@@ -80,7 +80,17 @@ export type Savings = {
 
 export type Me = {
   id: string;
-  email: string;
+  /** null for accounts made with a phone number only */
+  email: string | null;
+  phoneOnly?: boolean;
+  dateOfBirth?: string | null;
+  address?: string | null;
+  city?: string | null;
+  state?: string | null;
+  bankName?: string | null;
+  bankAccountName?: string | null;
+  bvnVerified?: boolean;
+  ninVerified?: boolean;
   firstName: string;
   lastName: string;
   phone?: string | null;
@@ -123,7 +133,9 @@ export type KycOverview = {
   phoneVerified: boolean;
   phone: string | null;
   bvnVerified: boolean;
-  documents: { id: string; type: DocumentType; status: 'pending' | 'verified' | 'rejected'; uploadedAt: string; verifiedAt: string | null }[];
+  address?: string | null;
+  state?: string | null;
+  documents: { id: string; type: DocumentType; status: 'pending' | 'verified' | 'rejected'; uploadedAt: string; verifiedAt: string | null; rejectionReason?: string | null }[];
 };
 
 export type FundingAccount = { available: true; bankName: string; accountNumber: string; accountName: string };
@@ -146,3 +158,19 @@ export type CreditCheckInfo = {
   } | null;
   offer: { tenure: number; installmentAmount: number; numberOfInstallments: number; totalRepayable: number; repaymentIntervalDays: number; note: string | null } | null;
 };
+
+export type StepState = 'not_started' | 'pending' | 'needs_info' | 'verified' | 'rejected' | 'expired';
+
+/** GET /api/kyc/status */
+export type KycProgress = {
+  rider: { state: StepState; platforms: { platform: string; state: StepState; expiresAt: string | null; rejectionReason: string | null }[] };
+  level1: { state: StepState; bvn: StepState; nin: StepState };
+  level2: { state: StepState; nin: StepState; idDocument: StepState; selfie: StepState; method: 'smile_id' | 'bytid' | 'manual' | null };
+  level3: { state: StepState; method: 'visit' | 'document' | null };
+  verifiedLevel: 0 | 1 | 2 | 3;
+  riderVerified: boolean;
+  nextStep: 'rider' | 'level1' | 'level2' | 'level3' | 'complete';
+};
+
+/** GET /api/rider-platforms */
+export type RiderPlatform = { id: string; name: string; slug: string; logoUrl: string | null; requiresRiderId: boolean; riderIdLabel: string | null; instructions: string | null };

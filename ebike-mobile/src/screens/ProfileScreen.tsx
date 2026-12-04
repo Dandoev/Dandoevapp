@@ -87,11 +87,11 @@ export default function ProfileScreen() {
 
         {section('Account')}
         <Group>
-          <Cell icon={User} tone="neu" title="Email" subtitle={me?.email} />
+          <Cell icon={User} tone="neu" title="Email" subtitle={me?.email ?? "Not added (you signed up with your phone)"} />
           <Cell icon={Smartphone} tone="neu" title="Phone number" subtitle={me?.phone ?? 'Not added'}
             right={me ? <Chip tone={me.isPhoneVerified ? 'pos' : 'neu'} label={me.isPhoneVerified ? 'Verified' : 'Verify'} dot={!!me.isPhoneVerified} /> : undefined}
             onPress={me?.isPhoneVerified ? undefined : () => nav.push('VerifyPhone')} />
-          <Cell icon={IdCard} tone="neu" title="Verify identity" subtitle="BVN, ID and selfie" chevron onPress={() => nav.push('VerifyIdentity')} />
+          <Cell icon={IdCard} tone="neu" title="Verify your account" subtitle="Rider details, BVN, NIN, selfie, address" chevron onPress={() => nav.push('VerifyIdentity')} />
           {q.data?.order ? <Cell icon={Truck} tone="neu" title="My order" subtitle={q.data.order.bike.name} chevron onPress={() => nav.push('Order', { order: q.data!.order! })} /> : null}
         </Group>
 

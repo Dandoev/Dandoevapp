@@ -14,11 +14,11 @@ export const GET = withAuth(async (req: NextRequest, ctx: ApiContext) => {
     prisma.kycDocument.findMany({
       where: { userId },
       orderBy: { uploadedAt: 'desc' },
-      select: { id: true, type: true, verificationStatus: true, uploadedAt: true, verifiedAt: true },
+      select: { id: true, type: true, verificationStatus: true, uploadedAt: true, verifiedAt: true, rejectionReason: true },
     }),
     prisma.user.findUnique({
       where: { id: userId },
-      select: { kycStatus: true, bvnVerified: true, isPhoneVerified: true, phone: true, address: true, dateOfBirth: true, monthlyIncome: true },
+      select: { kycStatus: true, bvnVerified: true, isPhoneVerified: true, phone: true, address: true, state: true, dateOfBirth: true, monthlyIncome: true },
     }),
   ]);
 
@@ -30,16 +30,19 @@ export const GET = withAuth(async (req: NextRequest, ctx: ApiContext) => {
     success: true,
     data: {
       kycStatus: user?.kycStatus ?? 'pending',
-      profileComplete: !!(user?.address && user?.dateOfBirth && user?.monthlyIncome),
+      profileComplete: !!(user?.address && user?.dateOfBirth),
       phoneVerified: user?.isPhoneVerified ?? false,
       phone: user?.phone ?? null,
       bvnVerified: user?.bvnVerified ?? false,
+      address: user?.address ?? null,
+      state: user?.state ?? null,
       documents: [...latest.values()].map((d) => ({
         id: d.id,
         type: d.type,
         status: d.verificationStatus,
         uploadedAt: d.uploadedAt.toISOString(),
         verifiedAt: d.verifiedAt?.toISOString() ?? null,
+        rejectionReason: d.rejectionReason,
       })),
     },
   });

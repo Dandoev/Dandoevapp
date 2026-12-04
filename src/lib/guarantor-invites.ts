@@ -9,9 +9,15 @@ export const INVITE_DAYS = 14;
 
 export const newInviteToken = () => crypto.randomBytes(24).toString('base64url');
 
-/** Guarantors whose relationship is "Civil Servant" verify with a work ID; others with a national ID. */
-export const guarantorKind = (relationship: string | null | undefined) =>
-  /civil\s*servant/i.test(relationship ?? '') ? 'civil_servant' : 'family_member';
+/** Every application has two guarantors: one family member or friend, and one working person. */
+export type GuarantorKind = 'family_friend' | 'professional';
+export const GUARANTOR_KIND_LABEL: Record<GuarantorKind, string> = { family_friend: 'Family member or friend', professional: 'Working person' };
+
+/** The guarantor's type: saved on the guarantor, or (older applications) a "Civil Servant" relationship. */
+export const guarantorKind = (g: { kind?: string | null; relationship?: string | null }): GuarantorKind =>
+  g.kind === 'professional' || g.kind === 'family_friend'
+    ? g.kind
+    : /civil\s*servant/i.test(g.relationship ?? '') ? 'professional' : 'family_friend';
 
 export function inviteUrl(token: string) {
   return `${(process.env.NEXT_PUBLIC_APP_URL || '').replace(/\/+$/, '')}/guarantor-invite/${token}`;

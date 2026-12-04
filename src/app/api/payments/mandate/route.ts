@@ -28,8 +28,10 @@ export const GET = withAuth(async (_req: NextRequest, ctx: ApiContext) => {
  * POST /api/payments/mandate — start a direct debit for the customer's current plan.
  * Returns the Mono page where they choose their account and authorise it (₦50 transfer).
  */
-export const POST = withAuth(async (_req: NextRequest, ctx: ApiContext) => {
+export const POST = withAuth(async (req: NextRequest, ctx: ApiContext) => {
   const userId = ctx.user.sub;
+  // { returnTo: 'app' }: Mono sends the customer back into the mobile app.
+  const fromApp = (await req.json().catch(() => ({})))?.returnTo === 'app';
   const log = logger.child({ requestId: ctx.requestId, route: 'payments/mandate', userId });
 
   const limited = await checkRateLimit(`mandate:${userId}`, { maxRequests: 5, windowSeconds: 86_400 });
@@ -75,7 +77,7 @@ export const POST = withAuth(async (_req: NextRequest, ctx: ApiContext) => {
       startDate,
       endDate,
       description: `DandoEV plan repayments`,
-      redirectUrl: `${appUrl}/direct-debit?done=1`,
+      redirectUrl: fromApp ? `${appUrl}/app-return?to=direct-debit-done` : `${appUrl}/direct-debit?done=1`,
       customer: { name: `${user.firstName} ${user.lastName}`.trim(), email: user.email, phone: user.phone, address: user.address, bvn },
     });
     const saved = await prisma.debitMandate.update({ where: { id: row.id }, data: { monoUrl, monoMandateId: mandateId } });

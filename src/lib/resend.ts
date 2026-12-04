@@ -1,11 +1,14 @@
 import logger from './logger';
 import { getSetting } from './integration-settings';
+import { isPlaceholderEmail } from './signup-verification';
 
 
 /**
  * Send an email using Resend API.
  */
 export async function sendEmail(to: string, subject: string, html: string) {
+  // Phone-only accounts have a placeholder login email that can't receive mail.
+  if (isPlaceholderEmail(to)) return;
   const RESEND_API_KEY = await getSetting('RESEND_API_KEY');
   const RESEND_FROM_EMAIL = (await getSetting('RESEND_FROM_EMAIL')) || 'notifications@dandoev.com';
   if (!RESEND_API_KEY) {

@@ -126,9 +126,15 @@ export default function BikeCatalogPage() {
                                 }}>
                                     <img src={bike.images && bike.images[0] ? bike.images[0] : '/bikes/placeholder.jpg'} alt={bike.name} style={{ width: '100%', height: '100%', objectFit: 'contain', padding: '1rem' }} />
                                     <div style={{ position: 'absolute', top: '12px', left: '12px' }}>
-                                        <span className={`badge ${bike.availability === 'in_stock' ? 'badge-success' : bike.availability === 'pre_order' ? 'badge-warning' : 'badge-danger'}`}>
-                                            {capitalize(bike.availability)}
-                                        </span>
+                                        {bike.availability === 'out_of_stock' || bike.stockQuantity <= 0 ? (
+                                            <span className="badge badge-danger">Sold Out</span>
+                                        ) : bike.availability === 'pre_order' ? (
+                                            <span className="badge badge-warning">Pre-Order</span>
+                                        ) : (
+                                            <span className={`badge ${bike.stockQuantity <= 5 ? 'badge-warning' : 'badge-success'}`}>
+                                                {bike.stockQuantity <= 5 ? `Only ${bike.stockQuantity} left` : `${bike.stockQuantity} in stock`}
+                                            </span>
+                                        )}
                                     </div>
                                     {bike.bnplEligible && (
                                         <div style={{

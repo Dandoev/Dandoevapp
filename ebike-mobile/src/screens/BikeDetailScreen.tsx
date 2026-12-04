@@ -7,21 +7,24 @@ import { useNav, useParams } from '../navigation';
 import { api } from '../lib/api';
 import { BNPL, everyLabel, fromAmount, perLabel, quotePlan } from '../lib/bnpl';
 import { addToCart, useCart } from '../lib/cart';
+import { isBikeOutOfStock, stockBadgeText, useLiveBike } from '../lib/stockStream';
 import { naira } from '../lib/format';
 import { isKycDone, nextScreenFor } from '../lib/kycLimits';
 import type { KycProgress } from '../lib/types';
 
-/** 3.7 Bike detail — stage, three key specs, and payment selection: Buy Now, Pay Later (with KYC check) or Outright Payment / Cart. */
+/** 3.7 Bike detail — stage, three key specs, live stock countdown, and payment selection: Buy Now, Pay Later or Outright Payment / Cart. */
 export default function BikeDetailScreen() {
   const c = useTheme();
   const nav = useNav();
-  const { bike } = useParams<'BikeDetail'>();
+  const { bike: initialBike } = useParams<'BikeDetail'>();
+  const bike = useLiveBike(initialBike);
   const { items: cartItems, count: cartCount } = useCart();
   const price = Number(bike.price);
   const quote = quotePlan(price, BNPL.defaultTenure);
-  const available = bike.availability !== 'out_of_stock' && bike.bnplEligible;
-  // Paying in full needs a bike in stock (the order takes one from stock).
-  const inStock = bike.availability === 'in_stock';
+  const outOfStock = isBikeOutOfStock(bike);
+  const available = !outOfStock && bike.bnplEligible;
+  const inStock = !outOfStock && bike.availability === 'in_stock';
+  const stockChip = stockBadgeText(bike);
   const inCartQty = cartItems.find(x => x.bike.id === bike.id)?.quantity ?? 0;
   const [checkingKyc, setCheckingKyc] = useState(false);
   const [justAdded, setJustAdded] = useState(false);
@@ -63,11 +66,11 @@ export default function BikeDetailScreen() {
           </View>
           <View style={{ flexDirection: 'row', gap: 10 }}>
             {bike.bnplEligible ? (
-              <Button title={available ? 'Buy Now, Pay Later' : 'Unavailable'} disabled={!available} loading={checkingKyc} onPress={onBnpl} style={{ flex: 1 }} />
+              <Button title={outOfStock ? 'Sold out' : available ? 'Buy Now, Pay Later' : 'Unavailable'} disabled={!available} loading={checkingKyc} onPress={onBnpl} style={{ flex: 1 }} />
             ) : null}
             <Button
               variant={bike.bnplEligible ? 'secondary' : 'primary'}
-              title={inStock ? 'Outright payment' : 'Out of stock'}
+              title={inStock ? 'Outright payment' : outOfStock ? 'Out of stock' : 'Pre-order'}
               disabled={!inStock || checkingKyc}
               onPress={() => nav.push('BuyOutright', { bike })}
               style={{ flex: 1 }}
@@ -125,7 +128,7 @@ export default function BikeDetailScreen() {
               <T v="caption" style={{ marginTop: 4 }}>{[bike.category, bike.brand].filter(Boolean).join(' · ')}</T>
             </View>
             <View style={{ marginTop: 6 }}>
-              {bike.availability === 'in_stock' ? <Chip tone="pos" label="In stock" /> : bike.availability === 'pre_order' ? <Chip tone="info" label="Pre‑order" /> : <Chip tone="neu" label="Out of stock" />}
+              <Chip tone={stockChip.tone} label={stockChip.label} />
             </View>
           </View>
 

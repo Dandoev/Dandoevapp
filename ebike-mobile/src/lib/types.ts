@@ -15,6 +15,7 @@ export type Bike = {
   chargingTime?: Num | null;
   motorPower?: number | null;
   availability: 'in_stock' | 'out_of_stock' | 'pre_order';
+  stockQuantity?: number;
   bnplEligible: boolean;
   features?: string[];
 };

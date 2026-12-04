@@ -12,6 +12,7 @@ import { quotePlan, deliveryFeeFor } from '@/lib/loan-terms';
 import { DEFAULT_SAVINGS_PLANS, quoteSavingsPlan } from '@/lib/savings-plans';
 import { newInviteToken, sendGuarantorInvites, INVITE_DAYS } from '@/lib/guarantor-invites';
 import { staffView } from '@/lib/credit-check';
+import { broadcastStockUpdates, OutOfStockError, reserveBikeStock, type StockUpdateEvent } from '@/lib/inventory';
 
 /**
  * GET /api/loans — List loans for authenticated user (or all for admins)
@@ -85,9 +86,12 @@ export const POST = withAuth(
           // The figures the app sends are only what the customer saw; they are never trusted.
           const [terms, bike] = await Promise.all([
             getLoanTerms(),
-            prisma.bike.findUnique({ where: { id: data.bikeId }, select: { price: true } }),
+            prisma.bike.findUnique({ where: { id: data.bikeId }, select: { name: true, price: true, availability: true, stockQuantity: true } }),
           ]);
           if (!bike) return NextResponse.json({ error: 'Bike not found' }, { status: 404 });
+          if (bike.availability === 'out_of_stock' || (bike.availability === 'in_stock' && bike.stockQuantity < 1)) {
+            return NextResponse.json({ error: `${bike.name} is currently out of stock.` }, { status: 409 });
+          }
           if (!terms.tenureOptions.includes(data.tenure)) {
             return NextResponse.json({ error: `Choose a plan of ${terms.tenureOptions.join(', ')} months.` }, { status: 400 });
           }
@@ -130,9 +134,12 @@ export const POST = withAuth(
             log.info({ shown: data.monthlyRepayment, actual: quote.installmentAmount }, 'Plan figures differ from what the customer saw');
           }
 
-          // ---- Create loan in a transaction ----
+          // ---- Create loan and reserve 1 unit in a transaction ----
           let applicationCheckpointId: string | null = null;
+          let stockUpdate: StockUpdateEvent | null = null;
           const result = await prisma.$transaction(async (tx: TxClient) => {
+            stockUpdate = await reserveBikeStock(tx, data.bikeId, 1, { allowPreOrderWithoutStock: true });
+
             const applicant = await tx.user.findUnique({
               where: { id: ctx.user.sub },
               select: { bvnVerified: true, ninVerified: true },
@@ -249,6 +256,8 @@ export const POST = withAuth(
 
           log.info({ loanId: result.id }, 'BNPL application submitted');
 
+          await broadcastStockUpdates([stockUpdate]);
+
           // Text / email each guarantor their link (never blocks the application).
           await sendGuarantorInvites(result.id).catch((error) => log.error({ error }, 'Guarantor invites failed'));
 
@@ -262,6 +271,9 @@ export const POST = withAuth(
             { status: 201 }
           );
         } catch (error) {
+          if (error instanceof OutOfStockError) {
+            return NextResponse.json({ error: error.message }, { status: error.status });
+          }
           log.error({ error }, 'Loan submission error');
           return NextResponse.json({ error: 'Failed to submit BNPL application' }, { status: 500 });
         }

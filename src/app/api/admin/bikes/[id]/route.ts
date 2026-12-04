@@ -4,6 +4,7 @@ import { updateBikeSchema } from '@/lib/schemas';
 import prisma from '@/lib/prisma';
 import logger from '@/lib/logger';
 import { deleteProductImages } from '@/lib/storage';
+import { broadcastStockUpdates } from '@/lib/inventory';
 
 // ---- PUT: Update Bike ----
 const putHandler = withValidation(updateBikeSchema, async (req, ctx) => {
@@ -19,6 +20,13 @@ const putHandler = withValidation(updateBikeSchema, async (req, ctx) => {
       return NextResponse.json({ error: 'Bike not found' }, { status: 404 });
     }
 
+    const nextQty = data.stockQuantity !== undefined ? data.stockQuantity : existing.stockQuantity;
+    let nextAvailability = data.availability !== undefined ? data.availability : existing.availability;
+    if (nextQty <= 0 && nextAvailability === 'in_stock') nextAvailability = 'out_of_stock';
+    else if (data.stockQuantity !== undefined && nextQty > 0 && existing.availability === 'out_of_stock' && data.availability === undefined) {
+      nextAvailability = 'in_stock';
+    }
+
     const updated = await prisma.bike.update({
       where: { id },
       data: {
@@ -29,7 +37,7 @@ const putHandler = withValidation(updateBikeSchema, async (req, ctx) => {
         price: data.price !== undefined ? data.price : undefined,
         category: data.category !== undefined ? data.category : undefined,
         stockQuantity: data.stockQuantity !== undefined ? data.stockQuantity : undefined,
-        availability: data.availability !== undefined ? data.availability : undefined,
+        availability: nextAvailability,
         bnplEligible: data.bnplEligible !== undefined ? data.bnplEligible : undefined,
         bnplMinDownPayment: data.bnplMinDownPayment !== undefined ? data.bnplMinDownPayment : undefined,
         features: data.features !== undefined ? data.features : undefined,
@@ -55,6 +63,16 @@ const putHandler = withValidation(updateBikeSchema, async (req, ctx) => {
         details: `Updated bike: ${updated.name}`,
       },
     });
+
+    await broadcastStockUpdates([
+      {
+        bikeId: updated.id,
+        name: updated.name,
+        stockQuantity: updated.stockQuantity,
+        availability: updated.availability,
+        updatedAt: updated.updatedAt.toISOString(),
+      },
+    ]);
 
     return NextResponse.json(updated);
   } catch (error) {

@@ -73,6 +73,7 @@ export default function BikeDetailPage() {
 
     const downPayment = 0;
     const loanAmount = bike.price;
+    const isOutOfStock = bike.availability === 'out_of_stock' || (bike.availability === 'in_stock' && bike.stockQuantity <= 0);
     const savingsSettings = terms.savingsPlans ?? DEFAULT_SAVINGS_PLANS;
     const savingsQuote = quoteSavingsPlan(savingsPlan, selectedTenure, savingsSettings);
     const { installmentAmount, numberOfInstallments, totalInterest, totalRepayable, healthInsuranceFee, processingFee, totalSavings } = quotePlan(
@@ -141,7 +142,22 @@ export default function BikeDetailPage() {
                     {/* Right: Details */}
                     <div>
                         <div style={{ fontSize: 'var(--text-xs)', color: 'var(--primary)', fontWeight: 600, textTransform: 'uppercase', marginBottom: '0.5rem' }}>{bike.category} • {bike.brand}</div>
-                        <h1 style={{ fontSize: 'var(--text-3xl)', fontWeight: 800, marginBottom: '0.5rem' }}>{bike.name}</h1>
+                        <div className="flex items-center justify-between flex-wrap gap-2" style={{ marginBottom: '0.5rem' }}>
+                            <h1 style={{ fontSize: 'var(--text-3xl)', fontWeight: 800 }}>{bike.name}</h1>
+                            {isOutOfStock ? (
+                                <span className="badge badge-danger" style={{ fontSize: 'var(--text-sm)', padding: '0.35rem 0.85rem' }}>
+                                    Sold Out · Out of Stock
+                                </span>
+                            ) : bike.availability === 'pre_order' ? (
+                                <span className="badge badge-warning" style={{ fontSize: 'var(--text-sm)', padding: '0.35rem 0.85rem' }}>
+                                    Pre-Order {bike.stockQuantity > 0 ? `· ${bike.stockQuantity} left` : ''}
+                                </span>
+                            ) : (
+                                <span className={`badge ${bike.stockQuantity <= 5 ? 'badge-warning' : 'badge-success'}`} style={{ fontSize: 'var(--text-sm)', padding: '0.35rem 0.85rem' }}>
+                                    {bike.stockQuantity} in stock
+                                </span>
+                            )}
+                        </div>
                         <div className="flex items-center gap-3" style={{ marginBottom: '1rem' }}>
                             <span className="flex items-center gap-1" style={{ fontWeight: 600 }}>⭐ {bike.rating}</span>
                             <span style={{ color: 'var(--gray-400)' }}>•</span>
@@ -193,22 +209,32 @@ export default function BikeDetailPage() {
                             {paymentChoice === 'buy' ? (
                                 <div>
                                     <div style={{ fontSize: 'var(--text-3xl)', fontWeight: 800, color: 'var(--primary)', marginBottom: '0.5rem' }}>{formatNaira(bike.price)}</div>
-                                    <p style={{ fontSize: 'var(--text-sm)', color: 'var(--gray-500)' }}>One-time outright payment. No KYC required.</p>
+                                    <p style={{ fontSize: 'var(--text-sm)', color: 'var(--gray-500)' }}>
+                                        {isOutOfStock ? 'This bike is currently sold out.' : `One-time outright payment · ${bike.stockQuantity} remaining. No KYC required.`}
+                                    </p>
                                     <div className="flex flex-col gap-2" style={{ marginTop: '1rem' }}>
-                                        <Link href={`/checkout?bike=${bike.id}`} onClick={() => rememberSelectedBike(bike.id)} className="btn btn-primary btn-full">Pay Outright Now →</Link>
+                                        {isOutOfStock ? (
+                                            <button type="button" disabled className="btn btn-primary btn-full" style={{ opacity: 0.5, cursor: 'not-allowed' }}>
+                                                Out of Stock
+                                            </button>
+                                        ) : (
+                                            <Link href={`/checkout?bike=${bike.id}`} onClick={() => rememberSelectedBike(bike.id)} className="btn btn-primary btn-full">Pay Outright Now →</Link>
+                                        )}
                                         <button
                                             type="button"
-                                            disabled={bike.availability !== 'in_stock'}
+                                            disabled={isOutOfStock}
                                             onClick={() => {
                                                 addToCart(bike, 1);
                                                 setJustAdded(true);
                                                 setTimeout(() => setJustAdded(false), 1800);
                                             }}
                                             className="btn btn-outline btn-full"
-                                            style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '0.5rem' }}
+                                            style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '0.5rem', opacity: isOutOfStock ? 0.5 : 1 }}
                                         >
                                             <ShoppingCart size={16} />
-                                            {justAdded
+                                            {isOutOfStock
+                                                ? 'Sold Out'
+                                                : justAdded
                                                 ? 'Added to Cart!'
                                                 : cartItems.some(x => x.bike.id === bike.id)
                                                     ? `Add Another to Cart (${cartItems.find(x => x.bike.id === bike.id)?.quantity} in cart)`
@@ -276,8 +302,8 @@ export default function BikeDetailPage() {
                                         <PiggyBank size={16} />
                                         {savingsPlan.type === 'none' ? 'Choose a Savings Plan (Optional)' : `Savings: ${savingsPlan.type.toUpperCase()} · Change`}
                                     </button>
-                                    <button type="button" onClick={startBnpl} disabled={checkingKyc} className="btn btn-accent btn-full" style={{ marginTop: '0.75rem' }}>
-                                        {checkingKyc ? 'Checking KYC…' : 'Apply for Buy Now, Pay Later →'}
+                                    <button type="button" onClick={startBnpl} disabled={checkingKyc || isOutOfStock || !bike.bnplEligible} className="btn btn-accent btn-full" style={{ marginTop: '0.75rem', opacity: isOutOfStock ? 0.5 : 1 }}>
+                                        {isOutOfStock ? 'Out of Stock' : checkingKyc ? 'Checking KYC…' : 'Apply for Buy Now, Pay Later →'}
                                     </button>
                                 </div>
                             )}

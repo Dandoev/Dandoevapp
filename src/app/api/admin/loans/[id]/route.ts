@@ -6,6 +6,7 @@ import prisma from '@/lib/prisma';
 import logger from '@/lib/logger';
 import { generateSchedule } from '@/lib/loan-engine';
 import { type TxClient } from '@/lib/prisma-types';
+import { broadcastStockUpdates, releaseBikeStock, type StockUpdateEvent } from '@/lib/inventory';
 
 // ---- Valid state transitions ----
 const ALLOWED_TRANSITIONS: Record<string, string[]> = {
@@ -79,7 +80,8 @@ export const PATCH = withRoles(
           );
         }
 
-        // ---- Update loan and generate schedule in transaction ----
+        // ---- Update loan and generate schedule (or release stock on reject) in transaction ----
+        let stockUpdate: StockUpdateEvent | null = null;
         const updatedLoan = await prisma.$transaction(async (tx: TxClient) => {
           const uLoan = await tx.loan.update({
             where: { id },
@@ -99,10 +101,14 @@ export const PATCH = withRoles(
             const { totalInstallments, totalDays } = await generateSchedule(tx, loan);
 
             log.info({ loanId: id, totalInstallments, totalDays }, 'Loan schedule and savings plan generated');
+          } else if (action === 'reject') {
+            stockUpdate = await releaseBikeStock(tx, loan.bikeId, 1);
           }
 
           return uLoan;
         });
+
+        await broadcastStockUpdates([stockUpdate]);
 
         // ---- Audit log ----
         await prisma.auditLog.create({

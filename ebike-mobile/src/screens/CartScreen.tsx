@@ -9,6 +9,7 @@ import { api } from '../lib/api';
 import { supabase } from '../lib/supabase';
 import { BNPL, outrightDeliveryFee } from '../lib/bnpl';
 import { clearCart, removeFromCart, updateCartQty, useCart } from '../lib/cart';
+import { isBikeOutOfStock, useLiveBikes } from '../lib/stockStream';
 import { clearDrafts, useClearDraftsOnLeave, useDraft } from '../lib/resume';
 import { naira } from '../lib/format';
 
@@ -23,7 +24,10 @@ type Delivery = 'home' | 'pickup';
 export default function CartScreen() {
   const c = useTheme();
   const nav = useNav();
-  const { items, count, subtotal } = useCart();
+  const { items: rawItems, count, subtotal } = useCart();
+  const liveBikes = useLiveBikes(rawItems.map(x => x.bike));
+  const liveById = new Map(liveBikes.map(b => [b.id, b]));
+  const items = rawItems.map(x => ({ ...x, bike: liveById.get(x.bike.id) ?? x.bike }));
 
   const d = 'cart.checkout';
   useClearDraftsOnLeave(d);
@@ -201,12 +205,14 @@ export default function CartScreen() {
           <View style={{ gap: 10 }}>
             {items.map(({ bike, quantity }) => {
               const unit = Number(bike.price);
+              const soldOut = isBikeOutOfStock(bike);
+              const maxQty = typeof bike.stockQuantity === 'number' ? Math.min(10, bike.stockQuantity) : 10;
               return (
                 <Card key={bike.id} style={{ padding: 14, flexDirection: 'row', gap: 12, alignItems: 'center' }}>
                   <BikeImage uri={bike.images?.[0]} height={54} radius={12} style={{ width: 66 }} />
                   <View style={{ flex: 1 }}>
                     <T v="headline">{bike.name}</T>
-                    <T v="caption" tabular>{naira(unit)} each</T>
+                    <T v="caption" tabular>{soldOut ? 'Sold out' : `${naira(unit)} each${typeof bike.stockQuantity === 'number' ? ` · ${bike.stockQuantity} left` : ''}`}</T>
                     <Text style={{ fontFamily: font.semibold, fontSize: 14, color: c.brandOnSurface, marginTop: 4, fontVariant: ['tabular-nums'] }}>
                       {naira(unit * quantity)}
                     </Text>
@@ -223,8 +229,8 @@ export default function CartScreen() {
                         <Text style={{ fontFamily: font.semibold, fontSize: 14, color: c.ink, minWidth: 18, textAlign: 'center', fontVariant: ['tabular-nums'] }}>
                           {quantity}
                         </Text>
-                        <Pressable onPress={() => updateCartQty(bike.id, quantity + 1)} hitSlop={6} accessibilityLabel="Increase quantity">
-                          <Plus size={16} color={c.ink} />
+                        <Pressable onPress={() => { if (quantity < maxQty) updateCartQty(bike.id, quantity + 1); }} hitSlop={6} accessibilityLabel="Increase quantity">
+                          <Plus size={16} color={quantity >= maxQty ? c.ink3 : c.ink} />
                         </Pressable>
                       </View>
                     </View>

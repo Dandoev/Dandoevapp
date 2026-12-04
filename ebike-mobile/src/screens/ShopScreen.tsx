@@ -1,27 +1,29 @@
 import React, { useMemo, useState } from 'react';
 import { Pressable, RefreshControl, ScrollView, Text, TextInput, View } from 'react-native';
 import { Search, ShoppingCart } from 'lucide-react-native';
-import { BikeImage, Card, ErrorState, LargeTitle, Pad, Pill, Screen, Skeleton, SafeTop, STROKE, T } from '../components/ui';
+import { BikeImage, Chip, Card, ErrorState, LargeTitle, Pad, Pill, Screen, Skeleton, SafeTop, STROKE, T } from '../components/ui';
 import { font, GUTTER, useTheme } from '../theme';
 import { api } from '../lib/api';
 import { useAsync } from '../lib/useAsync';
 import { everyLabel, fromAmount, perLabel } from '../lib/bnpl';
 import { useCart } from '../lib/cart';
+import { stockBadgeText, useLiveBikes } from '../lib/stockStream';
 import { naira } from '../lib/format';
 import { useNav } from '../navigation';
 import type { Bike } from '../lib/types';
 
-/** 3.6 Shop — every card leads with the price per payment. */
+/** 3.6 Shop — every card leads with the price per payment and live stock countdown. */
 export default function ShopScreen() {
   const c = useTheme();
   const nav = useNav();
   const { count: cartCount } = useCart();
   const bikes = useAsync(() => api<{ data: Bike[] }>('/api/bikes', { auth: false }).then(r => r.data ?? []));
+  const liveBikes = useLiveBikes(bikes.data ?? []);
   const [query, setQuery] = useState('');
   const [category, setCategory] = useState<string>('All');
 
-  const categories = useMemo(() => ['All', ...Array.from(new Set((bikes.data ?? []).map(b => b.category).filter(Boolean) as string[]))], [bikes.data]);
-  const list = (bikes.data ?? []).filter(b =>
+  const categories = useMemo(() => ['All', ...Array.from(new Set(liveBikes.map(b => b.category).filter(Boolean) as string[]))], [liveBikes]);
+  const list = liveBikes.filter(b =>
     (category === 'All' || b.category === category) &&
     (!query.trim() || `${b.name} ${b.brand} ${b.category ?? ''}`.toLowerCase().includes(query.trim().toLowerCase())));
   const [featured, ...rest] = list;
@@ -73,26 +75,35 @@ export default function ShopScreen() {
           <>
             <Card style={{ overflow: 'hidden' }} onPress={() => nav.push('BikeDetail', { bike: featured })}>
               <BikeImage uri={featured.images?.[0]} height={196} />
-              <View style={{ padding: 18, flexDirection: 'row', alignItems: 'center' }}>
+              <View style={{ padding: 18, flexDirection: 'row', alignItems: 'center', gap: 10 }}>
                 <View style={{ flex: 1 }}>
                   <T v="headline">{featured.name}</T>
                   <T v="caption" tabular style={{ marginTop: 2 }}>{naira(featured.price)}{featured.rangeKm ? ` · ${featured.rangeKm} km range` : ''}</T>
+                  <View style={{ alignSelf: 'flex-start', marginTop: 8 }}>
+                    <Chip {...stockBadgeText(featured)} />
+                  </View>
                 </View>
                 <PerPayment price={Number(featured.price)} />
               </View>
             </Card>
             <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 12 }}>
-              {rest.map(b => (
-                <Card key={b.id} style={{ width: '47.5%', overflow: 'hidden' }} onPress={() => nav.push('BikeDetail', { bike: b })}>
-                  <BikeImage uri={b.images?.[0]} height={118} />
-                  <View style={{ padding: 14 }}>
-                    <Text style={{ fontFamily: font.semibold, fontSize: 15, color: c.ink }} numberOfLines={1}>{b.name}</Text>
-                    <Text style={{ fontFamily: font.semibold, fontSize: 13, color: c.brandOnSurface, marginTop: 3, fontVariant: ['tabular-nums'] }}>
-                      {naira(fromAmount(Number(b.price)))} <Text style={{ fontFamily: font.regular, color: c.ink2 }}>{perLabel()}</Text>
-                    </Text>
-                  </View>
-                </Card>
-              ))}
+              {rest.map(b => {
+                const badge = stockBadgeText(b);
+                return (
+                  <Card key={b.id} style={{ width: '47.5%', overflow: 'hidden' }} onPress={() => nav.push('BikeDetail', { bike: b })}>
+                    <BikeImage uri={b.images?.[0]} height={118} />
+                    <View style={{ padding: 14 }}>
+                      <Text style={{ fontFamily: font.semibold, fontSize: 15, color: c.ink }} numberOfLines={1}>{b.name}</Text>
+                      <Text style={{ fontFamily: font.semibold, fontSize: 13, color: c.brandOnSurface, marginTop: 3, fontVariant: ['tabular-nums'] }}>
+                        {naira(fromAmount(Number(b.price)))} <Text style={{ fontFamily: font.regular, color: c.ink2 }}>{perLabel()}</Text>
+                      </Text>
+                      <View style={{ alignSelf: 'flex-start', marginTop: 8 }}>
+                        <Chip tone={badge.tone} label={badge.label} />
+                      </View>
+                    </View>
+                  </Card>
+                );
+              })}
             </View>
           </>
         )}

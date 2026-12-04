@@ -10,7 +10,6 @@ import logger from '@/lib/logger';
 export async function GET() {
   try {
     const bikes = await prisma.bike.findMany({
-      where: { availability: { in: ['in_stock', 'pre_order'] } },
       orderBy: { createdAt: 'desc' },
       select: {
         id: true,

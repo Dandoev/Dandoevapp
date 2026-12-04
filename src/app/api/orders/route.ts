@@ -6,6 +6,7 @@ import logger from '@/lib/logger';
 import { type TxClient } from '@/lib/prisma-types';
 import { getLoanTerms } from '@/lib/loan-settings';
 import { outrightDeliveryFeeFor } from '@/lib/loan-terms';
+import { broadcastStockUpdates, OutOfStockError, reserveBikeStock, type StockUpdateEvent } from '@/lib/inventory';
 
 /**
  * GET /api/orders — List orders for authenticated user (or all for admins)
@@ -92,6 +93,7 @@ export const POST = withAuth(
           const noteText = [cartTag, data.notes].filter(Boolean).join(' — ') || null;
 
           // ---- Create order(s) and decrement stock atomically ----
+          const stockUpdates: StockUpdateEvent[] = [];
           const orders = await prisma.$transaction(async (tx: TxClient) => {
             const created = [];
             for (let i = 0; i < entries.length; i++) {
@@ -100,6 +102,13 @@ export const POST = withAuth(
               const unitPrice = Number(bike.price);
               const feeForOrder = i === 0 ? deliveryFee : 0;
               const totalAmount = unitPrice * quantity + feeForOrder;
+
+              // Reserve stock & auto-mark out_of_stock if quantity hits 0 (for outright purchases;
+              // BNPL orders attached to a loan already reserved stock at application time).
+              if (!data.loanId) {
+                const upd = await reserveBikeStock(tx, bikeId, quantity);
+                if (upd) stockUpdates.push(upd);
+              }
 
               const newOrder = await tx.order.create({
                 data: {
@@ -121,15 +130,12 @@ export const POST = withAuth(
                 },
               });
 
-              await tx.bike.update({
-                where: { id: bikeId },
-                data: { stockQuantity: { decrement: quantity } },
-              });
-
               created.push(newOrder);
             }
             return created;
           });
+
+          await broadcastStockUpdates(stockUpdates);
 
           const subtotal = entries.reduce((sum, [bikeId, qty]) => sum + Number(bikeMap.get(bikeId)!.price) * qty, 0);
           const grandTotal = subtotal + deliveryFee;
@@ -150,6 +156,9 @@ export const POST = withAuth(
             { status: 201 }
           );
         } catch (error) {
+          if (error instanceof OutOfStockError) {
+            return NextResponse.json({ error: error.message }, { status: error.status });
+          }
           log.error({ error }, 'Order creation error');
           return NextResponse.json({ error: 'Failed to process order' }, { status: 500 });
         }

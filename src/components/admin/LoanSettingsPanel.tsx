@@ -157,6 +157,19 @@ export default function LoanSettingsPanel({ canEdit = true }: { canEdit?: boolea
                 </div>
 
                 <div className="card card-elevated" style={{ padding: '1.5rem', marginBottom: '1rem' }}>
+                    <h3 style={{ fontWeight: 700, marginBottom: '0.25rem' }}>What each verification level allows</h3>
+                    <p style={{ ...hint, marginBottom: '1rem' }}>Riders verify in levels. Each level lets them borrow more and have more bikes on plans at the same time. Level 1: details and work. Level 2: selfie, NIN and BVN. Level 3: proof of address. 0 bikes means that level can&apos;t apply.</p>
+                    {([1, 2, 3] as const).map(l => (
+                        <div key={l} style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: '1rem', marginBottom: '0.75rem' }}>
+                            <label style={field}><span className="form-label">Level {l}: most borrowed at once (₦)</span>
+                                <input className="form-input" type="number" min={0} value={form[`level${l}MaxLoan`]} onChange={num(`level${l}MaxLoan`)} /></label>
+                            <label style={field}><span className="form-label">Level {l}: bikes on plans at once</span>
+                                <input className="form-input" type="number" min={0} max={50} value={form[`level${l}MaxBikes`]} onChange={num(`level${l}MaxBikes`)} /></label>
+                        </div>
+                    ))}
+                </div>
+
+                <div className="card card-elevated" style={{ padding: '1.5rem', marginBottom: '1rem' }}>
                     <h3 style={{ fontWeight: 700, marginBottom: '0.25rem' }}>Applications: affordability and plan changes</h3>
                     <p style={{ ...hint, marginBottom: '1rem' }}>When Mono says a customer can&apos;t afford their plan, the app suggests plans that cost no more than this share of what is paid into their bank account each month.</p>
                     <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: '1rem' }}>

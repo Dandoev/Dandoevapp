@@ -3,6 +3,7 @@ import { withAuth, withIdempotency, withValidation, type ApiContext } from '@/li
 import { createLoanSchema, type CreateLoanInput } from '@/lib/schemas';
 import prisma from '@/lib/prisma';
 import { getKycProgress } from '@/lib/kyc-levels';
+import { checkLimits, levelLimits, openPlans } from '@/lib/kyc-limits';
 import logger from '@/lib/logger';
 import { type TxClient } from '@/lib/prisma-types';
 import { encryptField } from '@/lib/field-encryption';
@@ -101,11 +102,16 @@ export const POST = withAuth(
           }
           // BVN (Level 1) and NIN (Level 2), both checked with Bytid, are required before anyone can apply.
           const kyc = await getKycProgress(ctx.user.sub);
-          if (kyc.level1.state !== 'verified' || kyc.level1.nin !== 'verified') {
+          if (kyc.details.state !== 'verified') {
             return NextResponse.json(
-              { error: kyc.level1.state !== 'verified' ? 'Please verify your BVN first (Verify account → Level 1).' : 'Please verify your NIN first (Verify account → Level 2).', code: 'LEVEL1_REQUIRED' },
+              { error: `Your details are not complete. Please add your ${kyc.details.missing.join(' and ')} in Profile → Personal details.`, code: 'PROFILE_INCOMPLETE' },
               { status: 412 }
             );
+          }
+          // Each verification level allows a certain amount and number of bikes (Loan Settings).
+          const allowed = checkLimits(kyc.verifiedLevel, levelLimits(terms), await openPlans(ctx.user.sub), principal);
+          if (!allowed.ok) {
+            return NextResponse.json({ error: allowed.message, code: 'KYC_LEVEL_REQUIRED', needLevel: allowed.needLevel }, { status: 412 });
           }
           if (data.monthlyIncome && data.monthlyIncome < terms.minMonthlyIncome) {
             return NextResponse.json({ error: 'Your monthly income is below the minimum for a plan.' }, { status: 400 });

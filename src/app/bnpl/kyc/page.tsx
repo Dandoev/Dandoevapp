@@ -29,13 +29,20 @@ function Stepper({ current }: { current: number }) {
     );
 }
 
+type LevelLimit = { level: 1 | 2 | 3; maxLoan: number; maxBikes: number; needs: string };
 type Progress = {
+    details: { state: DocState; missing: string[] };
     rider: { state: DocState };
-    level1: { state: DocState };
+    level1: { state: DocState; bvn: DocState; nin: DocState };
     level2: { state: DocState; nin: DocState; idDocument: DocState; selfie: DocState; method: 'smile_id' | 'bytid' | 'manual' | null };
     level3: { state: DocState; method: 'visit' | 'document' | null };
     verifiedLevel: number;
+    limits: { level: number; limits: LevelLimit[]; current: { maxLoan: number; maxBikes: number }; open: { bikes: number; amount: number } };
 };
+
+const naira = (n: number) => `₦${Math.round(n).toLocaleString('en-NG')}`;
+const allowance = (l: { maxLoan: number; maxBikes: number }) =>
+    l.maxBikes <= 0 ? 'not able to apply' : `up to ${l.maxBikes} bike${l.maxBikes === 1 ? '' : 's'} · ${naira(l.maxLoan)}`;
 
 const submitted = (s: DocState | undefined) => s === 'pending' || s === 'verified';
 
@@ -44,8 +51,8 @@ const ADDRESS_TYPES = [
     { id: 'bank_statement', name: 'Bank statement', hint: 'A statement that shows your home address' },
 ];
 
-function LevelCard({ level, title, subtitle, state, locked, lockedText, children }: {
-    level: number; title: string; subtitle: string; state: DocState; locked: boolean; lockedText: string; children: React.ReactNode;
+function LevelCard({ level, title, subtitle, state, locked, lockedText, unlocks, children }: {
+    level: number; title: string; subtitle: string; state: DocState; locked: boolean; lockedText: string; unlocks?: string; children: React.ReactNode;
 }) {
     return (
         <div className="card card-elevated" style={{ padding: 'var(--space-6)', borderRadius: 'var(--radius-2xl)', marginBottom: '1rem', opacity: locked ? 0.6 : 1 }}>
@@ -54,9 +61,10 @@ function LevelCard({ level, title, subtitle, state, locked, lockedText, children
                     <div style={{ fontSize: 'var(--text-xs)', fontWeight: 700, letterSpacing: '0.08em', color: 'var(--primary)' }}>LEVEL {level}</div>
                     <h3 style={{ fontWeight: 700 }}>{title}</h3>
                     <p style={{ fontSize: 'var(--text-sm)', color: 'var(--gray-500)' }}>{subtitle}</p>
+                    {unlocks && state !== 'verified' && <p style={{ fontSize: 'var(--text-xs)', color: 'var(--primary)', fontWeight: 600, marginTop: '0.25rem' }}>Unlocks: {unlocks}</p>}
                 </div>
-                {state === 'verified' ? <span className="badge badge-success">Verified</span>
-                    : submitted(state) ? <span className="badge badge-warning">In review</span>
+                {state === 'verified' ? <span className="badge badge-success">Done</span>
+                    : submitted(state) ? <span className="badge badge-warning">In progress</span>
                         : locked ? <span style={{ color: 'var(--gray-400)', display: 'flex' }}><Lock size={18} /></span> : null}
             </div>
             {locked ? <div style={{ fontSize: 'var(--text-sm)', color: 'var(--gray-500)' }}>{lockedText}</div> : children}
@@ -102,16 +110,18 @@ export default function KYCPage() {
         } catch {}
     }, [loadProgress]);
 
-    // Rider verification must be submitted before KYC.
+    // Tiered, like account limits: Level 1 details + work; Level 2 selfie + NIN, then BVN (Mono);
+    // Level 3 proof of address. Each level allows more (Admin → Loan Settings). The rider only needs
+    // the level their plan needs: the server checks it when they submit.
+    const level = progress?.verifiedLevel ?? 0;
+    const detailsDone = progress?.details.state === 'verified';
     const riderDone = submitted(progress?.rider.state);
-    const level1Done = bvnStatus !== 'unverified' || submitted(progress?.level1.state);
-    const level2Docs = submitted(progress?.level2.selfie); // the live selfie matched to the NIN photo is the ID check
-    // An automatic check confirms the NIN itself (including vNIN); manual uploads need the typed NIN.
-    const autoMethod = progress?.level2.method === 'smile_id' || progress?.level2.method === 'bytid';
-    const level2Done = level2Docs && (autoMethod || nin.length === 11);
+    const faceDone = progress?.level2.state === 'verified';
+    const bvnDone = bvnStatus === 'verified' || progress?.level1.bvn === 'verified';
     const faceCheckAvailable = smileAvailable || bytidAvailable;
-    const level3Done = submitted(progress?.level3.state);
-    const canContinue = riderDone && level1Done && level2Done && level3Done;
+    const limitOf = (n: 1 | 2 | 3) => progress?.limits?.limits.find(l => l.level === n);
+    const unlocks = (n: 1 | 2 | 3) => { const l = limitOf(n); return l ? allowance(l) : undefined; };
+    const canContinue = level >= 1;
 
     return (
         <div style={{ minHeight: '100vh', background: 'var(--gray-50)' }}>
@@ -131,37 +141,48 @@ export default function KYCPage() {
                 <div style={{ marginBottom: '1.5rem' }}>
                     <h1 style={{ fontSize: 'var(--text-2xl)', fontWeight: 800, marginBottom: '0.5rem' }}>Identity Verification</h1>
                     <p style={{ color: 'var(--gray-600)', fontSize: 'var(--text-sm)', lineHeight: 1.6 }}>
-                        Three quick levels. Each one unlocks when you finish the one before. Your documents are stored privately and only seen by our verification team.
+                        Each level lets you take more bikes and borrow more. Do only what your plan needs; you can come back for more later. Every check is automatic.
                     </p>
                 </div>
 
-                {progress && !riderDone && (
-                    <div className="card" style={{ padding: '1rem 1.25rem', marginBottom: '1rem', background: 'var(--warning-bg)', fontSize: 'var(--text-sm)' }}>
-                        Please <Link href="/bnpl/rider" style={{ color: 'var(--primary)', fontWeight: 600, textDecoration: 'underline' }}>verify the platform you ride for</Link> before starting identity verification.
+                {progress?.limits && (
+                    <div className="card" style={{ padding: '1rem 1.25rem', marginBottom: '1rem', background: 'var(--primary-50, #EEEEFA)' }}>
+                        <div style={{ fontSize: 'var(--text-xs)', color: 'var(--gray-500)' }}>{level ? `You're on Level ${level}` : 'Not verified yet'}</div>
+                        <div style={{ fontWeight: 700, marginTop: '0.2rem' }}>{level ? `You can apply for ${allowance(progress.limits.current)}` : 'Finish Level 1 to apply for a bike'}</div>
+                        {progress.limits.open.bikes > 0 && <div style={{ fontSize: 'var(--text-xs)', color: 'var(--gray-500)', marginTop: '0.2rem' }}>You have {progress.limits.open.bikes} bike{progress.limits.open.bikes === 1 ? '' : 's'} on a plan now.</div>}
                     </div>
                 )}
 
-                {/* ---- Level 1: BVN ---- */}
-                <LevelCard level={1} title="Bank Verification Number" subtitle="Confirmed with NIBSS using a one-time code."
-                    state={bvnStatus === 'verified' ? 'verified' : level1Done ? 'pending' : 'not_started'}
-                    locked={!riderDone} lockedText="Unlocks after rider verification.">
-                    <div className="form-group" style={{ marginBottom: '1rem' }}>
-                        <label className="form-label" htmlFor="nin-input">National Identity Number (NIN)</label>
-                        <input id="nin-input" className="form-input" placeholder="123XXXXXXXX" maxLength={11} inputMode="numeric"
-                            value={nin} onChange={e => setNin(e.target.value.replace(/\D/g, ''))} />
-                        <div style={{ fontSize: 'var(--text-xs)', color: 'var(--gray-400)', marginTop: '0.25rem' }}>Enter it now so we can check it against your BVN record (part of Level 2).</div>
+                {/* ---- Level 1: your details and your work ---- */}
+                <LevelCard level={1} title="Your details and work" subtitle="Your name, phone, address and date of birth (email optional), then the company you ride for, when you started and your dashboard."
+                    state={level >= 1 ? 'verified' : detailsDone || riderDone ? 'pending' : 'not_started'} locked={false} lockedText="" unlocks={unlocks(1)}>
+                    <div className="flex flex-col gap-2" style={{ fontSize: 'var(--text-sm)' }}>
+                        <div className="flex justify-between items-center" style={{ gap: '1rem' }}>
+                            <span>{detailsDone ? '✓ Your details' : `Your details: add your ${progress?.details.missing.join(', ') || 'details'}`}</span>
+                            {!detailsDone && (progress?.details.missing.some(m => m === 'date of birth' || m === 'home address')
+                                ? <Link href="/bnpl/personal-info" className="btn btn-primary btn-sm">Add them</Link>
+                                : <span style={{ fontSize: 'var(--text-xs)', color: 'var(--gray-500)' }}>Confirm it in the DandoEV app</span>)}
+                        </div>
+                        <div className="flex justify-between items-center" style={{ gap: '1rem' }}>
+                            <span>{riderDone ? '✓ Your work' : 'Your work: company, month started, dashboard screenshot'}</span>
+                            {!riderDone && <Link href="/bnpl/rider" className="btn btn-primary btn-sm">Add work</Link>}
+                        </div>
                     </div>
-                    <BvnVerification
-                        bare
-                        dateOfBirth={dateOfBirth}
-                        nin={nin}
-                        onStatusChange={(status, last4) => { setBvnStatus(status); if (last4) setBvnLast4(last4); loadProgress(); }}
-                    />
                 </LevelCard>
 
-                {/* ---- Level 2: NIN, ID and selfie ---- */}
-                <LevelCard level={2} title="NIN and selfie" subtitle="We check your NIN with NIMC and compare a live selfie with your NIMC photo."
-                    state={progress?.level2.state ?? 'not_started'} locked={!riderDone || !level1Done} lockedText="Unlocks after you verify your BVN.">
+                {/* ---- Level 2: selfie + NIN, then BVN ---- */}
+                <LevelCard level={2} title="Selfie, NIN and BVN" subtitle="A live selfie matched to the photo on your NIN, then your BVN checked with your bank (Mono)."
+                    state={level >= 2 ? 'verified' : faceDone ? 'pending' : (progress?.level2.state ?? 'not_started')} locked={level < 1}
+                    lockedText="Unlocks after Level 1." unlocks={unlocks(2)}>
+                    <div style={{ fontWeight: 600, fontSize: 'var(--text-sm)', marginBottom: '0.5rem' }}>1. Selfie and NIN {faceDone && '✓'}</div>
+                    {!faceDone && (
+                        <div className="form-group" style={{ marginBottom: '1rem' }}>
+                            <label className="form-label" htmlFor="nin-input">National Identity Number (NIN)</label>
+                            <input id="nin-input" className="form-input" placeholder="11 numbers" maxLength={11} inputMode="numeric"
+                                value={nin} onChange={e => setNin(e.target.value.replace(/\D/g, ''))} />
+                            <div style={{ fontSize: 'var(--text-xs)', color: 'var(--gray-400)', marginTop: '0.25rem' }}>Dial *346# to get it. Your live selfie is matched to the photo on this NIN.</div>
+                        </div>
+                    )}
                     {faceCheckAvailable && !showManual && (
                         <>
                             {smileAvailable ? (
@@ -191,8 +212,8 @@ export default function KYCPage() {
                         {faceCheckAvailable && (
                             <button className="btn btn-ghost btn-sm" style={{ alignSelf: 'flex-start' }} onClick={() => setShowManual(false)}>← Use the selfie check instead</button>
                         )}
-                        <div style={{ fontSize: 'var(--text-sm)', color: 'var(--gray-500)' }}>Our team will compare your selfie with your ID. This takes longer than the automatic check.</div>
-                        {nin.length !== 11 && <div style={{ fontSize: 'var(--text-sm)', color: 'var(--danger)' }}>Enter your 11-digit NIN in Level 1 above.</div>}
+                        <div style={{ fontSize: 'var(--text-sm)', color: 'var(--gray-500)' }}>Upload a photo of your ID and a selfie. The automatic selfie check above is faster.</div>
+                        {nin.length !== 11 && <div style={{ fontSize: 'var(--text-sm)', color: 'var(--danger)' }}>Type your 11-digit NIN above first.</div>}
                         <div className="form-group">
                             <label className="form-label" htmlFor="id-type">ID document</label>
                             <select id="id-type" className="form-input" value={idType} onChange={e => setIdType(e.target.value)}
@@ -206,11 +227,23 @@ export default function KYCPage() {
                             accept="image/png,image/jpeg,image/webp" capture="user" state={progress?.level2.selfie ?? 'not_started'} onUploaded={loadProgress} />
                     </div>
                     )}
+
+                    <div style={{ fontWeight: 600, fontSize: 'var(--text-sm)', margin: '1.25rem 0 0.5rem' }}>2. BVN {bvnDone && '✓'}</div>
+                    {!faceDone && !bvnDone ? (
+                        <div style={{ fontSize: 'var(--text-sm)', color: 'var(--gray-500)' }}>Opens after your selfie and NIN.</div>
+                    ) : (
+                        <BvnVerification
+                            bare
+                            dateOfBirth={dateOfBirth}
+                            nin={nin}
+                            onStatusChange={(status, last4) => { setBvnStatus(status); if (last4) setBvnLast4(last4); loadProgress(); }}
+                        />
+                    )}
                 </LevelCard>
 
                 {/* ---- Level 3: proof of address ---- */}
-                <LevelCard level={3} title="Proof of address" subtitle="Open a link on your phone at home to confirm you live at your address."
-                    state={progress?.level3.state ?? 'not_started'} locked={!riderDone || !level1Done || !level2Docs} lockedText="Unlocks after you complete Level 2.">
+                <LevelCard level={3} title="Proof of address" subtitle="A recent utility bill for your home address, or confirm from home with your phone."
+                    state={progress?.level3.state ?? 'not_started'} locked={level < 2} lockedText="Unlocks after Level 2." unlocks={unlocks(3)}>
                     {visitAvailable && !showBillUpload && (
                         <>
                             <AddressVisit
@@ -251,7 +284,7 @@ export default function KYCPage() {
 
                 {progress && progress.verifiedLevel > 0 && (
                     <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', fontSize: 'var(--text-sm)', color: 'var(--success)', marginBottom: '0.5rem' }}>
-                        <CheckCircle2 size={16} /> Verified to Level {progress.verifiedLevel}
+                        <CheckCircle2 size={16} /> Level {progress.verifiedLevel} done. If your plan needs a higher level, we&apos;ll tell you when you submit.
                     </div>
                 )}
 

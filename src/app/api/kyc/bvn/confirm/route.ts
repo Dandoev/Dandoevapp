@@ -18,11 +18,22 @@ const confirmSchema = z.object({
 
 type Context = ApiContext & { validatedBody: z.infer<typeof confirmSchema> };
 
+/** Plain words for why a BVN wasn't accepted. */
+function mismatchMessage(reasons: string[], nameOnRecord: string | null): string {
+  if (reasons.some((r) => r.startsWith('name'))) {
+    return `The name on this BVN${nameOnRecord ? ` (${nameOnRecord})` : ''} is not the same as the name on your account. Check the BVN is yours.`;
+  }
+  if (reasons.some((r) => r.startsWith('date of birth'))) return 'The date of birth on this BVN is not the same as the one on your profile. Check your date of birth in Profile → Personal details.';
+  if (reasons.some((r) => r.includes('watch-listed'))) return 'We cannot accept this BVN. Please contact us.';
+  return 'We could not accept this BVN. Check the number and try again.';
+}
+
 /**
  * POST /api/kyc/bvn/confirm  { verificationId, otp, dateOfBirth?, nin? }
  * Exchanges the customer's code for the BVN record and compares it with their profile.
  *   verified → name (and date of birth / NIN, when given) match
- *   review   → code was right but something doesn't match, or the BVN is watch-listed
+ *   failed   → code was right but something doesn't match, or the BVN is watch-listed.
+ *              No staff review: the rider is told what didn't match and can try again.
  */
 export const POST = withAuth(
   withValidation(confirmSchema, async (req: NextRequest, ctx: Context) => {
@@ -101,7 +112,7 @@ export const POST = withAuth(
       const result = await tx.bvnVerification.update({
         where: { id: v.id },
         data: {
-          status: verified ? 'verified' : 'review',
+          status: verified ? 'verified' : 'failed',
           monoSessionId: null,
           bvnFullName,
           bvnDob,
@@ -117,21 +128,22 @@ export const POST = withAuth(
       await tx.user.update({
         where: { id: userId },
         data: {
-          bvn: v.bvnEncrypted, // already encrypted
+          ...(verified ? { bvn: v.bvnEncrypted, bvnVerified: true, bvnVerifiedAt: new Date() } : {}), // already encrypted
           ...(nin && ninMatched ? { ninNumber: encryptField(nin) } : {}),
-          ...(verified ? { bvnVerified: true, bvnVerifiedAt: new Date() } : {}),
+          // The date of birth on the BVN record fills an empty profile date.
+          ...(verified && bvnDob && !user.dateOfBirth ? { dateOfBirth: new Date(`${bvnDob}T00:00:00Z`) } : {}),
         },
       });
 
       await tx.auditLog.create({
         data: {
           userId,
-          action: verified ? 'bvn_verified' : 'bvn_needs_review',
+          action: verified ? 'bvn_verified' : 'bvn_mismatch',
           resource: 'bvn_verification',
           resourceId: v.id,
           details: verified
             ? `BVN ending ${v.bvnLast4} verified via Mono.`
-            : `BVN ending ${v.bvnLast4} needs review: ${reasons.join('; ')}.`,
+            : `BVN ending ${v.bvnLast4} not accepted: ${reasons.join('; ')}.`,
         },
       });
 
@@ -144,7 +156,7 @@ export const POST = withAuth(
       success: true,
       message: verified
         ? 'Your BVN has been verified.'
-        : 'Thanks. Some details need a quick check by our team. You can continue your application.',
+        : mismatchMessage(reasons, bvnFullName),
       data: publicStatus(updated),
     });
   })

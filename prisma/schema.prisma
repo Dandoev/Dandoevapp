@@ -709,8 +709,9 @@ model RiderVerification {
   status                 RiderVerificationStatus @default(pending)
   riderIdOnPlatform      String?
   platformPhone          String?                 // phone number registered on the platform
-  profileScreenshotPath  String                  // private storage path (required)
-  activityScreenshotPath String                  // private storage path (required)
+  profileScreenshotPath  String?                 // private storage path (optional: older submissions)
+  activityScreenshotPath String                  // private storage path (required): dashboard work activity
+  startedWorkingAt       DateTime?               // when the rider started on this platform (month)
   recordingPath          String?                 // private storage path (optional)
   flags                  String[]                // automatic warnings, e.g. duplicate rider ID
   rejectionReason        String?                 // shown to the rider
@@ -1085,6 +1086,13 @@ model LoanSettings {
   // Applications
   maxBankAccounts                Int     @default(3) // bank accounts Mono checks per application
   maxPlanChanges                 Int     @default(3) // times a customer may switch plan per application
+  // What each verification (KYC) level allows: total borrowed at once, and bikes on plans at once
+  level1MaxLoan                  Decimal @default(1500000) @db.Decimal(15, 2)
+  level1MaxBikes                 Int     @default(1)
+  level2MaxLoan                  Decimal @default(3000000) @db.Decimal(15, 2)
+  level2MaxBikes                 Int     @default(2)
+  level3MaxLoan                  Decimal @default(5000000) @db.Decimal(15, 2)
+  level3MaxBikes                 Int     @default(5)
   updatedBy             String?
   updatedAt             DateTime @updatedAt
 

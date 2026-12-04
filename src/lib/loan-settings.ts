@@ -34,6 +34,12 @@ function fromRow(row: NonNullable<Row>): LoanTerms {
     missedPaymentsBeforeDefault: row.missedPaymentsBeforeDefault,
     maxBankAccounts: row.maxBankAccounts,
     maxPlanChanges: row.maxPlanChanges,
+    level1MaxLoan: Number(row.level1MaxLoan),
+    level1MaxBikes: row.level1MaxBikes,
+    level2MaxLoan: Number(row.level2MaxLoan),
+    level2MaxBikes: row.level2MaxBikes,
+    level3MaxLoan: Number(row.level3MaxLoan),
+    level3MaxBikes: row.level3MaxBikes,
   };
 }
 
@@ -76,7 +82,15 @@ export const loanTermsSchema = z
     missedPaymentsBeforeDefault: z.number().int().min(1).max(20),
     maxBankAccounts: z.number().int().min(1).max(5),
     maxPlanChanges: z.number().int().min(0).max(10),
+    level1MaxLoan: money(100_000_000),
+    level1MaxBikes: z.number().int().min(0).max(50),
+    level2MaxLoan: money(100_000_000),
+    level2MaxBikes: z.number().int().min(0).max(50),
+    level3MaxLoan: money(100_000_000),
+    level3MaxBikes: z.number().int().min(0).max(50),
   })
+  .refine((t) => t.level1MaxLoan <= t.level2MaxLoan && t.level2MaxLoan <= t.level3MaxLoan, { message: 'Each level should allow at least as much as the level before.', path: ['level2MaxLoan'] })
+  .refine((t) => t.level1MaxBikes <= t.level2MaxBikes && t.level2MaxBikes <= t.level3MaxBikes, { message: 'Each level should allow at least as many bikes as the level before.', path: ['level2MaxBikes'] })
   .refine((t) => t.tenureOptions.includes(t.defaultTenure), { message: 'The default plan length must be one of the options.', path: ['defaultTenure'] })
   .refine((t) => t.minLoanAmount <= t.maxLoanAmount, { message: 'The minimum loan must not be more than the maximum.', path: ['minLoanAmount'] });
 

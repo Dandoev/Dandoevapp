@@ -27,6 +27,8 @@ export const GET = withAuth(async () => {
 /**
  * POST /api/kyc/bytid/liveness  { nin?, consent: true, returnTo? }
  * Starts Level 2: returns the Bytid page where the customer does the live selfie.
+ * In the app the selfie comes first; the NIN is sent next to /liveness/nin and the face match
+ * runs then, against this selfie (Bytid keeps it for 30 minutes).
  */
 export const POST = withAuth(
   withValidation(startSchema, async (_req: NextRequest, ctx: StartContext) => {
@@ -35,7 +37,8 @@ export const POST = withAuth(
     if (!nin) {
       const saved = await prisma.user.findUnique({ where: { id: userId }, select: { ninNumber: true } });
       try { nin = saved?.ninNumber ? decryptField(saved.ninNumber) : undefined; } catch { nin = undefined; }
-      if (!nin || !/^\d{11}$/.test(nin)) return NextResponse.json({ error: 'Please add your NIN first (Level 1).' }, { status: 400 });
+      if (nin && !/^\d{11}$/.test(nin)) nin = undefined;
+      // No NIN yet is fine: in the app the selfie comes first and the NIN is sent next (POST /liveness/nin).
     }
     const log = logger.child({ requestId: ctx.requestId, route: 'kyc/bytid/liveness', userId });
 
@@ -61,7 +64,7 @@ export const POST = withAuth(
     });
 
     const job = await prisma.smileIdJob.create({
-      data: { userId, provider: 'bytid', idType: 'NIN_V2', idNumberLast4: nin.slice(-4), idNumberEncrypted: encryptField(nin) },
+      data: { userId, provider: 'bytid', idType: 'NIN_V2', idNumberLast4: nin ? nin.slice(-4) : '', idNumberEncrypted: nin ? encryptField(nin) : null },
     });
 
     try {

@@ -267,10 +267,11 @@ export default function LoanTermsPage() {
                                     address: saved.personalInfo?.address,
                                     state: saved.personalInfo?.state,
                                     city: saved.personalInfo?.city,
-                                    employmentStatus: saved.personalInfo?.employmentStatus,
-                                    monthlyIncome: Number(saved.personalInfo?.monthlyIncome),
-                                    employerName: saved.personalInfo?.employerName,
-                                    employerAddress: saved.personalInfo?.employerAddress,
+                                    // Employment and income are no longer asked (riders): only sent if an older session has them.
+                                    employmentStatus: saved.personalInfo?.employmentStatus || undefined,
+                                    monthlyIncome: Number(saved.personalInfo?.monthlyIncome) > 0 ? Number(saved.personalInfo.monthlyIncome) : undefined,
+                                    employerName: saved.personalInfo?.employerName || undefined,
+                                    employerAddress: saved.personalInfo?.employerAddress || undefined,
                                     // KYC
                                     ninNumber: saved.kyc?.nin,
                                     // Financial

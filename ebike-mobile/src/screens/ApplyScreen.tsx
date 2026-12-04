@@ -1,7 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { clearDrafts, useDraft } from '../lib/resume';
 import { ActivityIndicator, Alert, KeyboardAvoidingView, Platform, Text, View } from 'react-native';
-import { Briefcase, Check, CircleCheck, Fingerprint, Landmark, MapPin, ShieldCheck, Users, Zap } from 'lucide-react-native';
+import { Briefcase, Check, CircleCheck, Fingerprint, UserPen, Landmark, ShieldCheck, Users, Zap } from 'lucide-react-native';
 import {
   BikeImage, Button, Card, Cell, Checkbox, Field, Group, Hairline, Note, Pad, Pill, Row, Screen, StatusHeader, StepBar, STROKE, T, TopBar,
 } from '../components/ui';
@@ -9,6 +9,8 @@ import { ChoiceTile } from '../components/kyc';
 import { font, useTheme } from '../theme';
 import { useFocusEffect, useNav, useParams } from '../navigation';
 import { api } from '../lib/api';
+import { missingDetails } from '../lib/profileCheck';
+import { allowanceText, levelNeeded } from '../lib/kycLimits';
 import type { KycProgress, Me } from '../lib/types';
 import { captureLocationOnce } from '../lib/location';
 import { BNPL, everyLabel, quotePlan } from '../lib/bnpl';
@@ -37,7 +39,7 @@ type Guarantor = { fullName: string; phone: string; email: string; relationship:
 type Finance = { method: '' | 'mono' | 'manual'; bankName: string; bankCode: string; bankAccountNumber: string; bankAccountName: string };
 const STEP_TITLES = ['Bank account', 'Guarantors', 'Review & submit'];
 
-type Gate = 'loading' | 'ok' | 'level1' | 'profile';
+type Gate = 'loading' | 'ok' | 'level' | 'profile';
 
 /**
  * 3.21–3.23 Loan application. Steps 2–4 of the purchase flow (step 1 is Choose a plan).
@@ -64,6 +66,7 @@ export default function ApplyScreen() {
     { fullName: '', phone: '', email: '', relationship: '', jobType: '' },
   ]);
   const [gate, setGate] = useState<Gate>('loading');
+  const [kyc, setKyc] = useState<KycProgress | null>(null);
   const [me, setMe] = useState<Me | null>(null);
 
   const check = () =>
@@ -72,12 +75,14 @@ export default function ApplyScreen() {
       api<{ user: Me }>('/api/auth/me').then(r => r.user).catch(() => null),
     ]).then(([k, u]) => {
       setMe(u);
-      if (u && (!u.dateOfBirth || !u.address || !u.state)) setGate('profile');
-      else if (k && (k.level1.state !== 'verified' || k.level1.nin !== 'verified')) setGate('level1');
+      setKyc(k);
+      if (missingDetails(u).length) setGate('profile');
+      // Each verification level allows a certain amount and number of bikes: does this plan fit?
+      else if (k && k.limits && (() => { const need = levelNeeded(k.limits, Number(bike.price)); return need === null || k.verifiedLevel < need; })()) setGate('level');
       else setGate('ok'); // the server checks again on submit
     });
   // Coming back from "About you" or "Verify your account": check again.
-  useFocusEffect(() => { if (gate === 'profile' || gate === 'level1') check(); });
+  useFocusEffect(() => { if (gate === 'profile' || gate === 'level') check(); });
   useEffect(() => {
     check();
     // Back after the app was closed: the account number wasn't kept, so pick up on the bank step.
@@ -155,17 +160,37 @@ export default function ApplyScreen() {
   if (gate === 'loading') {
     return <Screen scroll={false} topBar={<TopBar onBack={nav.back} />}><View style={{ flex: 1, alignItems: 'center', justifyContent: 'center' }}><ActivityIndicator /></View></Screen>;
   }
-  if (gate !== 'ok') {
-    const profile = gate === 'profile';
+  if (gate === 'profile') {
+    const missing = missingDetails(me);
     return (
-      <Screen topBar={<TopBar onBack={nav.back} />} footer={<Button title={profile ? 'Add my details' : 'Verify my account'}
-        onPress={() => nav.push(profile ? 'AboutYou' : 'VerifyIdentity')} />}>
+      <Screen topBar={<TopBar onBack={nav.back} />} footer={<Button title="Edit profile" onPress={() => nav.push('EditProfile', { kyc: true })} />}>
         <Pad style={{ paddingTop: 32 }}>
-          <StatusHeader icon={profile ? MapPin : Fingerprint} title={profile ? 'First, tell us about you' : 'First, verify your account'}>
-            {profile
-              ? 'Add your date of birth and home address. You only do this once.'
-              : 'Before you apply, finish Level 1 (delivery company and BVN) and type your NIN in Level 2. It takes about 5 minutes.'}
+          <StatusHeader icon={UserPen} tone="warn" title="Your details are not complete">
+            {`You haven't added your ${missing.join(' and ')}. Edit your profile to add ${missing.length > 1 ? 'them' : 'it'}, then come back here.`}
           </StatusHeader>
+        </Pad>
+      </Screen>
+    );
+  }
+  if (gate === 'level' && kyc) {
+    const need = levelNeeded(kyc.limits, Number(bike.price));
+    const needed = kyc.limits.limits.find(l => l.level === need);
+    return (
+      <Screen topBar={<TopBar onBack={nav.back} />}
+        footer={need ? <Button title={`Verify to Level ${need}`} onPress={() => nav.push('VerifyIdentity')} /> : <Button title="Choose another bike" onPress={nav.back} />}>
+        <Pad style={{ paddingTop: 32 }}>
+          <StatusHeader icon={Fingerprint} title={need ? `This plan needs Level ${need}` : "We can't lend this much yet"}>
+            {need
+              ? `${bike.name} on this plan is ${naira(Number(bike.price))}. ${kyc.verifiedLevel ? `You're on Level ${kyc.verifiedLevel}.` : "You haven't verified yet."} Finish Level ${need} and come back: your plan is kept.`
+              : kyc.limits.open.bikes ? 'You have the most bikes on plans we allow. Finish a plan first.' : 'This bike costs more than the highest level allows. Choose a cheaper bike.'}
+          </StatusHeader>
+          {needed ? (
+            <Group style={{ marginTop: 24 }}>
+              {kyc.verifiedLevel ? <Cell icon={CircleCheck} tone="pos" title={`Level ${kyc.verifiedLevel} (you)`} subtitle={allowanceText(kyc.limits.current)} /> : null}
+              <Cell icon={ShieldCheck} tone="neu" title={`Level ${needed.level}`} subtitle={`${allowanceText(needed)}
+Needs: ${needed.needs.toLowerCase()}`} />
+            </Group>
+          ) : null}
         </Pad>
       </Screen>
     );

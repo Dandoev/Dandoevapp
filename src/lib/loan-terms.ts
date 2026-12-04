@@ -55,6 +55,13 @@ export interface LoanTerms {
   maxBankAccounts: number;
   /** Times a customer may switch plan on one application (each switch is a billed Mono re-check). */
   maxPlanChanges: number;
+  /** What each verification level allows: the most borrowed at once (₦) and bikes on plans at once. */
+  level1MaxLoan: number;
+  level1MaxBikes: number;
+  level2MaxLoan: number;
+  level2MaxBikes: number;
+  level3MaxLoan: number;
+  level3MaxBikes: number;
 }
 
 /** Used until an admin saves Loan Settings. */
@@ -81,6 +88,12 @@ export const DEFAULT_LOAN_TERMS: LoanTerms = {
   missedPaymentsBeforeDefault: 3,
   maxBankAccounts: 3,
   maxPlanChanges: 3,
+  level1MaxLoan: 1500000,
+  level1MaxBikes: 1,
+  level2MaxLoan: 3000000,
+  level2MaxBikes: 2,
+  level3MaxLoan: 5000000,
+  level3MaxBikes: 5,
 };
 
 /** Home delivery fee by state (pick-up is free). Added to the plan total. */

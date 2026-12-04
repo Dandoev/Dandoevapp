@@ -60,6 +60,7 @@ export default function KycLevel3Screen() {
         method: 'POST', body: { base64: p.base64, type: 'utility_bill', address: address.trim(), state },
       });
       if (r.data.verificationStatus === 'rejected') setMessage(r.data.rejectionReason || "We couldn't accept this photo. Take it again.");
+      else if (r.data.verificationStatus === 'verified') nav.replace('KycLevelDone', { level: 3 });
       else setStep(2);
     } catch (e: any) {
       setMessage(e.message);
@@ -76,8 +77,8 @@ export default function KycLevel3Screen() {
     return (
       <Screen topBar={<TopBar />} footer={<Button title="Back to my account" onPress={nav.back} />}>
         <Pad style={{ paddingTop: 40 }}>
-          <StatusHeader icon={CircleCheck} tone="pos" title="All levels done">
-            Thank you. Your account is verified and you can apply for a bike.
+          <StatusHeader icon={CircleCheck} tone="pos" title="Bill sent">
+            Thank you. We're checking it now. Level 3 opens as soon as it's done.
           </StatusHeader>
         </Pad>
       </Screen>
@@ -112,7 +113,7 @@ export default function KycLevel3Screen() {
         <Card style={{ padding: 16, marginBottom: 16 }}>
           <T v="headline">{address}</T>
           <T v="caption" style={{ marginTop: 2 }}>{state}</T>
-          {saved ? <Text onPress={() => nav.push('AboutYou')} style={{ marginTop: 10, fontFamily: font.semibold, fontSize: 14, color: c.brandOnSurface }}>Not your address now? Change it</Text> : null}
+          {saved ? <Text onPress={() => nav.push('AboutYou', { changeAddress: true })} style={{ marginTop: 10, fontFamily: font.semibold, fontSize: 14, color: c.brandOnSurface }}>Not your address now? Change it</Text> : null}
         </Card>
         {photo ? <PhotoSlot title="Your photo" hint="" uri={photo} onPress={addBill} busy={busy}
           status={busy ? { label: 'Checking…', tone: 'warn' } : message ? { label: 'Try again', tone: 'crit' } : null} /> : null}

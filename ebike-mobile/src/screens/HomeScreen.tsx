@@ -3,6 +3,7 @@ import { Image, Pressable, RefreshControl, Text, View } from 'react-native';
 import * as Notifications from 'expo-notifications';
 import { ArrowUpRight, Bell, Check, ChevronRight, CircleHelp, Eye, EyeOff, Lock, List, Truck, WifiOff, Plus, ShieldCheck } from 'lucide-react-native';
 import { api } from '../lib/api';
+import { allowanceText } from '../lib/kycLimits';
 import type { KycProgress } from '../lib/types';
 import {
   Avatar, Banner, BikeImage, Button, Card, Cell, Chip, ErrorState, Group, Hero, Pad, ProgressBar, Screen, Skeleton, STROKE, T,
@@ -263,17 +264,22 @@ function VerifyCard({ onOpen }: { onOpen: () => void }) {
   const [k, setK] = useState<KycProgress | null>(null);
   useFocusEffect(() => { api<{ data: KycProgress }>('/api/kyc/status').then(r => setK(r.data)).catch(() => null); });
   if (!k || k.nextStep === 'complete') return null;
-  const order = ['rider', 'level1', 'level2', 'level3'] as const;
-  const at = order.indexOf(k.nextStep);
-  const label = ['Level 1: Delivery company', 'Level 1: BVN', 'Level 2: NIN and selfie', 'Level 3: Proof of address'][at];
-  const levelsDone = at <= 1 ? 0 : at === 2 ? 1 : 2;
+  const label = {
+    details: 'Level 1: Your details', rider: 'Level 1: Your work', level2: 'Level 2: Selfie and NIN',
+    level1: 'Level 2: BVN', level3: 'Level 3: Proof of address',
+  }[k.nextStep];
+  const levelsDone = k.verifiedLevel;
+  const at = levelsDone;
   return (
     <Card onPress={onOpen} style={{ padding: 18, borderWidth: 1.5, borderColor: c.brandOnSurface }}>
       <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
         <ShieldCheck size={26} color={c.brandOnSurface} strokeWidth={STROKE} />
         <View style={{ flex: 1 }}>
           <T v="headline">Verify your account</T>
-          <T v="caption" style={{ marginTop: 2 }}>{`${levelsDone} of 3 levels done · Next: ${label}`}</T>
+          <T v="caption" style={{ marginTop: 2 }}>
+            {levelsDone ? `Level ${levelsDone} · ${allowanceText(k.limits.current)}` : 'Verify to apply for a bike'}
+          </T>
+          <T v="caption" style={{ marginTop: 2 }}>{`Next: ${label}`}</T>
         </View>
         <ChevronRight size={20} color={c.ink3} />
       </View>

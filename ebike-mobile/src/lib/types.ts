@@ -84,6 +84,7 @@ export type Me = {
   email: string | null;
   phoneOnly?: boolean;
   dateOfBirth?: string | null;
+  createdAt?: string;
   address?: string | null;
   city?: string | null;
   state?: string | null;
@@ -162,14 +163,28 @@ export type CreditCheckInfo = {
 export type StepState = 'not_started' | 'pending' | 'needs_info' | 'verified' | 'rejected' | 'expired';
 
 /** GET /api/kyc/status */
+/** What one verification level allows (admin-set in Loan Settings). */
+export type LevelLimit = { level: 1 | 2 | 3; maxLoan: number; maxBikes: number; needs: string };
+
+/**
+ * GET /api/kyc/status. Server keys → what the rider sees:
+ *   details + rider = Level 1 · level2 (selfie + NIN) + level1 (BVN) = Level 2 · level3 = Level 3
+ */
 export type KycProgress = {
+  details: { state: StepState; missing: string[] };
   rider: { state: StepState; platforms: { platform: string; state: StepState; expiresAt: string | null; rejectionReason: string | null }[] };
   level1: { state: StepState; bvn: StepState; nin: StepState };
   level2: { state: StepState; nin: StepState; idDocument: StepState; selfie: StepState; method: 'smile_id' | 'bytid' | 'manual' | null };
   level3: { state: StepState; method: 'visit' | 'document' | null };
   verifiedLevel: 0 | 1 | 2 | 3;
   riderVerified: boolean;
-  nextStep: 'rider' | 'level1' | 'level2' | 'level3' | 'complete';
+  nextStep: 'details' | 'rider' | 'level1' | 'level2' | 'level3' | 'complete';
+  limits: {
+    level: 0 | 1 | 2 | 3;
+    limits: LevelLimit[];
+    current: { maxLoan: number; maxBikes: number };
+    open: { bikes: number; amount: number };
+  };
 };
 
 /** GET /api/rider-platforms */

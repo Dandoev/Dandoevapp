@@ -27,6 +27,7 @@ export async function bytidLevel2Enabled() {
 
 export type Level2Outcome =
   | { state: 'pending' } // customer hasn't finished the live selfie yet
+  | { state: 'need_nin' } // live selfie passed; waiting for the NIN to run the face match
   | { state: 'done'; status: 'clear' | 'attention' | 'block' | 'error'; reason: string | null; message: string };
 
 const MESSAGES: Record<string, string> = {
@@ -56,6 +57,12 @@ export async function finishBytidLevel2(jobId: string, log: Logger): Promise<Lev
   // 1. The liveness verdict, from Bytid's server.
   const session = await getLivenessSession(job.livenessSessionId);
   if (session.status === 'pending') return { state: 'pending' };
+
+  // Selfie first, NIN next: a passed selfie waits for the NIN (sent to /liveness/nin).
+  if (!job.idNumberEncrypted && session.status === 'passed' && session.usable_for_face_match) {
+    await prisma.smileIdJob.update({ where: { id: jobId }, data: { livenessPassed: true, livenessScore: session.score ?? null } });
+    return { state: 'need_nin' };
+  }
 
   // Claim the job so only one caller continues.
   const { count } = await prisma.smileIdJob.updateMany({
@@ -163,7 +170,14 @@ export async function finishBytidLevel2(jobId: string, log: Logger): Promise<Lev
       },
     });
     if (status === 'clear') {
-      await tx.user.update({ where: { id: job.userId }, data: { ninNumber: encryptField(nin) } });
+      const nimcDob = normalizeDob(d.date_of_birth);
+      await tx.user.update({
+        where: { id: job.userId },
+        data: {
+          ninNumber: encryptField(nin), ninVerified: true, ninVerifiedAt: new Date(),
+          ...(nimcDob && !user?.dateOfBirth ? { dateOfBirth: new Date(`${nimcDob}T00:00:00Z`) } : {}),
+        },
+      });
     }
     await tx.auditLog.create({
       data: {

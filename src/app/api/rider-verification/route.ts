@@ -39,8 +39,9 @@ export const GET = withAuth(async (req: NextRequest, ctx: ApiContext) => {
  *   platformId          required
  *   riderId             required when the platform uses rider IDs
  *   platformPhone       phone number registered on the platform (optional)
- *   profileScreenshot   required — platform profile showing name and photo
- *   activityScreenshot  required — trips or earnings for the last 30 days
+ *   startedAt           required — month they started on the platform, YYYY-MM
+ *   activityScreenshot  required — dashboard work activity (trips or earnings, last 30 days)
+ *   profileScreenshot   optional — platform profile showing name and photo
  *   recording           optional — short screen recording of the rider app
  */
 export const POST = withAuth(async (req: NextRequest, ctx: ApiContext) => {
@@ -72,6 +73,7 @@ export const POST = withAuth(async (req: NextRequest, ctx: ApiContext) => {
   const profileScreenshot = file('profileScreenshot');
   const activityScreenshot = file('activityScreenshot');
   const recording = file('recording');
+  const startedAt = text('startedAt');
 
   const platform = platformId ? await prisma.riderPlatform.findUnique({ where: { id: platformId } }) : null;
   if (!platform || !platform.active) {
@@ -80,8 +82,12 @@ export const POST = withAuth(async (req: NextRequest, ctx: ApiContext) => {
   if (platform.requiresRiderId && !riderId) {
     return NextResponse.json({ error: `Please enter your ${platform.riderIdLabel || 'rider ID'}.` }, { status: 400 });
   }
-  if (!profileScreenshot || !activityScreenshot) {
-    return NextResponse.json({ error: 'Both screenshots are required: your profile and your recent activity.' }, { status: 400 });
+  const started = /^\d{4}-(0[1-9]|1[0-2])$/.test(startedAt) ? new Date(`${startedAt}-01T00:00:00Z`) : null;
+  if (!started || started > new Date() || started.getUTCFullYear() < 2000) {
+    return NextResponse.json({ error: 'Please choose the month you started.' }, { status: 400 });
+  }
+  if (!activityScreenshot) {
+    return NextResponse.json({ error: 'Please add a screenshot of your dashboard work activity.' }, { status: 400 });
   }
 
   const open = await prisma.riderVerification.findFirst({
@@ -99,10 +105,12 @@ export const POST = withAuth(async (req: NextRequest, ctx: ApiContext) => {
   const folder = `rider-verification/${userId}`;
   const uploaded: string[] = [];
   try {
-    const profile = await uploadPrivateFile(Buffer.from(await profileScreenshot.arrayBuffer()), folder, {
-      allowed: ['image'], maxBytes: IMAGE_MAX, label: 'Profile screenshot',
-    });
-    uploaded.push(profile.stored);
+    const profile = profileScreenshot
+      ? await uploadPrivateFile(Buffer.from(await profileScreenshot.arrayBuffer()), folder, {
+          allowed: ['image'], maxBytes: IMAGE_MAX, label: 'Profile screenshot',
+        })
+      : null;
+    if (profile) uploaded.push(profile.stored);
     const activity = await uploadPrivateFile(Buffer.from(await activityScreenshot.arrayBuffer()), folder, {
       allowed: ['image'], maxBytes: IMAGE_MAX, label: 'Activity screenshot',
     });
@@ -135,7 +143,8 @@ export const POST = withAuth(async (req: NextRequest, ctx: ApiContext) => {
         platformId,
         riderIdOnPlatform: riderId,
         platformPhone,
-        profileScreenshotPath: profile.stored,
+        profileScreenshotPath: profile?.stored ?? null,
+        startedWorkingAt: started,
         activityScreenshotPath: activity.stored,
         recordingPath: video?.stored ?? null,
         flags,
@@ -156,7 +165,7 @@ export const POST = withAuth(async (req: NextRequest, ctx: ApiContext) => {
 
     log.info({ verificationId: verification.id, platform: platform.slug, flags }, 'Rider verification submitted');
     return NextResponse.json(
-      { success: true, message: 'Thanks! Our team will review your rider verification.', data: verification },
+      { success: true, message: 'Thanks! Your work details are saved.', data: verification },
       { status: 201 }
     );
   } catch (error: any) {

@@ -1,14 +1,15 @@
 // ============================================================
 // Verification journey
-// What the customer sees:
-//   Level 1  Delivery company + BVN — key 'rider' (company and screenshots) and key 'level1' (BVN
-//            looked up with Bytid, name must match the account)
-//   Level 2  NIN + live selfie       — the NIN is looked up with Bytid, then the live selfie is matched
-//            to the NIN photo. That match is the ID check, so no ID card photo is needed.
-//   Level 3  Proof of address        — a utility bill / bank statement under 3 months old, checked by
-//            Bytid against the sign-up address (or a Bytid address check)
-// Each stage opens only after the previous one has been submitted, so customers
-// can't skip ahead; the loan decision uses the verified level.
+// What the customer sees, in order. Each level allows more (see kyc-limits.ts): riders verify
+// only as far as the bike and plan they want needs.
+//   Level 1  1. Your details  — name, phone (verified), home address, date of birth; email optional  (key 'details')
+//            2. Your work     — delivery company, month started, dashboard work activity screenshot (key 'rider')
+//   Level 2  3. Live selfie   — Bytid liveness (facial recognition)
+//            4. NIN           — looked up with NIMC through Bytid and matched to the selfie          (key 'level2')
+//            5. BVN           — checked with Mono (code from the bank)                               (key 'level1')
+//   Level 3  6. Proof of address — a utility bill, checked by Bytid against the address in step 1   (key 'level3')
+// (The keys 'level1' / 'level2' are older names kept for the API; the comments above are what counts.)
+// Each step opens only after the one before it, so customers can't skip ahead.
 // ============================================================
 import prisma from './prisma';
 import type { DocumentType } from '@prisma/client';
@@ -31,6 +32,8 @@ export const DOCUMENT_LEVEL: Partial<Record<DocumentType, 2 | 3>> = {
 };
 
 export interface KycProgress {
+  /** Name, verified phone, address and date of birth on the profile. */
+  details: { state: StepState; missing: string[] };
   rider: {
     state: StepState;
     platforms: { platform: string; state: StepState; expiresAt: string | null; rejectionReason: string | null }[];
@@ -42,7 +45,7 @@ export interface KycProgress {
   verifiedLevel: 0 | 1 | 2 | 3;
   riderVerified: boolean;
   /** The stage the customer should do next. */
-  nextStep: 'rider' | 'level1' | 'level2' | 'level3' | 'complete';
+  nextStep: 'details' | 'rider' | 'level1' | 'level2' | 'level3' | 'complete';
 }
 
 const docState = (s: 'pending' | 'verified' | 'rejected' | undefined): StepState =>
@@ -64,7 +67,10 @@ export async function getKycProgress(userId: string): Promise<KycProgress> {
   const now = new Date();
 
   const [user, riderVerifications, latestBvn, documents, latestSmile, latestAddress] = await Promise.all([
-    prisma.user.findUnique({ where: { id: userId }, select: { bvnVerified: true, ninNumber: true, ninVerified: true } }),
+    prisma.user.findUnique({
+      where: { id: userId },
+      select: { bvnVerified: true, ninNumber: true, ninVerified: true, firstName: true, lastName: true, phone: true, isPhoneVerified: true, dateOfBirth: true, address: true, city: true, state: true },
+    }),
     prisma.riderVerification.findMany({
       where: { userId },
       orderBy: { createdAt: 'desc' },
@@ -88,7 +94,17 @@ export async function getKycProgress(userId: string): Promise<KycProgress> {
     }),
   ]);
 
-  // ---- Step 0: rider verification (latest per platform) ----
+  // ---- Level 1, step 1: the rider's details ----
+  const missing: string[] = [];
+  if (user) {
+    if (!user.firstName?.trim() || !user.lastName?.trim()) missing.push('name');
+    if (!user.phone || !user.isPhoneVerified) missing.push('phone number');
+    if (!user.address || !user.city || !user.state) missing.push('home address');
+    if (!user.dateOfBirth) missing.push('date of birth');
+  }
+  const detailsState: StepState = !user ? 'not_started' : missing.length ? 'not_started' : 'verified';
+
+  // ---- Level 1, step 2: rider verification (latest per platform) ----
   const latestPerPlatform = new Map<string, (typeof riderVerifications)[number]>();
   for (const v of riderVerifications) if (!latestPerPlatform.has(v.platformId)) latestPerPlatform.set(v.platformId, v);
   const platforms = [...latestPerPlatform.values()].map((v) => {
@@ -195,20 +211,27 @@ export async function getKycProgress(userId: string): Promise<KycProgress> {
         ? 'document'
         : null;
 
-  const verifiedLevel: KycProgress['verifiedLevel'] =
-    level1 !== 'verified' ? 0 : level2 !== 'verified' ? 1 : level3 !== 'verified' ? 2 : 3;
+  // Level 1: details + work (screenshots aren't checked, so a submitted one counts).
+  // Level 2: selfie matched to the NIN, and the BVN. Level 3: proof of address.
+  const l1 = detailsState === 'verified' && isSubmitted(riderState);
+  const l2 = l1 && level2 === 'verified' && bvnState === 'verified';
+  const l3 = l2 && level3 === 'verified';
+  const verifiedLevel: KycProgress['verifiedLevel'] = l3 ? 3 : l2 ? 2 : l1 ? 1 : 0;
 
-  const nextStep: KycProgress['nextStep'] = !isSubmitted(riderState)
-    ? 'rider'
-    : !isSubmitted(level1)
-      ? 'level1'
+  const nextStep: KycProgress['nextStep'] = detailsState !== 'verified'
+    ? 'details'
+    : !isSubmitted(riderState)
+      ? 'rider'
       : !isSubmitted(level2)
         ? 'level2'
-        : !isSubmitted(level3)
-          ? 'level3'
-          : 'complete';
+        : bvnState !== 'verified'
+          ? 'level1'
+          : !isSubmitted(level3)
+            ? 'level3'
+            : 'complete';
 
   return {
+    details: { state: detailsState, missing },
     rider: { state: riderState, platforms },
     level1: { state: level1, bvn: bvnState, nin: ninState },
     level2: {
@@ -232,15 +255,19 @@ export async function getKycProgress(userId: string): Promise<KycProgress> {
  * Check a customer may start a stage. Returns a message explaining what to do first, or null if allowed.
  */
 export function stageBlockedReason(progress: KycProgress, stage: 'level1' | 'level2' | 'level3'): string | null {
+  // stage 'level2' = selfie + NIN, 'level1' = BVN (both shown as Level 2), 'level3' = proof of address.
+  if (progress.details.state !== 'verified') {
+    return `Please add your ${progress.details.missing.join(', ')} first (Level 1).`;
+  }
   if (!isSubmitted(progress.rider.state)) {
-    return 'Please choose your delivery company first (Level 1).';
+    return 'Please add your work details first (Level 1).';
+  }
+  if (stage === 'level2') return null;
+  // The BVN comes after the selfie and NIN.
+  if (progress.level1.nin !== 'verified' && !isSubmitted(progress.level2.state)) {
+    return 'Please take your selfie and add your NIN first (Level 2).';
   }
   if (stage === 'level1') return null;
-  if (!isSubmitted(progress.level1.state)) return 'Please add your BVN first (Level 1).';
-  if (stage === 'level2') return null;
-  // Level 3 needs Level 2 submitted: NIN and the live selfie.
-  if (!isSubmitted(progress.level2.nin) || !isSubmitted(progress.level2.selfie)) {
-    return 'Please add your NIN and take your selfie first (Level 2).';
-  }
+  if (progress.verifiedLevel < 2) return 'Please finish Level 2 first: selfie, NIN and BVN.';
   return null;
 }

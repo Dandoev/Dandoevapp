@@ -17,27 +17,31 @@ export const POST = withAuth(
       initializePaymentSchema,
       async (req: NextRequest, ctx: ApiContext & { validatedBody: InitializePaymentInput }) => {
         const log = logger.child({ requestId: ctx.requestId, route: 'payments/initialize' });
-        const { orderId, loanId, repaymentId, callbackUrl, metadata } = ctx.validatedBody;
+        const { orderId, orderIds, loanId, repaymentId, callbackUrl, metadata } = ctx.validatedBody;
         let amount = ctx.validatedBody.amount;
 
         try {
-          // An order is paid at its own total (bike + delivery), never a figure sent by the device.
-          if (orderId) {
-            const order = await prisma.order.findUnique({ where: { id: orderId }, select: { userId: true, status: true, totalAmount: true } });
-            if (!order || order.userId !== ctx.user.sub) {
+          const targetOrderIds = orderIds?.length ? [...new Set(orderIds)] : orderId ? [orderId] : [];
+          // Order(s) are paid at their own combined total (bikes + delivery), never a figure sent by the device.
+          if (targetOrderIds.length > 0) {
+            const orders = await prisma.order.findMany({
+              where: { id: { in: targetOrderIds } },
+              select: { id: true, userId: true, status: true, totalAmount: true },
+            });
+            if (orders.length !== targetOrderIds.length || orders.some((o) => o.userId !== ctx.user.sub)) {
               return NextResponse.json({ error: 'Order not found' }, { status: 404 });
             }
-            if (order.status !== 'pending') {
-              return NextResponse.json({ error: 'This order has already been paid.' }, { status: 409 });
+            if (orders.some((o) => o.status !== 'pending')) {
+              return NextResponse.json({ error: 'One or more orders have already been paid.' }, { status: 409 });
             }
-            amount = Number(order.totalAmount);
+            amount = orders.reduce((sum, o) => sum + Number(o.totalAmount), 0);
           }
 
           // ---- Create local transaction record ----
           const transaction = await prisma.paymentTransaction.create({
             data: {
               userId: ctx.user.sub,
-              orderId: orderId || null,
+              orderId: targetOrderIds[0] || null,
               loanId: loanId || null,
               repaymentId: repaymentId || null,
               provider: 'paystack',
@@ -45,7 +49,10 @@ export const POST = withAuth(
               currency: 'NGN',
               status: 'initiated',
               idempotencyKey: req.headers.get('idempotency-key') || null,
-              metadata: metadata as object || {},
+              metadata: {
+                ...(metadata as object || {}),
+                ...(targetOrderIds.length > 0 ? { orderIds: targetOrderIds } : {}),
+              },
             },
           });
 

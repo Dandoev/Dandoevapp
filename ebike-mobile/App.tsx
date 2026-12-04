@@ -33,6 +33,7 @@ import ApplicationStatusScreen from './src/screens/ApplicationStatusScreen';
 import ScheduleScreen from './src/screens/ScheduleScreen';
 import PayNowScreen from './src/screens/PayNowScreen';
 import BuyOutrightScreen from './src/screens/BuyOutrightScreen';
+import CartScreen from './src/screens/CartScreen';
 import TopUpScreen from './src/screens/TopUpScreen';
 import TransactionsScreen from './src/screens/TransactionsScreen';
 import ActivityScreen from './src/screens/ActivityScreen';
@@ -64,6 +65,7 @@ const SCREENS: Record<RouteName, React.ComponentType> = {
   BikeDetail: BikeDetailScreen,
   PlanPicker: PlanPickerScreen,
   BuyOutright: BuyOutrightScreen,
+  Cart: CartScreen,
   Apply: ApplyScreen,
   ApplicationStatus: ApplicationStatusScreen,
   Schedule: ScheduleScreen,

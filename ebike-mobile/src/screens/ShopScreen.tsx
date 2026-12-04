@@ -1,11 +1,12 @@
 import React, { useMemo, useState } from 'react';
 import { Pressable, RefreshControl, ScrollView, Text, TextInput, View } from 'react-native';
-import { Search } from 'lucide-react-native';
+import { Search, ShoppingCart } from 'lucide-react-native';
 import { BikeImage, Card, ErrorState, LargeTitle, Pad, Pill, Screen, Skeleton, SafeTop, STROKE, T } from '../components/ui';
 import { font, GUTTER, useTheme } from '../theme';
 import { api } from '../lib/api';
 import { useAsync } from '../lib/useAsync';
 import { everyLabel, fromAmount, perLabel } from '../lib/bnpl';
+import { useCart } from '../lib/cart';
 import { naira } from '../lib/format';
 import { useNav } from '../navigation';
 import type { Bike } from '../lib/types';
@@ -14,6 +15,7 @@ import type { Bike } from '../lib/types';
 export default function ShopScreen() {
   const c = useTheme();
   const nav = useNav();
+  const { count: cartCount } = useCart();
   const bikes = useAsync(() => api<{ data: Bike[] }>('/api/bikes', { auth: false }).then(r => r.data ?? []));
   const [query, setQuery] = useState('');
   const [category, setCategory] = useState<string>('All');
@@ -27,7 +29,20 @@ export default function ShopScreen() {
   return (
     <Screen refresh={<RefreshControl refreshing={bikes.refreshing} onRefresh={bikes.refresh} />}>
       <SafeTop />
-      <LargeTitle>Shop</LargeTitle>
+      <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingRight: GUTTER }}>
+        <LargeTitle>Shop</LargeTitle>
+        <Pressable
+          onPress={() => nav.push('Cart')}
+          accessibilityRole="button"
+          accessibilityLabel={`Cart, ${cartCount} items`}
+          style={{ flexDirection: 'row', alignItems: 'center', gap: 6, height: 38, paddingHorizontal: 12, borderRadius: 19, backgroundColor: c.tint, marginTop: 8 }}
+        >
+          <ShoppingCart size={18} color={c.brandOnSurface} strokeWidth={STROKE} />
+          <Text style={{ fontFamily: font.semibold, fontSize: 13, color: c.brandOnSurface, fontVariant: ['tabular-nums'] }}>
+            {cartCount > 0 ? `Cart (${cartCount})` : 'Cart'}
+          </Text>
+        </Pressable>
+      </View>
       <Pad style={{ marginTop: 14 }}>
         <View style={{ height: 46, borderRadius: 13, backgroundColor: c.stone, flexDirection: 'row', alignItems: 'center', paddingHorizontal: 14, gap: 10 }}>
           <Search size={20} color={c.ink3} strokeWidth={STROKE} />

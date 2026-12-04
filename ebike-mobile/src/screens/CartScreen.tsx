@@ -1,0 +1,282 @@
+import React, { useEffect, useState } from 'react';
+import { Alert, KeyboardAvoidingView, Linking, Platform, Pressable, Text, View } from 'react-native';
+import { CircleAlert, CircleCheck, ExternalLink, MapPin, Minus, Plus, ShieldCheck, ShoppingCart, Trash2, Truck } from 'lucide-react-native';
+import { BikeImage, Button, Card, Field, Hairline, Note, Pad, Row, Screen, Segmented, StatusHeader, STROKE, T, TopBar } from '../components/ui';
+import { Select, STATES } from '../components/Select';
+import { font, useTheme } from '../theme';
+import { useNav } from '../navigation';
+import { api } from '../lib/api';
+import { supabase } from '../lib/supabase';
+import { BNPL, outrightDeliveryFee } from '../lib/bnpl';
+import { clearCart, removeFromCart, updateCartQty, useCart } from '../lib/cart';
+import { clearDrafts, useClearDraftsOnLeave, useDraft } from '../lib/resume';
+import { naira } from '../lib/format';
+
+type Stage = 'cart' | 'waiting' | 'success' | 'failed';
+type Delivery = 'home' | 'pickup';
+
+/**
+ * Multi-product cart & outright checkout. Outright purchases require no KYC:
+ * calculates subtotal + delivery once, pays all items in one Paystack transaction,
+ * and verifies payment before confirming all orders.
+ */
+export default function CartScreen() {
+  const c = useTheme();
+  const nav = useNav();
+  const { items, count, subtotal } = useCart();
+
+  const d = 'cart.checkout';
+  useClearDraftsOnLeave(d);
+  const [stage, setStage] = useDraft<Stage>(`${d}.stage`, 'cart');
+  const [delivery, setDelivery] = useDraft<Delivery>(`${d}.delivery`, 'home');
+  const [form, setForm] = useDraft(`${d}.form`, { address: '', city: '', state: '', phone: '' });
+  const [errors, setErrors] = useState<Record<string, string>>({});
+  const [busy, setBusy] = useState(false);
+  const [order, setOrder] = useDraft<{ orderIds: string[]; total: number; fee: number; itemCount: number } | null>(`${d}.order`, null);
+  const [reference, setReference] = useDraft<string | null>(`${d}.reference`, null);
+  const [url, setUrl] = useDraft<string | null>(`${d}.url`, null);
+
+  useEffect(() => {
+    supabase.auth.getUser().then(({ data }) => {
+      const phone = (data.user?.user_metadata?.phone as string | undefined) ?? data.user?.phone ?? '';
+      if (phone) setForm(f => (f.phone ? f : { ...f, phone: phone.replace(/^\+?234/, '0') }));
+    }).catch(() => {});
+  }, []);
+
+  const fee = order?.fee ?? outrightDeliveryFee(delivery, form.state);
+  const total = order?.total ?? subtotal + fee;
+  const u = (k: keyof typeof form) => (v: string) => { setForm(f => ({ ...f, [k]: v })); setErrors(e => ({ ...e, [k]: '' })); };
+
+  const validate = () => {
+    const e: Record<string, string> = {};
+    if (delivery === 'home') {
+      if (form.address.trim().length < 5) e.address = 'Enter the street address';
+      if (form.city.trim().length < 2) e.city = 'Enter the town or city';
+      if (!form.state) e.state = 'Choose the state';
+    }
+    if (form.phone.replace(/\D/g, '').length < 10) e.phone = 'Enter a phone number we can call';
+    setErrors(e);
+    return Object.keys(e).length === 0;
+  };
+
+  const payAll = async () => {
+    if (!order && (items.length === 0 || !validate())) return;
+    setBusy(true);
+    try {
+      let current = order;
+      if (!current) {
+        const res = await api<{ orderId: string; orderIds?: string[]; totalAmount: number; deliveryFee: number }>('/api/orders', {
+          method: 'POST',
+          idempotent: true,
+          body: {
+            items: items.map(x => ({ bikeId: x.bike.id, quantity: x.quantity })),
+            paymentMethod: 'card',
+            deliveryType: delivery,
+            ...(delivery === 'home' ? { deliveryAddress: form.address.trim(), deliveryCity: form.city.trim(), deliveryState: form.state } : {}),
+            deliveryPhone: form.phone.replace(/\s/g, ''),
+          },
+        });
+        current = {
+          orderIds: res.orderIds?.length ? res.orderIds : [res.orderId],
+          total: Number(res.totalAmount),
+          fee: Number(res.deliveryFee),
+          itemCount: count,
+        };
+        setOrder(current);
+      }
+
+      const pay = await api<{ data: { authorizationUrl: string; reference: string } }>('/api/payments/initialize', {
+        method: 'POST',
+        idempotent: true,
+        body: {
+          amount: current.total,
+          orderIds: current.orderIds,
+          metadata: { source: 'mobile', purpose: 'outright_cart_purchase', itemCount: current.itemCount },
+        },
+      });
+      setReference(pay.data.reference);
+      setUrl(pay.data.authorizationUrl);
+      setStage('waiting');
+      await Linking.openURL(pay.data.authorizationUrl);
+    } catch (e: any) {
+      Alert.alert("Couldn't start the payment", e.message);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const verify = async () => {
+    if (!reference) return;
+    setBusy(true);
+    try {
+      const res = await api<{ data: { status: string } }>(`/api/payments/verify?reference=${encodeURIComponent(reference)}`);
+      if (res.data.status === 'success') {
+        clearCart();
+        clearDrafts(d);
+        setStage('success');
+      } else if (['abandoned', 'ongoing', 'pending'].includes(res.data.status)) {
+        Alert.alert('Not paid yet', 'Paystack hasn’t received your payment. Finish paying in the browser, then come back.');
+      } else {
+        setStage('failed');
+      }
+    } catch (e: any) {
+      Alert.alert("Couldn't check your payment", e.message);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  if (stage === 'success') {
+    return (
+      <Screen footer={<Button title="Done" onPress={() => nav.reset('Main')} />}>
+        <Pad style={{ paddingTop: 84 }}>
+          <StatusHeader icon={CircleCheck} tone="pos" title="Orders confirmed" align="center">
+            {delivery === 'home'
+              ? `Your outright purchase (${order?.itemCount ?? 1} item${(order?.itemCount ?? 1) === 1 ? '' : 's'}) is paid for. We'll call you on ${form.phone} to arrange delivery to ${form.city}.`
+              : `Your outright purchase is paid for. We'll call you on ${form.phone} to arrange pick-up.`}
+          </StatusHeader>
+          <Card style={{ paddingHorizontal: 18, paddingVertical: 6, marginTop: 30 }}>
+            <Row label="Paid" value={naira(total)} bold />
+            <Row label="Reference" value={reference ?? ''} />
+          </Card>
+          <T v="caption" style={{ textAlign: 'center', marginTop: 14 }}>You can follow your order from Home.</T>
+        </Pad>
+      </Screen>
+    );
+  }
+
+  if (stage === 'failed') {
+    return (
+      <Screen
+        topBar={<TopBar onClose={nav.back} />}
+        footer={
+          <>
+            <Button title="Try again" onPress={() => { setStage('cart'); setReference(null); }} />
+            <Button variant="text" title="Back to cart" onPress={() => setStage('cart')} />
+          </>
+        }
+      >
+        <Pad style={{ paddingTop: 40 }}>
+          <StatusHeader icon={CircleAlert} tone="crit" title="Payment didn't go through">
+            Your bank declined it or the payment was cancelled. You haven't been charged.
+          </StatusHeader>
+        </Pad>
+      </Screen>
+    );
+  }
+
+  if (items.length === 0 && !order) {
+    return (
+      <Screen topBar={<TopBar title="Cart" onBack={nav.back} />} footer={<Button title="Browse bikes" onPress={() => nav.reset('Main', { tab: 'Shop' })} />}>
+        <Pad style={{ paddingTop: 64 }}>
+          <StatusHeader icon={ShoppingCart} tone="neu" title="Your cart is empty" align="center">
+            Add one or more bikes for outright payment, then check out all at once with no KYC needed.
+          </StatusHeader>
+        </Pad>
+      </Screen>
+    );
+  }
+
+  const feeText = delivery === 'pickup' ? 'Free' : form.state ? naira(fee) : 'Choose a state';
+  const locked = !!order;
+
+  return (
+    <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
+      <Screen
+        scroll
+        topBar={<TopBar title={`Cart (${count})`} onBack={nav.back} />}
+        footer={
+          stage === 'waiting' ? (
+            <>
+              <Button title="I've paid" onPress={verify} loading={busy} />
+              <Button variant="text" icon={ExternalLink} title="Open checkout again" onPress={() => url && Linking.openURL(url)} />
+            </>
+          ) : (
+            <Button title={delivery === 'home' && !form.state ? 'Continue' : `Pay all ${naira(total)}`} onPress={payAll} loading={busy} />
+          )
+        }
+      >
+        <Pad>
+          <T v="overline" style={{ marginTop: 8, marginBottom: 10 }}>Items in your cart</T>
+          <View style={{ gap: 10 }}>
+            {items.map(({ bike, quantity }) => {
+              const unit = Number(bike.price);
+              return (
+                <Card key={bike.id} style={{ padding: 14, flexDirection: 'row', gap: 12, alignItems: 'center' }}>
+                  <BikeImage uri={bike.images?.[0]} height={54} radius={12} style={{ width: 66 }} />
+                  <View style={{ flex: 1 }}>
+                    <T v="headline">{bike.name}</T>
+                    <T v="caption" tabular>{naira(unit)} each</T>
+                    <Text style={{ fontFamily: font.semibold, fontSize: 14, color: c.brandOnSurface, marginTop: 4, fontVariant: ['tabular-nums'] }}>
+                      {naira(unit * quantity)}
+                    </Text>
+                  </View>
+                  {!locked ? (
+                    <View style={{ alignItems: 'flex-end', gap: 8 }}>
+                      <Pressable onPress={() => removeFromCart(bike.id)} hitSlop={8} accessibilityLabel={`Remove ${bike.name}`}>
+                        <Trash2 size={16} color={c.ink3} strokeWidth={STROKE} />
+                      </Pressable>
+                      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, backgroundColor: c.stone, borderRadius: 10, paddingHorizontal: 6, paddingVertical: 4 }}>
+                        <Pressable onPress={() => updateCartQty(bike.id, quantity - 1)} hitSlop={6} accessibilityLabel="Decrease quantity">
+                          <Minus size={16} color={c.ink} />
+                        </Pressable>
+                        <Text style={{ fontFamily: font.semibold, fontSize: 14, color: c.ink, minWidth: 18, textAlign: 'center', fontVariant: ['tabular-nums'] }}>
+                          {quantity}
+                        </Text>
+                        <Pressable onPress={() => updateCartQty(bike.id, quantity + 1)} hitSlop={6} accessibilityLabel="Increase quantity">
+                          <Plus size={16} color={c.ink} />
+                        </Pressable>
+                      </View>
+                    </View>
+                  ) : (
+                    <T v="caption" tabular>{`Qty ${quantity}`}</T>
+                  )}
+                </Card>
+              );
+            })}
+          </View>
+
+          <T v="overline" style={{ marginTop: 24, marginBottom: 10 }}>How you'll get it</T>
+          <Segmented
+            options={[{ label: 'Delivery', value: 'home' as Delivery }, { label: 'Pick up (free)', value: 'pickup' as Delivery }]}
+            value={delivery}
+            onChange={v => { if (!locked) setDelivery(v); }}
+          />
+
+          <View style={{ marginTop: 18 }}>
+            {delivery === 'home' ? (
+              <>
+                <Select label="State" value={form.state} options={STATES} onChange={v => { if (!locked) u('state')(v); }} error={errors.state} />
+                {form.state ? (
+                  <Note icon={Truck} iconColor={c.brandOnSurface}>
+                    {`Delivery to ${form.state} is ${naira(fee)}. In Lagos it's ${naira(BNPL.outrightDeliveryFeeLagos)}; other states ${naira(BNPL.outrightDeliveryFeeOtherStates)}.`}
+                  </Note>
+                ) : null}
+                <View style={{ height: 14 }} />
+                <Field label="Street address" value={form.address} onChangeText={u('address')} error={errors.address} editable={!locked} autoComplete="street-address" />
+                <Field label="Town or city" value={form.city} onChangeText={u('city')} error={errors.city} editable={!locked} />
+              </>
+            ) : (
+              <Note icon={MapPin} iconColor={c.brandOnSurface}>We'll call you to arrange a time to collect your bikes from our store.</Note>
+            )}
+            <View style={{ height: delivery === 'home' ? 0 : 14 }} />
+            <Field label="Phone number" value={form.phone} onChangeText={u('phone')} error={errors.phone} keyboardType="phone-pad" editable={!locked} helper="We'll call this number about your delivery" />
+          </View>
+
+          <Card style={{ paddingHorizontal: 18, paddingVertical: 6, marginTop: 18 }}>
+            <Row label={`Items (${count})`} value={naira(subtotal)} />
+            <Row label={delivery === 'pickup' ? 'Pick-up' : `Delivery${form.state ? ` to ${form.state}` : ''}`} value={feeText} />
+            <Hairline />
+            <Row label="Total to pay" value={delivery === 'home' && !form.state ? '—' : naira(total)} bold />
+          </Card>
+
+          {stage === 'waiting' ? (
+            <T v="body" style={{ marginTop: 20, textAlign: 'center' }}>Finish paying in the Paystack page that opened, then come back and tap “I’ve paid” to verify.</T>
+          ) : (
+            <Note icon={ShieldCheck} iconColor={c.pos}>No KYC needed for outright cart purchases. Pay the combined total on Paystack and verify your payment.</Note>
+          )}
+        </Pad>
+      </Screen>
+    </KeyboardAvoidingView>
+  );
+}

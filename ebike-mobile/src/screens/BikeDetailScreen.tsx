@@ -1,26 +1,30 @@
 import React, { useState } from 'react';
-import { Share, Text, View } from 'react-native';
-import { Battery, CalendarDays, ChevronLeft, Gauge, Share as ShareIcon, Zap } from 'lucide-react-native';
+import { Pressable, Share, Text, View } from 'react-native';
+import { Battery, CalendarDays, ChevronLeft, Gauge, Share as ShareIcon, ShoppingCart, Zap } from 'lucide-react-native';
 import { BikeImage, Button, Card, Chip, IconButton, Pad, SafeTop, Screen, STROKE, T } from '../components/ui';
 import { font, useTheme } from '../theme';
 import { useNav, useParams } from '../navigation';
 import { api } from '../lib/api';
 import { BNPL, everyLabel, fromAmount, perLabel, quotePlan } from '../lib/bnpl';
+import { addToCart, useCart } from '../lib/cart';
 import { naira } from '../lib/format';
 import { isKycDone, nextScreenFor } from '../lib/kycLimits';
 import type { KycProgress } from '../lib/types';
 
-/** 3.7 Bike detail — stage, three key specs, and payment selection: Buy Now, Pay Later (with KYC check) or Outright Payment. */
+/** 3.7 Bike detail — stage, three key specs, and payment selection: Buy Now, Pay Later (with KYC check) or Outright Payment / Cart. */
 export default function BikeDetailScreen() {
   const c = useTheme();
   const nav = useNav();
   const { bike } = useParams<'BikeDetail'>();
+  const { items: cartItems, count: cartCount } = useCart();
   const price = Number(bike.price);
   const quote = quotePlan(price, BNPL.defaultTenure);
   const available = bike.availability !== 'out_of_stock' && bike.bnplEligible;
   // Paying in full needs a bike in stock (the order takes one from stock).
   const inStock = bike.availability === 'in_stock';
+  const inCartQty = cartItems.find(x => x.bike.id === bike.id)?.quantity ?? 0;
   const [checkingKyc, setCheckingKyc] = useState(false);
+  const [justAdded, setJustAdded] = useState(false);
 
   const onBnpl = async () => {
     setCheckingKyc(true);
@@ -69,6 +73,25 @@ export default function BikeDetailScreen() {
               style={{ flex: 1 }}
             />
           </View>
+          {inStock ? (
+            <View style={{ flexDirection: 'row', gap: 10 }}>
+              <Button
+                small
+                variant="secondary"
+                icon={ShoppingCart}
+                title={justAdded ? `Added to cart (${inCartQty})` : inCartQty > 0 ? `Add another to cart (${inCartQty} in cart)` : 'Add to cart (Outright)'}
+                onPress={() => {
+                  addToCart(bike, 1);
+                  setJustAdded(true);
+                  setTimeout(() => setJustAdded(false), 1800);
+                }}
+                style={{ flex: 1 }}
+              />
+              {cartCount > 0 ? (
+                <Button small title={`Checkout (${cartCount})`} onPress={() => nav.push('Cart')} />
+              ) : null}
+            </View>
+          ) : null}
         </View>
       }
     >
@@ -76,8 +99,19 @@ export default function BikeDetailScreen() {
         <SafeTop>
           <View style={{ flexDirection: 'row', justifyContent: 'space-between', paddingHorizontal: 16, paddingTop: 6 }}>
             <IconButton icon={ChevronLeft} label="Back" onPress={nav.back} filled color="#15162B" />
-            <IconButton icon={ShareIcon} label="Share" filled color="#15162B" size={20}
-              onPress={() => Share.share({ message: `${bike.name} on DandoEV: ${naira(price)}, or from ${naira(fromAmount(price))} ${everyLabel()} with ₦0 down.` })} />
+            <View style={{ flexDirection: 'row', gap: 8, alignItems: 'center' }}>
+              <Pressable
+                onPress={() => nav.push('Cart')}
+                accessibilityRole="button"
+                accessibilityLabel={`Cart, ${cartCount} items`}
+                style={{ flexDirection: 'row', alignItems: 'center', gap: 5, height: 40, paddingHorizontal: 12, borderRadius: 20, backgroundColor: 'rgba(255,255,255,0.92)' }}
+              >
+                <ShoppingCart size={18} color="#15162B" strokeWidth={STROKE} />
+                {cartCount > 0 ? <Text style={{ fontFamily: font.semibold, fontSize: 13, color: '#15162B' }}>{cartCount}</Text> : null}
+              </Pressable>
+              <IconButton icon={ShareIcon} label="Share" filled color="#15162B" size={20}
+                onPress={() => Share.share({ message: `${bike.name} on DandoEV: ${naira(price)}, or from ${naira(fromAmount(price))} ${everyLabel()} with ₦0 down.` })} />
+            </View>
           </View>
         </SafeTop>
         <BikeImage uri={bike.images?.[0]} height={280} style={{ marginBottom: 30 }} />

@@ -42,17 +42,40 @@ export const POST = withAuth(
         const data = ctx.validatedBody;
 
         try {
-          // ---- Verify bike exists and is in stock ----
-          const bike = await prisma.bike.findUnique({
-            where: { id: data.bikeId },
-          });
-
-          if (!bike) {
-            return NextResponse.json({ error: 'Bike not found' }, { status: 404 });
+          // ---- Normalize single item or cart items (merge duplicate bikeIds) ----
+          const rawItems = data.items?.length
+            ? data.items
+            : data.bikeId
+              ? [{ bikeId: data.bikeId, quantity: data.quantity }]
+              : [];
+          const qtyByBike = new Map<string, number>();
+          for (const item of rawItems) {
+            qtyByBike.set(item.bikeId, (qtyByBike.get(item.bikeId) ?? 0) + item.quantity);
+          }
+          if (qtyByBike.size === 0) {
+            return NextResponse.json({ error: 'Add at least one bike to your order' }, { status: 400 });
           }
 
-          if (bike.availability !== 'in_stock' || bike.stockQuantity < data.quantity) {
-            return NextResponse.json({ error: 'Bike is not available in the requested quantity' }, { status: 409 });
+          if (data.loanId && qtyByBike.size > 1) {
+            return NextResponse.json({ error: 'Buy Now, Pay Later orders apply to one bike at a time' }, { status: 400 });
+          }
+
+          const bikes = await prisma.bike.findMany({
+            where: { id: { in: [...qtyByBike.keys()] } },
+          });
+          const bikeMap = new Map(bikes.map((b) => [b.id, b]));
+
+          for (const [bikeId, qty] of qtyByBike.entries()) {
+            const bike = bikeMap.get(bikeId);
+            if (!bike) {
+              return NextResponse.json({ error: 'One of the selected bikes was not found' }, { status: 404 });
+            }
+            if (bike.availability !== 'in_stock' || bike.stockQuantity < qty) {
+              return NextResponse.json(
+                { error: `${bike.name} is not available in the requested quantity (${qty})` },
+                { status: 409 }
+              );
+            }
           }
 
           if (data.loanId) {
@@ -62,53 +85,67 @@ export const POST = withAuth(
             }
           }
 
-          // Plan orders carry their delivery fee in the plan; outright orders pay it here.
+          // Plan orders carry their delivery fee in the plan; outright orders (single or cart) pay it once here.
           const deliveryFee = data.loanId ? 0 : outrightDeliveryFeeFor(data.deliveryType, data.deliveryState, await getLoanTerms());
+          const entries = [...qtyByBike.entries()];
+          const cartTag = entries.length > 1 ? `Cart checkout (${entries.length} products)` : null;
+          const noteText = [cartTag, data.notes].filter(Boolean).join(' — ') || null;
 
-          // ---- Create order in a transaction ----
-          const order = await prisma.$transaction(async (tx: TxClient) => {
-            const unitPrice = Number(bike.price);
-            const totalAmount = unitPrice * data.quantity + deliveryFee;
+          // ---- Create order(s) and decrement stock atomically ----
+          const orders = await prisma.$transaction(async (tx: TxClient) => {
+            const created = [];
+            for (let i = 0; i < entries.length; i++) {
+              const [bikeId, quantity] = entries[i];
+              const bike = bikeMap.get(bikeId)!;
+              const unitPrice = Number(bike.price);
+              const feeForOrder = i === 0 ? deliveryFee : 0;
+              const totalAmount = unitPrice * quantity + feeForOrder;
 
-            const newOrder = await tx.order.create({
-              data: {
-                userId: ctx.user.sub,
-                bikeId: data.bikeId,
-                quantity: data.quantity,
-                unitPrice,
-                totalAmount,
-                deliveryFee,
-                deliveryType: data.deliveryType,
-                paymentMethod: data.paymentMethod,
-                status: 'pending',
-                deliveryAddress: data.deliveryType === 'home' ? data.deliveryAddress : null,
-                deliveryCity: data.deliveryType === 'home' ? data.deliveryCity : null,
-                deliveryState: data.deliveryType === 'home' ? data.deliveryState : null,
-                deliveryPhone: data.deliveryPhone,
-                loanId: data.loanId || null,
-                notes: data.notes || null,
-              },
-            });
+              const newOrder = await tx.order.create({
+                data: {
+                  userId: ctx.user.sub,
+                  bikeId,
+                  quantity,
+                  unitPrice,
+                  totalAmount,
+                  deliveryFee: feeForOrder,
+                  deliveryType: data.deliveryType,
+                  paymentMethod: data.paymentMethod,
+                  status: 'pending',
+                  deliveryAddress: data.deliveryType === 'home' ? data.deliveryAddress : null,
+                  deliveryCity: data.deliveryType === 'home' ? data.deliveryCity : null,
+                  deliveryState: data.deliveryType === 'home' ? data.deliveryState : null,
+                  deliveryPhone: data.deliveryPhone,
+                  loanId: data.loanId || null,
+                  notes: noteText,
+                },
+              });
 
-            // Decrement stock
-            await tx.bike.update({
-              where: { id: data.bikeId },
-              data: { stockQuantity: { decrement: data.quantity } },
-            });
+              await tx.bike.update({
+                where: { id: bikeId },
+                data: { stockQuantity: { decrement: quantity } },
+              });
 
-            return newOrder;
+              created.push(newOrder);
+            }
+            return created;
           });
 
-          log.info({ orderId: order.id }, 'Order created');
+          const subtotal = entries.reduce((sum, [bikeId, qty]) => sum + Number(bikeMap.get(bikeId)!.price) * qty, 0);
+          const grandTotal = subtotal + deliveryFee;
+
+          log.info({ orderIds: orders.map((o) => o.id), count: orders.length }, 'Order(s) created');
 
           return NextResponse.json(
             {
               success: true,
-              orderId: order.id,
+              orderId: orders[0].id,
+              orderIds: orders.map((o) => o.id),
+              subtotal,
               // What the customer pays: always use these, never a total worked out on the device.
-              totalAmount: Number(order.totalAmount),
-              deliveryFee: Number(order.deliveryFee),
-              message: 'Order created successfully',
+              totalAmount: grandTotal,
+              deliveryFee,
+              message: orders.length > 1 ? `${orders.length} cart orders created` : 'Order created successfully',
             },
             { status: 201 }
           );

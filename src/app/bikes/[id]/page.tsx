@@ -10,7 +10,8 @@ import { quotePlan, perPaymentLabel, frequencyOf } from '@/lib/loan-terms';
 import { useLoanTerms } from '@/lib/use-loan-terms';
 import { DEFAULT_SAVINGS_PLANS, quoteSavingsPlan, type SavingsSelection } from '@/lib/savings-plans';
 import SavingsPlanSheet from '@/components/bnpl/SavingsPlanSheet';
-import { Zap, Battery, Activity, Gauge, Clock, Scale, ShieldCheck, Truck, PiggyBank } from 'lucide-react';
+import { addToCart, useCart } from '@/lib/cart';
+import { Zap, Battery, Activity, Gauge, Clock, Scale, ShieldCheck, Truck, PiggyBank, ShoppingCart } from 'lucide-react';
 
 export default function BikeDetailPage() {
     const params = useParams();
@@ -24,6 +25,8 @@ export default function BikeDetailPage() {
     const [checkingKyc, setCheckingKyc] = useState(false);
     const [savingsPlan, setSavingsPlan] = useState<SavingsSelection>({ type: 'none' });
     const [savingsSheetOpen, setSavingsSheetOpen] = useState(false);
+    const { items: cartItems, count: cartCount } = useCart();
+    const [justAdded, setJustAdded] = useState(false);
 
     const startBnpl = async () => {
         if (!bike || checkingKyc) return;
@@ -94,6 +97,9 @@ export default function BikeDetailPage() {
                         </Link>
                     </div>
                     <div className="flex items-center gap-3">
+                        <Link href="/cart" className="btn btn-outline btn-sm" style={{ display: 'flex', alignItems: 'center', gap: '0.4rem' }}>
+                            <ShoppingCart size={16} /> Cart{cartCount > 0 ? ` (${cartCount})` : ''}
+                        </Link>
                         <Link href="/auth/signin" className="btn btn-primary btn-sm">Sign In</Link>
                     </div>
                 </div>
@@ -188,7 +194,32 @@ export default function BikeDetailPage() {
                                 <div>
                                     <div style={{ fontSize: 'var(--text-3xl)', fontWeight: 800, color: 'var(--primary)', marginBottom: '0.5rem' }}>{formatNaira(bike.price)}</div>
                                     <p style={{ fontSize: 'var(--text-sm)', color: 'var(--gray-500)' }}>One-time outright payment. No KYC required.</p>
-                                    <Link href={`/checkout?bike=${bike.id}`} onClick={() => rememberSelectedBike(bike.id)} className="btn btn-primary btn-full" style={{ marginTop: '1rem' }}>Pay Outright →</Link>
+                                    <div className="flex flex-col gap-2" style={{ marginTop: '1rem' }}>
+                                        <Link href={`/checkout?bike=${bike.id}`} onClick={() => rememberSelectedBike(bike.id)} className="btn btn-primary btn-full">Pay Outright Now →</Link>
+                                        <button
+                                            type="button"
+                                            disabled={bike.availability !== 'in_stock'}
+                                            onClick={() => {
+                                                addToCart(bike, 1);
+                                                setJustAdded(true);
+                                                setTimeout(() => setJustAdded(false), 1800);
+                                            }}
+                                            className="btn btn-outline btn-full"
+                                            style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '0.5rem' }}
+                                        >
+                                            <ShoppingCart size={16} />
+                                            {justAdded
+                                                ? 'Added to Cart!'
+                                                : cartItems.some(x => x.bike.id === bike.id)
+                                                    ? `Add Another to Cart (${cartItems.find(x => x.bike.id === bike.id)?.quantity} in cart)`
+                                                    : 'Add to Cart (Buy Multiple)'}
+                                        </button>
+                                        {cartCount > 0 && (
+                                            <Link href="/cart" className="btn btn-ghost btn-sm" style={{ textAlign: 'center' }}>
+                                                View Cart &amp; Checkout All ({cartCount}) →
+                                            </Link>
+                                        )}
+                                    </div>
                                 </div>
                             ) : (
                                 <div>

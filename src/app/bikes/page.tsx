@@ -7,11 +7,13 @@ import { formatNaira, capitalize } from '@/lib/utils';
 import { APP_NAME, BIKE_CATEGORIES } from '@/lib/constants';
 import { quotePlan, perPaymentLabel } from '@/lib/loan-terms';
 import { useLoanTerms } from '@/lib/use-loan-terms';
-import { Zap, Battery, Gauge, Star } from 'lucide-react';
+import { Zap, Battery, Gauge, Star, ShoppingCart } from 'lucide-react';
+import { useCart } from '@/lib/cart';
 import type { BikeFilters } from '@/lib/types';
 
 export default function BikeCatalogPage() {
     const { terms } = useLoanTerms();
+    const { count: cartCount } = useCart();
     const [filters, setFilters] = useState<BikeFilters>({});
     const [showFilters, setShowFilters] = useState(false);
     const catalogue = useCatalogue();
@@ -47,6 +49,9 @@ export default function BikeCatalogPage() {
                         <img src="/logo.png" alt={APP_NAME} style={{ height: '36px', width: 'auto' }} />
                     </Link>
                     <div className="flex items-center gap-3">
+                        <Link href="/cart" className="btn btn-outline btn-sm" style={{ display: 'flex', alignItems: 'center', gap: '0.4rem' }}>
+                            <ShoppingCart size={16} /> Cart{cartCount > 0 ? ` (${cartCount})` : ''}
+                        </Link>
                         <Link href="/dashboard" className="btn btn-ghost btn-sm">Dashboard</Link>
                         <Link href="/auth/signin" className="btn btn-primary btn-sm">Sign In</Link>
                     </div>

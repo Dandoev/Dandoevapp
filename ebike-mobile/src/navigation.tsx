@@ -16,6 +16,7 @@ export type Routes = {
   BikeDetail: { bike: Bike };
   PlanPicker: { bike: Bike };
   BuyOutright: { bike: Bike };
+  Cart: undefined;
   Apply: { bike: Bike; tenure: number; savingsPlan?: SavingsSelection };
   ApplicationStatus: { loanId?: string } | undefined;
   Schedule: { loan: Loan };

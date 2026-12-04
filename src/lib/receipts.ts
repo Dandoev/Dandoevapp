@@ -194,14 +194,14 @@ export async function issueReceipt(input: {
   paymentReference?: string | null;
   admin: { id: string; name: string };
 }): Promise<string> {
-  // A BNPL bike is only handed over to a verified rider who has completed all three KYC levels.
+  // A BNPL bike is only handed over to a verified rider who has completed full KYC.
   if (input.type === 'bnpl_sale' && input.loanId) {
     const loan = await prisma.loan.findUnique({ where: { id: input.loanId }, select: { userId: true } });
     if (loan) {
       const progress = await getKycProgress(loan.userId);
       if (!progress.riderVerified) throw new ReceiptError('The customer’s rider verification is not approved yet', 412);
-      if (progress.verifiedLevel < 3) {
-        throw new ReceiptError(`The customer is only verified to KYC Level ${progress.verifiedLevel}. Level 3 (proof of address) is required before the bike is handed over.`, 412);
+      if (!progress.kycVerified) {
+        throw new ReceiptError('The customer has not completed full KYC verification (selfie, NIN, BVN, and proof of address) yet.', 412);
       }
     }
   }

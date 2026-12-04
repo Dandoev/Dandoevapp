@@ -71,6 +71,8 @@ export default function RiderVerificationPage() {
     const [platformPhone, setPlatformPhone] = useState('');
     const [profileShot, setProfileShot] = useState<File | null>(null);
     const [activityShot, setActivityShot] = useState<File | null>(null);
+    // Month they started on the platform, YYYY-MM (Level 1)
+    const [startedAt, setStartedAt] = useState('');
     const [recording, setRecording] = useState<File | null>(null);
     const [confirmed, setConfirmed] = useState(false);
     const [submitting, setSubmitting] = useState(false);
@@ -99,7 +101,8 @@ export default function RiderVerificationPage() {
     const canContinue = verifications.some(v => v.status === 'pending' || (v.status === 'verified' && (!v.expiresAt || new Date(v.expiresAt) > new Date())));
 
     const tooBig = (f: File | null, mb: number) => !!f && f.size > mb * 1024 * 1024;
-    const formValid = !!platform && !!profileShot && !!activityShot && confirmed && (!platform.requiresRiderId || riderId.trim().length > 0)
+    const startedOk = /^\d{4}-\d{2}$/.test(startedAt) && startedAt <= new Date().toISOString().slice(0, 7);
+    const formValid = !!platform && !!activityShot && startedOk && confirmed && (!platform.requiresRiderId || riderId.trim().length > 0)
         && !tooBig(profileShot, IMAGE_MAX_MB) && !tooBig(activityShot, IMAGE_MAX_MB) && !tooBig(recording, VIDEO_MAX_MB);
 
     const submit = async () => {
@@ -110,8 +113,9 @@ export default function RiderVerificationPage() {
         body.set('platformId', platform.id);
         if (riderId.trim()) body.set('riderId', riderId.trim());
         if (platformPhone.trim()) body.set('platformPhone', platformPhone.trim());
-        body.set('profileScreenshot', profileShot!);
+        if (profileShot) body.set('profileScreenshot', profileShot);
         body.set('activityScreenshot', activityShot!);
+        body.set('startedAt', startedAt);
         if (recording) body.set('recording', recording);
         try {
             const res = await fetch('/api/rider-verification', { method: 'POST', body, credentials: 'same-origin' });
@@ -228,10 +232,15 @@ export default function RiderVerificationPage() {
                                             value={platformPhone} onChange={e => setPlatformPhone(e.target.value.replace(/[^\d+]/g, ''))} />
                                     </div>
 
-                                    <FilePicker id="profile-shot" required label="Profile screenshot" accept="image/png,image/jpeg,image/webp"
+                                    <div className="form-group">
+                                        <label className="form-label" htmlFor="started-at">When did you start with {platform.name}? <span style={{ color: 'var(--danger)' }}>*</span></label>
+                                        <input id="started-at" className="form-input" type="month" max={new Date().toISOString().slice(0, 7)}
+                                            value={startedAt} onChange={e => setStartedAt(e.target.value)} />
+                                    </div>
+                                    <FilePicker id="activity-shot" required label="Dashboard work activity" accept="image/png,image/jpeg,image/webp"
+                                        hint="A screenshot of your trips or earnings for the last 30 days" file={activityShot} onChange={setActivityShot} icon={<ImageIcon size={24} />} />
+                                    <FilePicker id="profile-shot" label="Profile screenshot (optional)" accept="image/png,image/jpeg,image/webp"
                                         hint="Your name and photo in the rider app" file={profileShot} onChange={setProfileShot} icon={<ImageIcon size={24} />} />
-                                    <FilePicker id="activity-shot" required label="Activity screenshot" accept="image/png,image/jpeg,image/webp"
-                                        hint="Trips or earnings for the last 30 days" file={activityShot} onChange={setActivityShot} icon={<ImageIcon size={24} />} />
                                     <FilePicker id="recording" label="Screen recording" accept="video/mp4,video/quicktime"
                                         hint={`10–20 seconds: open the app, scroll from profile to activity (max ${VIDEO_MAX_MB} MB)`} file={recording} onChange={setRecording} icon={<Video size={24} />} />
 
@@ -267,9 +276,9 @@ export default function RiderVerificationPage() {
 
                 <div className="flex justify-between" style={{ marginTop: '1.5rem' }}>
                     <Link href="/bikes" className="btn btn-ghost">Cancel</Link>
-                    <button onClick={() => router.push('/bnpl/personal-info')} className={`btn btn-primary ${!canContinue ? 'disabled' : ''}`}
+                    <button onClick={() => router.push('/bnpl/kyc')} className={`btn btn-primary ${!canContinue ? 'disabled' : ''}`}
                         style={{ opacity: canContinue ? 1 : 0.5, pointerEvents: canContinue ? 'auto' : 'none' }}>
-                        Continue →
+                        Continue to KYC →
                     </button>
                 </div>
             </div>

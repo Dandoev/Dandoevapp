@@ -3,6 +3,7 @@ import { Image, Pressable, RefreshControl, Text, View } from 'react-native';
 import * as Notifications from 'expo-notifications';
 import { ArrowUpRight, Bell, Check, ChevronRight, CircleHelp, Eye, EyeOff, Lock, List, Truck, WifiOff, Plus, ShieldCheck } from 'lucide-react-native';
 import { api } from '../lib/api';
+import { isKycDone, kycStepCounts } from '../lib/kycLimits';
 import type { KycProgress } from '../lib/types';
 import {
   Avatar, Banner, BikeImage, Button, Card, Cell, Chip, ErrorState, Group, Hero, Pad, ProgressBar, Screen, Skeleton, STROKE, T,
@@ -257,28 +258,32 @@ function NewCustomer({ onBrowse }: { onBrowse: () => void }) {
   );
 }
 
-/** "Verify your account": which level the rider is on, until all levels are done. */
+/** "Complete your KYC": shown until all KYC steps are submitted/verified. */
 function VerifyCard({ onOpen }: { onOpen: () => void }) {
   const c = useTheme();
   const [k, setK] = useState<KycProgress | null>(null);
   useFocusEffect(() => { api<{ data: KycProgress }>('/api/kyc/status').then(r => setK(r.data)).catch(() => null); });
-  if (!k || k.nextStep === 'complete') return null;
-  const order = ['rider', 'level1', 'level2', 'level3'] as const;
-  const at = order.indexOf(k.nextStep);
-  const label = ['Level 1: Delivery company', 'Level 1: BVN', 'Level 2: NIN and selfie', 'Level 3: Proof of address'][at];
-  const levelsDone = at <= 1 ? 0 : at === 2 ? 1 : 2;
+  if (!k || isKycDone(k)) return null;
+  const label = {
+    details: 'Your details', rider: 'Work details', level2: 'Selfie and NIN',
+    level1: 'BVN', level3: 'Proof of address',
+  }[k.nextStep as Exclude<KycProgress['nextStep'], 'complete'>];
+  const counts = kycStepCounts(k);
   return (
     <Card onPress={onOpen} style={{ padding: 18, borderWidth: 1.5, borderColor: c.brandOnSurface }}>
       <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
         <ShieldCheck size={26} color={c.brandOnSurface} strokeWidth={STROKE} />
         <View style={{ flex: 1 }}>
-          <T v="headline">Verify your account</T>
-          <T v="caption" style={{ marginTop: 2 }}>{`${levelsDone} of 3 levels done · Next: ${label}`}</T>
+          <T v="headline">Complete your KYC</T>
+          <T v="caption" style={{ marginTop: 2 }}>
+            {counts.done ? `${counts.done} of ${counts.total} completed · Required for BNPL` : 'Required for Buy Now, Pay Later'}
+          </T>
+          <T v="caption" style={{ marginTop: 2 }}>{`Next: ${label}`}</T>
         </View>
         <ChevronRight size={20} color={c.ink3} />
       </View>
-      <View style={{ marginTop: 14 }}><ProgressBar value={(levelsDone / 3) * 100} /></View>
-      <Button small title={at === 0 ? 'Start now' : 'Continue'} onPress={onOpen} style={{ marginTop: 14 }} />
+      <View style={{ marginTop: 14 }}><ProgressBar value={(counts.done / counts.total) * 100} /></View>
+      <Button small title={counts.done === 0 ? 'Start KYC' : 'Continue KYC'} onPress={onOpen} style={{ marginTop: 14 }} />
     </Card>
   );
 }

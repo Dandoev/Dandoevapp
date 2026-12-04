@@ -1,24 +1,28 @@
 import React, { useState } from 'react';
 import { ActivityIndicator, KeyboardAvoidingView, Platform, Text, View } from 'react-native';
-import { CircleCheck, Fingerprint, Hourglass, Lock, Mail, Phone } from 'lucide-react-native';
+import { CircleCheck, Fingerprint, Lock, Mail, Phone } from 'lucide-react-native';
 import { Button, Cell, Field, Group, IconTile, Note, Pad, Screen, StatusHeader, T, TopBar } from '../components/ui';
 import { CodeBoxes, Keypad } from '../components/inputs';
+import { StepDots } from '../components/kyc';
 import { font, useTheme } from '../theme';
-import { useNav } from '../navigation';
+import { useNav, useParams } from '../navigation';
 import { api } from '../lib/api';
+import { advanceKyc } from '../lib/kycLimits';
 
 type Method = { method: 'phone' | 'phone_1' | 'alternate_phone' | 'email'; hint: string };
 type Status = { verificationId: string; status: string; bvnLast4: string };
-type Stage = 'bvn' | 'method' | 'code' | 'verified' | 'review';
+type Stage = 'bvn' | 'method' | 'code' | 'verified';
 
 /**
- * BVN check through Mono: enter the BVN, pick where the bank sends a code,
- * then enter it. Details that don't match go to a person to review instead
- * of failing outright.
+ * Level 2, step 3 of 3 (after the selfie and NIN): BVN check through Mono. Enter the BVN, pick where the bank sends
+ * a code, then enter it. If the BVN details don't match the profile, the rider is told
+ * what didn't match and can try again (there is no staff review).
  */
 export default function VerifyBvnScreen() {
   const c = useTheme();
   const nav = useNav();
+  const params = useParams<'VerifyBvn'>();
+  const bike = params?.bike;
   const [stage, setStage] = useState<Stage>('bvn');
   const [bvn, setBvn] = useState('');
   const [status, setStatus] = useState<Status | null>(null);
@@ -66,8 +70,9 @@ export default function VerifyBvnScreen() {
     setBusy('confirm');
     setError(null);
     try {
-      const res = await api<{ data: Status }>('/api/kyc/bvn/confirm', { method: 'POST', body: { verificationId: status.verificationId, otp } });
-      setStage(res.data.status === 'verified' ? 'verified' : 'review');
+      const res = await api<{ message?: string; data: Status }>('/api/kyc/bvn/confirm', { method: 'POST', body: { verificationId: status.verificationId, otp } });
+      if (res.data.status === 'verified') { await advanceKyc(nav.replace, bike); return; }
+      else { setStage('bvn'); setBvn(''); setError(res.message || "We couldn't accept this BVN. Check the number and try again."); }
     } catch (e: any) {
       setError(e.message);
       setCode('');
@@ -85,19 +90,16 @@ export default function VerifyBvnScreen() {
     if (next.length === 6) confirm(next);
   };
 
-  if (stage === 'verified' || stage === 'review') {
+  if (stage === 'verified') {
     return (
-      <Screen footer={<Button title="Done" onPress={nav.back} />}>
+      <Screen footer={<>
+        <Button title="Continue" onPress={() => advanceKyc(nav.replace, bike)} />
+        <Button variant="text" title="Later" onPress={nav.back} />
+      </>}>
         <Pad style={{ paddingTop: 84 }}>
-          {stage === 'verified' ? (
-            <StatusHeader icon={CircleCheck} tone="pos" title="BVN verified" align="center">
-              Your BVN matches your details. You won't need to do this again.
-            </StatusHeader>
-          ) : (
-            <StatusHeader icon={Hourglass} tone="warn" title="We'll take a quick look" align="center">
-              Some details on your BVN record don't match your profile exactly. Our team will check them, usually within a working day. You can keep going with your application.
-            </StatusHeader>
-          )}
+          <StatusHeader icon={CircleCheck} tone="pos" title="BVN verified" align="center">
+            Your BVN matches your details.
+          </StatusHeader>
         </Pad>
       </Screen>
     );
@@ -152,10 +154,11 @@ export default function VerifyBvnScreen() {
 
   return (
     <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
-      <Screen topBar={<TopBar onBack={nav.back} />} footer={<Button title="Continue" onPress={start} loading={busy === 'start'} disabled={bvn.length !== 11} />}>
+      <Screen topBar={<TopBar title="KYC · BVN" onBack={nav.back} />} footer={<Button title="Continue" onPress={start} loading={busy === 'start'} disabled={bvn.length !== 11} />}>
         <Pad style={{ paddingTop: 8 }}>
+          <StepDots total={5} current={3} />
           <IconTile icon={Fingerprint} size={52} />
-          <T v="title1" style={{ marginTop: 20 }}>Verify your BVN</T>
+          <T v="title1" style={{ marginTop: 20 }}>Type your BVN</T>
           <T v="body" style={{ marginTop: 8, marginBottom: 26 }}>We check it with your bank to confirm it's you. It doesn't give anyone access to your account.</T>
           <Field label="Bank Verification Number" value={bvn} onChangeText={t => { setBvn(t.replace(/\D/g, '').slice(0, 11)); setError(null); }}
             placeholder="11 digits" keyboardType="number-pad" maxLength={11} error={error} helper="Dial *565*0# from your bank-registered number to get it." onSubmitEditing={start} />

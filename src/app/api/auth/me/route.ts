@@ -3,6 +3,7 @@ import { verifySupabaseToken, extractBearerToken } from '@/lib/auth';
 import prisma from '@/lib/prisma';
 import { ensureUserProfile } from '@/lib/user-profile';
 import { isPlaceholderEmail } from '@/lib/signup-verification';
+import { backfillProfile } from '@/lib/profile-backfill';
 
 export async function GET(req: NextRequest) {
   try {
@@ -20,7 +21,7 @@ export async function GET(req: NextRequest) {
 
     await ensureUserProfile(decoded);
 
-    const user = await prisma.user.findUnique({
+    const found = await prisma.user.findUnique({
       where: { id: decoded.sub },
       select: {
         id: true,
@@ -48,9 +49,11 @@ export async function GET(req: NextRequest) {
       },
     });
 
-    if (!user) {
+    if (!found) {
       return NextResponse.json({ error: 'User not found' }, { status: 404 });
     }
+    // Older accounts: fill an empty date of birth / address from earlier records.
+    const user = await backfillProfile(found.id, found);
 
     // Phone-only accounts have a placeholder login email: don't show it.
     return NextResponse.json({ user: { ...user, email: isPlaceholderEmail(user.email) ? null : user.email, phoneOnly: isPlaceholderEmail(user.email) } });

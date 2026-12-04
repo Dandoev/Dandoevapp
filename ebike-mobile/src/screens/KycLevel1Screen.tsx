@@ -1,11 +1,12 @@
 import React, { useEffect, useState } from 'react';
-import { ActivityIndicator, KeyboardAvoidingView, Linking, Platform, Text, TextInput, View } from 'react-native';
+import { ActivityIndicator, Alert, KeyboardAvoidingView, Linking, Platform, Text, TextInput, View } from 'react-native';
 import { CircleCheck, Lock, Phone } from 'lucide-react-native';
 import { Button, Note, Pad, Screen, StatusHeader, T, TopBar } from '../components/ui';
 import { StepDots } from '../components/kyc';
 import { font, radius, useTheme } from '../theme';
 import { useNav, useParams } from '../navigation';
 import { api } from '../lib/api';
+import { advanceKyc } from '../lib/kycLimits';
 import type { KycProgress } from '../lib/types';
 
 type Kind = 'bvn' | 'nin';
@@ -28,15 +29,17 @@ const COPY: Record<Kind, { title: string; what: string; code: string; dial: stri
 };
 
 /**
- * One number, as simple as possible: a big box, the code to dial if they don't know it, and an answer
- * straight away.
- *   kind 'bvn' — Level 1, step 3 of 3 (after the delivery company)
- *   kind 'nin' — Level 2, step 1 of 2 (before the live selfie, which is matched to the NIN photo)
+ * Level 2 · step 2 of 3: the NIN. A big box, the code to dial if they don't know it, and an answer
+ * straight away. withSelfie: the NIN photo is matched to the live selfie just taken
+ * (POST /api/kyc/bytid/liveness/nin); otherwise only the NIN is looked up. Next: the BVN (Mono).
  */
 export default function KycLevel1Screen() {
   const c = useTheme();
   const nav = useNav();
-  const asked = useParams<'KycLevel1'>()?.kind;
+  const params = useParams<'KycLevel1'>();
+  const asked = params?.kind;
+  const withSelfie = params?.withSelfie ?? true;
+  const bike = params?.bike;
   const [kind, setKind] = useState<Kind | 'done' | null>(null);
   const [number, setNumber] = useState('');
   const [busy, setBusy] = useState(false);
@@ -50,7 +53,7 @@ export default function KycLevel1Screen() {
       .then(r => {
         const done = want === 'bvn' ? r.data.level1.bvn === 'verified' : r.data.level1.nin === 'verified';
         if (!done) setKind(want);
-        else if (want === 'nin') nav.replace('KycLevel2');
+        else if (want === 'nin') advanceKyc(nav.replace, bike);
         else setKind('done');
       })
       .catch(() => setKind(want));
@@ -62,12 +65,19 @@ export default function KycLevel1Screen() {
     setBusy(true);
     setError(null);
     try {
+      if (kind === 'nin' && withSelfie) {
+        const r = await api<{ data: { state: string; status?: string; message?: string } }>('/api/kyc/bytid/liveness/nin', { method: 'POST', body: { nin: number } });
+        if (r.data.status === 'clear' || r.data.status === 'attention') { await advanceKyc(nav.replace, bike); return; }
+        setError(r.data.message || "Your face didn't match the photo on this NIN. Check the number, or take the selfie again.");
+        return;
+      }
       const r = await api<{ data: { nameOnRecord?: string | null } }>('/api/kyc/level1', { method: 'POST', body: { kind, number } });
       setNameFound(r.data.nameOnRecord ?? null);
       setNumber('');
-      if (kind === 'nin') nav.replace('KycLevel2'); // straight on to the selfie
+      if (kind === 'nin') await advanceKyc(nav.replace, bike);
       else setKind('done');
     } catch (e: any) {
+      if (e?.code === 'SELFIE_EXPIRED') { Alert.alert('Take the selfie again', e.message, [{ text: 'OK', onPress: () => nav.replace('KycLevel2', bike ? { bike } : undefined) }]); return; }
       setError(e.message);
     } finally {
       setBusy(false);
@@ -81,12 +91,12 @@ export default function KycLevel1Screen() {
   if (kind === 'done') {
     return (
       <Screen topBar={<TopBar />} footer={<>
-        <Button title="Next: Level 2" onPress={() => nav.replace('KycLevel1', { kind: 'nin' })} />
+        <Button title="Continue KYC" onPress={() => advanceKyc(nav.replace, bike)} />
         <Button variant="text" title="Later" onPress={nav.back} />
       </>}>
         <Pad style={{ paddingTop: 40 }}>
-          <StatusHeader icon={CircleCheck} tone="pos" title="Level 1 done">
-            {nameFound ? `BVN checked for ${nameFound}. ` : 'Your BVN is checked. '}Next, Level 2: type your NIN and take a selfie.
+          <StatusHeader icon={CircleCheck} tone="pos" title="BVN checked">
+            {nameFound ? `BVN checked for ${nameFound}. ` : 'Your BVN is checked. '}Continue to finish the rest of your KYC.
           </StatusHeader>
         </Pad>
       </Screen>
@@ -96,10 +106,10 @@ export default function KycLevel1Screen() {
   const t = COPY[kind];
   return (
     <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
-      <Screen topBar={<TopBar title={kind === 'bvn' ? 'Level 1 · Company and BVN' : 'Level 2 · NIN and selfie'} onBack={nav.back} />}
+      <Screen topBar={<TopBar title={kind === 'bvn' ? 'KYC · BVN' : 'KYC · NIN'} onBack={nav.back} />}
         footer={<Button title="Check" onPress={check} loading={busy} disabled={number.length !== 11} />}>
         <Pad>
-          {kind === 'bvn' ? <StepDots total={3} current={2} /> : <StepDots total={2} current={0} />}
+          <StepDots total={5} current={kind === 'bvn' ? 3 : 2} />
           <T v="title1">{t.title}</T>
           <T v="body" style={{ marginTop: 8 }}>{t.what}</T>
 

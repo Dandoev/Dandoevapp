@@ -44,7 +44,7 @@ export default function TermsScreen() {
     `No down payment. ${BNPL.interestRate}% monthly interest on the bike price.`,
     `You pay ${everyLabel()}${paymentWeekday() ? ` on ${paymentWeekday()}` : ''}, with a ${BNPL.gracePeriodDays}‑day grace period.`,
     `Late payments add a ${BNPL.lateFeePercent}% fee on the missed amount.`,
-    `${naira(BNPL.dailySavings)} a day of savings is included in each payment and held for you until your plan ends.`,
+    'Optional savings plans (Daily, Weekly, Monthly, or Custom) can be added to your plan to earn monthly interest until your plan ends.',
     'The bike belongs to DandoEV until your plan is fully paid.',
   ];
   return (

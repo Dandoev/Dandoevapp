@@ -6,7 +6,53 @@
 // the customer chose, so checkout and the BNPL application use that bike.
 // ============================================================
 import { useEffect, useState } from 'react';
-import type { Bike } from './types';
+import type { Bike, BikeAvailability } from './types';
+import { supabase } from './supabase';
+
+type StockUpdate = {
+  bikeId: string;
+  stockQuantity: number;
+  availability: BikeAvailability;
+};
+
+function subscribeBikeStock(onUpdates: (updates: StockUpdate[]) => void): () => void {
+  if (typeof window === 'undefined') return () => {};
+  let closed = false;
+  let es: EventSource | null = null;
+
+  try {
+    es = new EventSource('/api/bikes/stream');
+    const handleEvent = (ev: MessageEvent) => {
+      if (closed) return;
+      try {
+        const parsed = JSON.parse(ev.data);
+        if (Array.isArray(parsed?.updates)) onUpdates(parsed.updates);
+      } catch {}
+    };
+    es.addEventListener('snapshot', handleEvent);
+    es.addEventListener('stock_updated', handleEvent);
+  } catch {}
+
+  let channel: ReturnType<typeof supabase.channel> | null = null;
+  if (process.env.NEXT_PUBLIC_SUPABASE_URL && process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY) {
+    try {
+      channel = supabase
+        .channel('inventory:bikes')
+        .on('broadcast', { event: 'stock_updated' }, (msg) => {
+          if (!closed && Array.isArray(msg?.payload?.updates)) {
+            onUpdates(msg.payload.updates);
+          }
+        })
+        .subscribe();
+    } catch {}
+  }
+
+  return () => {
+    closed = true;
+    es?.close();
+    if (channel) supabase.removeChannel(channel).catch(() => {});
+  };
+}
 
 type ApiBike = Record<string, any>;
 
@@ -48,7 +94,7 @@ export function toWebBike(b: ApiBike): Bike {
 
 type Loadable<T> = { data: T; loading: boolean; error: string };
 
-/** All bikes customers can buy. */
+/** All bikes customers can buy, updated in real time as stock changes. */
 export function useCatalogue(): Loadable<Bike[]> {
   const [state, setState] = useState<Loadable<Bike[]>>({ data: [], loading: true, error: '' });
   useEffect(() => {
@@ -60,14 +106,28 @@ export function useCatalogue(): Loadable<Bike[]> {
         if (!cancelled) setState({ data: (d.data ?? []).map(toWebBike), loading: false, error: '' });
       })
       .catch((e) => !cancelled && setState({ data: [], loading: false, error: e.message || 'Could not load bikes' }));
+
+    const unsubscribe = subscribeBikeStock((updates) => {
+      if (cancelled || updates.length === 0) return;
+      const byId = new Map(updates.map((u) => [u.bikeId, u]));
+      setState((prev) => ({
+        ...prev,
+        data: prev.data.map((b) => {
+          const u = byId.get(b.id);
+          return u ? { ...b, stockQuantity: u.stockQuantity, availability: u.availability } : b;
+        }),
+      }));
+    });
+
     return () => {
       cancelled = true;
+      unsubscribe();
     };
   }, []);
   return state;
 }
 
-/** One bike by id (null while loading or when it doesn't exist). */
+/** One bike by id (null while loading or when it doesn't exist), with live stock updates. */
 export function useCatalogueBike(id: string | null | undefined): Loadable<Bike | null> {
   const [state, setState] = useState<Loadable<Bike | null>>({ data: null, loading: !!id, error: '' });
   useEffect(() => {
@@ -85,8 +145,21 @@ export function useCatalogueBike(id: string | null | undefined): Loadable<Bike |
         if (!cancelled) setState({ data: toWebBike(d.data), loading: false, error: '' });
       })
       .catch((e) => !cancelled && setState({ data: null, loading: false, error: e.message || 'Could not load the bike' }));
+
+    const unsubscribe = subscribeBikeStock((updates) => {
+      if (cancelled) return;
+      const match = updates.find((u) => u.bikeId === id);
+      if (!match) return;
+      setState((prev) =>
+        prev.data
+          ? { ...prev, data: { ...prev.data, stockQuantity: match.stockQuantity, availability: match.availability } }
+          : prev
+      );
+    });
+
     return () => {
       cancelled = true;
+      unsubscribe();
     };
   }, [id]);
   return state;

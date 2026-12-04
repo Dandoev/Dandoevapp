@@ -4,10 +4,12 @@ import { useEffect, useState, Suspense } from 'react';
 import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
 import { CheckCircle2, XCircle, Loader2 } from 'lucide-react';
+import { clearCart } from '@/lib/cart';
 
 function CheckoutCallbackPageContent() {
     const searchParams = useSearchParams();
     const reference = searchParams.get('reference');
+    const isCart = searchParams.get('mode') === 'cart';
     const [status, setStatus] = useState<'verifying' | 'success' | 'failed'>('verifying');
     const [message, setMessage] = useState('Verifying your payment...');
 
@@ -28,6 +30,7 @@ function CheckoutCallbackPageContent() {
                 if (res.ok) {
                     const data = await res.json();
                     if (data.success && data.data.status === 'success') {
+                        if (isCart) clearCart();
                         setStatus('success');
                         setMessage('Your payment was successful and your order is confirmed!');
                     } else {
@@ -45,7 +48,7 @@ function CheckoutCallbackPageContent() {
         };
 
         verifyPayment();
-    }, [reference]);
+    }, [reference, isCart]);
 
     return (
         <div style={{ minHeight: '100vh', background: 'var(--gray-50)', display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '1rem' }}>

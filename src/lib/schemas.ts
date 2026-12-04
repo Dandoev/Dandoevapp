@@ -3,6 +3,7 @@
 // ============================================================
 import { z } from 'zod';
 import { capturedLocationSchema } from './location';
+import { savingsSelectionSchema } from './savings-plans';
 
 // ---- Auth ----
 
@@ -27,9 +28,15 @@ export const signinSchema = z.object({
 
 // ---- Orders ----
 
-export const createOrderSchema = z.object({
+export const orderItemSchema = z.object({
   bikeId: z.string().uuid('Invalid bike ID'),
   quantity: z.number().int().min(1).max(10).default(1),
+});
+
+export const createOrderSchema = z.object({
+  bikeId: z.string().uuid('Invalid bike ID').optional(),
+  quantity: z.number().int().min(1).max(10).default(1),
+  items: z.array(orderItemSchema).min(1).max(20).optional(),
   paymentMethod: z.enum(['card', 'bank_transfer', 'wallet', 'bnpl']),
   /** Home delivery (fee by state, set in Admin → Loan Settings) or free pick-up. */
   deliveryType: z.enum(['home', 'pickup']).default('home'),
@@ -40,6 +47,9 @@ export const createOrderSchema = z.object({
   loanId: z.string().uuid().optional(),
   notes: z.string().max(1000).trim().optional(),
 }).superRefine((d, ctx) => {
+  if (!d.bikeId && (!d.items || d.items.length === 0)) {
+    ctx.addIssue({ code: 'custom', path: ['items'], message: 'Add at least one item to your order' });
+  }
   if (d.deliveryType !== 'home') return;
   if (!d.deliveryAddress || d.deliveryAddress.length < 5) ctx.addIssue({ code: 'custom', path: ['deliveryAddress'], message: 'Address is required' });
   if (!d.deliveryCity || d.deliveryCity.length < 2) ctx.addIssue({ code: 'custom', path: ['deliveryCity'], message: 'City is required' });
@@ -92,6 +102,8 @@ export const createLoanSchema = z.object({
     fileUrl: z.string().url(),
     fileName: z.string().max(255),
   })).optional(),
+  // Optional savings plan (none, daily, weekly, monthly, or custom)
+  savingsPlan: savingsSelectionSchema.optional(),
   // One-time location captured with the applicant's permission (optional)
   applicationLocation: capturedLocationSchema.optional(),
 });
@@ -101,6 +113,7 @@ export const createLoanSchema = z.object({
 export const initializePaymentSchema = z.object({
   amount: z.number().positive('Amount must be positive'),
   orderId: z.string().uuid().optional(),
+  orderIds: z.array(z.string().uuid()).min(1).max(20).optional(),
   loanId: z.string().uuid().optional(),
   repaymentId: z.string().uuid().optional(),
   callbackUrl: z.string().url().optional(),

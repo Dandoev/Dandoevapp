@@ -13,6 +13,8 @@
 // when it is paid (savings per day × days between payments).
 // ============================================================
 
+import { DEFAULT_SAVINGS_PLANS, type SavingsPlanSettings } from './savings-plans';
+
 export const REPAYMENT_FREQUENCIES = [
   { days: 1, id: 'daily', label: 'Daily', every: 'day', noun: 'daily' },
   { days: 2, id: 'every_2_days', label: 'Every 2 days', every: '2 days', noun: 'bi-daily' },
@@ -55,6 +57,15 @@ export interface LoanTerms {
   maxBankAccounts: number;
   /** Times a customer may switch plan on one application (each switch is a billed Mono re-check). */
   maxPlanChanges: number;
+  /** What each verification level allows: the most borrowed at once (₦) and bikes on plans at once. */
+  level1MaxLoan: number;
+  level1MaxBikes: number;
+  level2MaxLoan: number;
+  level2MaxBikes: number;
+  level3MaxLoan: number;
+  level3MaxBikes: number;
+  /** Optional savings plans & their monthly interest rates (admin-configurable). */
+  savingsPlans?: SavingsPlanSettings;
 }
 
 /** Used until an admin saves Loan Settings. */
@@ -81,6 +92,13 @@ export const DEFAULT_LOAN_TERMS: LoanTerms = {
   missedPaymentsBeforeDefault: 3,
   maxBankAccounts: 3,
   maxPlanChanges: 3,
+  level1MaxLoan: 1500000,
+  level1MaxBikes: 1,
+  level2MaxLoan: 3000000,
+  level2MaxBikes: 2,
+  level3MaxLoan: 5000000,
+  level3MaxBikes: 5,
+  savingsPlans: DEFAULT_SAVINGS_PLANS,
 };
 
 /** Home delivery fee by state (pick-up is free). Added to the plan total. */

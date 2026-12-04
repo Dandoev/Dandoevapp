@@ -1,15 +1,24 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { Suspense, useEffect, useState } from 'react';
 import Link from 'next/link';
+import { useSearchParams } from 'next/navigation';
 import { useSelectedBike } from '@/lib/catalogue';
 import { formatNaira } from '@/lib/utils';
-import { APP_NAME, PAYMENT_METHODS, NIGERIAN_STATES } from '@/lib/constants';
+import { PAYMENT_METHODS, NIGERIAN_STATES } from '@/lib/constants';
 import { Bike, ShieldCheck, CheckCircle2 } from 'lucide-react';
 import { DEFAULT_LOAN_TERMS, outrightDeliveryFeeFor } from '@/lib/loan-terms';
+import { useCart } from '@/lib/cart';
 
-export default function CheckoutPage() {
+function CheckoutPageContent() {
+    const searchParams = useSearchParams();
+    const isCartMode = searchParams.get('mode') === 'cart';
+    const hasBikeParam = !!searchParams.get('bike');
+    const { items: cartItems, subtotal: cartSubtotal, count: cartCount } = useCart();
     const { data: selectedBike, loading: bikeLoading } = useSelectedBike();
+
+    const useCartItems = isCartMode || (!hasBikeParam && cartItems.length > 0);
+
     const [step, setStep] = useState(1);
     const [paymentMethod, setPaymentMethod] = useState('card');
     const [deliveryType, setDeliveryType] = useState<'pickup' | 'home'>('home');
@@ -17,31 +26,48 @@ export default function CheckoutPage() {
     const [delivery, setDelivery] = useState({ address: '', city: '', state: '' });
     const [loading, setLoading] = useState(false);
     const [orderId, setOrderId] = useState('');
-    // Delivery fees for buying outright, as set in Admin → Loan Settings.
-    const [fees, setFees] = useState({ outrightDeliveryFeeLagos: DEFAULT_LOAN_TERMS.outrightDeliveryFeeLagos, outrightDeliveryFeeOtherStates: DEFAULT_LOAN_TERMS.outrightDeliveryFeeOtherStates });
+    const [fees, setFees] = useState({
+        outrightDeliveryFeeLagos: DEFAULT_LOAN_TERMS.outrightDeliveryFeeLagos,
+        outrightDeliveryFeeOtherStates: DEFAULT_LOAN_TERMS.outrightDeliveryFeeOtherStates,
+    });
+
     useEffect(() => {
-        fetch('/api/loan-settings').then(r => (r.ok ? r.json() : null)).then(d => {
-            if (d?.data) setFees({ outrightDeliveryFeeLagos: Number(d.data.outrightDeliveryFeeLagos), outrightDeliveryFeeOtherStates: Number(d.data.outrightDeliveryFeeOtherStates) });
-        }).catch(() => {});
+        fetch('/api/loan-settings')
+            .then(r => (r.ok ? r.json() : null))
+            .then(d => {
+                if (d?.data) {
+                    setFees({
+                        outrightDeliveryFeeLagos: Number(d.data.outrightDeliveryFeeLagos),
+                        outrightDeliveryFeeOtherStates: Number(d.data.outrightDeliveryFeeOtherStates),
+                    });
+                }
+            })
+            .catch(() => {});
     }, []);
 
-    if (bikeLoading) {
+    if (!useCartItems && bikeLoading) {
         return <div style={{ minHeight: '100vh', display: 'flex', alignItems: 'center', justifyContent: 'center', color: 'var(--gray-500)' }}>Loading your bike…</div>;
     }
-    if (!selectedBike) {
+
+    const checkoutItems = useCartItems
+        ? cartItems
+        : selectedBike
+          ? [{ bike: selectedBike, quantity: 1 }]
+          : [];
+
+    if (checkoutItems.length === 0) {
         return (
             <div style={{ minHeight: '100vh', display: 'flex', alignItems: 'center', justifyContent: 'center', flexDirection: 'column', gap: '1rem', padding: '1rem', textAlign: 'center' }}>
-                <h2>Choose a bike first</h2>
-                <p style={{ color: 'var(--gray-500)' }}>Pick the bike you want to buy, then tap Buy Now.</p>
+                <h2>{useCartItems ? 'Your cart is empty' : 'Choose a bike first'}</h2>
+                <p style={{ color: 'var(--gray-500)' }}>Pick the bikes you want to buy outright, then proceed to checkout.</p>
                 <Link href="/bikes" className="btn btn-primary">Browse Bikes</Link>
             </div>
         );
     }
-    const bike = selectedBike;
 
-    // Calculate delivery fee
+    const subtotal = useCartItems ? cartSubtotal : Number(selectedBike!.price);
     const deliveryFee = outrightDeliveryFeeFor(deliveryType, delivery.state, fees);
-    const total = bike.price + deliveryFee;
+    const total = subtotal + deliveryFee;
 
     const uB = (field: string, value: string) => setBuyer(prev => ({ ...prev, [field]: value }));
     const uD = (field: string, value: string) => setDelivery(prev => ({ ...prev, [field]: value }));
@@ -50,8 +76,10 @@ export default function CheckoutPage() {
         <div style={{ minHeight: '100vh', background: 'var(--gray-50)' }}>
             <nav style={{ background: 'var(--white)', borderBottom: '1px solid var(--gray-200)', padding: '0.75rem 0' }}>
                 <div className="container flex items-center gap-4">
-                    <Link href="/bikes" style={{ color: 'var(--gray-600)', fontSize: '1.25rem' }}>←</Link>
-                    <span style={{ fontFamily: 'var(--font-display)', fontWeight: 700, fontSize: 'var(--text-lg)' }}>Checkout</span>
+                    <Link href={useCartItems ? '/cart' : '/bikes'} style={{ color: 'var(--gray-600)', fontSize: '1.25rem' }}>←</Link>
+                    <span style={{ fontFamily: 'var(--font-display)', fontWeight: 700, fontSize: 'var(--text-lg)' }}>
+                        {useCartItems ? `Outright Checkout (${cartCount} items)` : 'Outright Checkout'}
+                    </span>
                 </div>
             </nav>
 
@@ -61,8 +89,11 @@ export default function CheckoutPage() {
                     <div>
                         {step === 1 ? (
                             <div className="card card-elevated animate-fade-in" style={{ padding: 'var(--space-6)', borderRadius: 'var(--radius-2xl)' }}>
-                                <h2 style={{ fontWeight: 700, marginBottom: '1.5rem' }}>📍 Buyer & Delivery Details</h2>
-                                
+                                <h2 style={{ fontWeight: 700, marginBottom: '0.5rem' }}>📍 Buyer &amp; Delivery Details</h2>
+                                <p style={{ fontSize: 'var(--text-xs)', color: 'var(--gray-500)', marginBottom: '1.5rem' }}>
+                                    No KYC required for outright purchases.
+                                </p>
+
                                 <div className="flex flex-col gap-4">
                                     <div className="grid grid-2" style={{ gap: '1rem' }}>
                                         <div className="form-group">
@@ -89,11 +120,11 @@ export default function CheckoutPage() {
                                         <label className="form-label">Delivery Options</label>
                                         <div className="flex gap-4" style={{ marginBottom: '1rem' }}>
                                             <label style={{ flex: 1, display: 'flex', alignItems: 'center', gap: '0.5rem', cursor: 'pointer' }}>
-                                                <input type="radio" name="dType" checked={deliveryType === 'home'} onChange={() => setDeliveryType('home')} /> 
+                                                <input type="radio" name="dType" checked={deliveryType === 'home'} onChange={() => setDeliveryType('home')} />
                                                 <span style={{ fontWeight: 600 }}>Home Delivery</span>
                                             </label>
                                             <label style={{ flex: 1, display: 'flex', alignItems: 'center', gap: '0.5rem', cursor: 'pointer' }}>
-                                                <input type="radio" name="dType" checked={deliveryType === 'pickup'} onChange={() => setDeliveryType('pickup')} /> 
+                                                <input type="radio" name="dType" checked={deliveryType === 'pickup'} onChange={() => setDeliveryType('pickup')} />
                                                 <span style={{ fontWeight: 600 }}>Pick Up from Hub (Free)</span>
                                             </label>
                                         </div>
@@ -128,7 +159,7 @@ export default function CheckoutPage() {
                             <div className="card card-elevated animate-fade-in" style={{ padding: 'var(--space-6)', borderRadius: 'var(--radius-2xl)' }}>
                                 <h2 style={{ fontWeight: 700, marginBottom: '1.5rem' }}>💳 Payment Method</h2>
                                 <div className="flex flex-col gap-3" style={{ marginBottom: '1.5rem' }}>
-                                    {PAYMENT_METHODS.map(pm => (
+                                    {PAYMENT_METHODS.filter(pm => pm.id === 'card' || pm.id === 'bank_transfer').map(pm => (
                                         <button key={pm.id} onClick={() => setPaymentMethod(pm.id)}
                                             style={{
                                                 display: 'flex', alignItems: 'center', gap: '1rem',
@@ -157,60 +188,60 @@ export default function CheckoutPage() {
                                             const token = document.cookie.split('token=')[1]?.split(';')[0];
                                             const res = await fetch('/api/orders', {
                                                 method: 'POST',
-                                                headers: { 
+                                                headers: {
                                                     'Content-Type': 'application/json',
-                                                    'Authorization': `Bearer ${token}` 
+                                                    'Authorization': `Bearer ${token}`,
                                                 },
-                                                body: JSON.stringify({ 
-                                                    bikeId: bike.id, 
-                                                    quantity: 1, 
-                                                    paymentMethod: paymentMethod === 'bank' ? 'bank_transfer' : paymentMethod, 
+                                                body: JSON.stringify({
+                                                    items: checkoutItems.map(x => ({ bikeId: x.bike.id, quantity: x.quantity })),
+                                                    paymentMethod: paymentMethod === 'bank' ? 'bank_transfer' : paymentMethod,
                                                     deliveryType,
                                                     deliveryAddress: delivery.address,
                                                     deliveryCity: delivery.city,
                                                     deliveryState: delivery.state,
-                                                    deliveryPhone: buyer.phone 
-                                                })
+                                                    deliveryPhone: buyer.phone,
+                                                }),
                                             });
                                             if (res.ok) {
                                                 const data = await res.json();
-                                                const newOrderId = data.orderId;
-                                                setOrderId(newOrderId);
-                                                
-                                                if (paymentMethod === 'card') {
-                                                    // Initialize Paystack Payment sequence
-                                                    const payRes = await fetch('/api/payments/initialize', {
-                                                        method: 'POST',
-                                                        headers: { 
-                                                            'Content-Type': 'application/json',
-                                                            'Authorization': `Bearer ${token}` 
-                                                        },
-                                                        body: JSON.stringify({
-                                                            amount: data.totalAmount ?? total, // the server charges the order's own total
-                                                            orderId: newOrderId,
-                                                            callbackUrl: `${window.location.origin}/checkout/callback`
-                                                        })
-                                                    });
-                                                    if (payRes.ok) {
-                                                        const payData = await payRes.json();
-                                                        if (payData.data?.authorizationUrl) {
-                                                            window.location.href = payData.data.authorizationUrl;
-                                                            return; // Skip step 3 temporarily
-                                                        }
+                                                const newOrderIds: string[] = data.orderIds?.length ? data.orderIds : [data.orderId];
+                                                setOrderId(data.orderId);
+
+                                                const payRes = await fetch('/api/payments/initialize', {
+                                                    method: 'POST',
+                                                    headers: {
+                                                        'Content-Type': 'application/json',
+                                                        'Authorization': `Bearer ${token}`,
+                                                    },
+                                                    body: JSON.stringify({
+                                                        amount: data.totalAmount ?? total,
+                                                        orderIds: newOrderIds,
+                                                        callbackUrl: `${window.location.origin}/checkout/callback${useCartItems ? '?mode=cart' : ''}`,
+                                                        metadata: { paymentMethod, purpose: useCartItems ? 'outright_cart_purchase' : 'outright_purchase' },
+                                                    }),
+                                                });
+                                                if (payRes.ok) {
+                                                    const payData = await payRes.json();
+                                                    if (payData.data?.authorizationUrl) {
+                                                        window.location.href = payData.data.authorizationUrl;
+                                                        return;
                                                     }
                                                 }
-                                                setStep(3); // Go to success manually if not card or payload failed
+                                                const payErr = await payRes.json().catch(() => ({}));
+                                                alert(`Could not start payment verification. ${payErr.error || 'Please try again.'}`);
+                                                return;
                                             } else {
                                                 const err = await res.json();
                                                 alert(`Failed to process order. ${err.error || ''}`);
                                             }
-                                        } catch (e) {
+                                        } catch {
                                             alert('Network error.');
                                         } finally {
                                             setLoading(false);
                                         }
                                     }}>{loading ? 'Processing...' : `Pay ${formatNaira(total)} →`}</button>
-                                </div>                            </div>
+                                </div>
+                            </div>
                         ) : (
                             <div className="card card-elevated animate-scale-in" style={{ padding: 'var(--space-8)', borderRadius: 'var(--radius-2xl)', textAlign: 'center' }}>
                                 <div style={{
@@ -235,15 +266,22 @@ export default function CheckoutPage() {
                     <div>
                         <div className="card card-elevated" style={{ padding: 'var(--space-6)', borderRadius: 'var(--radius-2xl)', position: 'sticky', top: '5rem' }}>
                             <h3 style={{ fontWeight: 700, marginBottom: '1rem' }}>Order Summary</h3>
-                            <div className="flex items-center gap-3" style={{ marginBottom: '1rem', paddingBottom: '1rem', borderBottom: '1px solid var(--gray-200)' }}>
-                                <div style={{ width: '60px', height: '60px', borderRadius: 'var(--radius-lg)', background: 'var(--mint)', display: 'flex', alignItems: 'center', justifyContent: 'center' }}><Bike size={32} color="var(--primary)" /></div>
-                                <div>
-                                    <div style={{ fontWeight: 600, fontSize: 'var(--text-sm)' }}>{bike.name}</div>
-                                    <div style={{ fontSize: 'var(--text-xs)', color: 'var(--gray-500)' }}>Qty: 1</div>
-                                </div>
+                            <div className="flex flex-col gap-3" style={{ marginBottom: '1rem', paddingBottom: '1rem', borderBottom: '1px solid var(--gray-200)' }}>
+                                {checkoutItems.map(({ bike, quantity }) => (
+                                    <div key={bike.id} className="flex items-center gap-3">
+                                        <div style={{ width: '52px', height: '52px', borderRadius: 'var(--radius-lg)', background: 'var(--mint)', display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}>
+                                            <Bike size={24} color="var(--primary)" />
+                                        </div>
+                                        <div style={{ flex: 1 }}>
+                                            <div style={{ fontWeight: 600, fontSize: 'var(--text-sm)' }}>{bike.name}</div>
+                                            <div style={{ fontSize: 'var(--text-xs)', color: 'var(--gray-500)' }}>Qty: {quantity} · {formatNaira(bike.price)} each</div>
+                                        </div>
+                                        <div style={{ fontWeight: 700, fontSize: 'var(--text-sm)' }}>{formatNaira(Number(bike.price) * quantity)}</div>
+                                    </div>
+                                ))}
                             </div>
                             <div className="flex flex-col gap-2" style={{ fontSize: 'var(--text-sm)' }}>
-                                <div className="flex justify-between"><span style={{ color: 'var(--gray-500)' }}>Subtotal</span><span>{formatNaira(bike.price)}</span></div>
+                                <div className="flex justify-between"><span style={{ color: 'var(--gray-500)' }}>Subtotal</span><span>{formatNaira(subtotal)}</span></div>
                                 <div className="flex justify-between">
                                     <span style={{ color: 'var(--gray-500)' }}>Delivery {deliveryType === 'pickup' && '(Pick Up)'}</span>
                                     <span style={{ color: deliveryFee === 0 ? 'var(--success)' : 'inherit', fontWeight: 600 }}>{deliveryFee === 0 ? 'Free' : formatNaira(deliveryFee)}</span>
@@ -261,5 +299,13 @@ export default function CheckoutPage() {
                 </div>
             </div>
         </div>
+    );
+}
+
+export default function CheckoutPage() {
+    return (
+        <Suspense fallback={null}>
+            <CheckoutPageContent />
+        </Suspense>
     );
 }

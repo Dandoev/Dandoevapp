@@ -1,32 +1,39 @@
 import React, { useState } from 'react';
 import { Alert, KeyboardAvoidingView, Platform, View } from 'react-native';
-import { CircleCheck, Lightbulb } from 'lucide-react-native';
-import { Button, ErrorState, Field, Note, Pad, Screen, Skeleton, StatusHeader, T, TopBar } from '../components/ui';
+import { Lightbulb } from 'lucide-react-native';
+import { Button, ErrorState, Field, Note, Pad, Screen, Skeleton, T, TopBar } from '../components/ui';
+import { Select } from '../components/Select';
 import { ChoiceTile, PhotoSlot, StepDots } from '../components/kyc';
-import { useNav } from '../navigation';
+import { useNav, useParams } from '../navigation';
 import { api, apiForm } from '../lib/api';
 import { useAsync } from '../lib/useAsync';
+import { advanceKyc } from '../lib/kycLimits';
 import { choosePhoto, Photo } from '../lib/photo';
 import type { RiderPlatform } from '../lib/types';
 
-/**
- * Level 1, steps 1–2 of 3. Very simple on purpose:
- *   1. Tap the company you ride for.
- *   2. Add 2 screenshots from that company's rider app.
- * Step 3 is the BVN (KycLevel1 screen).
- */
+const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
+const YEARS = Array.from({ length: 12 }, (_, i) => String(new Date().getFullYear() - i));
+
 export default function KycRiderScreen() {
   const nav = useNav();
+  const params = useParams<'KycRider'>();
+  const bike = params?.bike;
   const q = useAsync(() => api<{ data: RiderPlatform[] }>('/api/rider-platforms').then(r => r.data));
-  const [step, setStep] = useState<0 | 1 | 2>(0);
+  const [step, setStep] = useState<0 | 1>(0);
+  const [month, setMonth] = useState('');
+  const [year, setYear] = useState('');
   const [platform, setPlatform] = useState<RiderPlatform | null>(null);
   const [riderId, setRiderId] = useState('');
-  const [profile, setProfile] = useState<Photo | null>(null);
   const [activity, setActivity] = useState<Photo | null>(null);
   const [sending, setSending] = useState(false);
 
   const submit = async () => {
-    if (!platform || !profile || !activity) return;
+    if (!platform || !activity) return;
+    const m = MONTHS.indexOf(month) + 1;
+    if (!m || !year) { Alert.alert('One more thing', 'Choose the month and year you started.'); return; }
+    const startedAt = `${year}-${String(m).padStart(2, '0')}`;
+    const now = new Date();
+    if (Number(year) === now.getFullYear() && m > now.getMonth() + 1) { Alert.alert('Check the date', "That month hasn't come yet."); return; }
     if (platform.requiresRiderId && !riderId.trim()) {
       Alert.alert('One more thing', `Please type your ${platform.riderIdLabel || 'rider ID'}.`);
       return;
@@ -36,10 +43,10 @@ export default function KycRiderScreen() {
       const form = new FormData();
       form.append('platformId', platform.id);
       if (riderId.trim()) form.append('riderId', riderId.trim());
-      form.append('profileScreenshot', { uri: profile.uri, name: profile.name, type: profile.type } as any);
+      form.append('startedAt', startedAt);
       form.append('activityScreenshot', { uri: activity.uri, name: activity.name, type: activity.type } as any);
       await apiForm('/api/rider-verification', form);
-      setStep(2);
+      await advanceKyc(nav.replace, bike);
     } catch (e: any) {
       Alert.alert("Couldn't send", e.message);
     } finally {
@@ -47,24 +54,12 @@ export default function KycRiderScreen() {
     }
   };
 
-  if (step === 2) {
-    return (
-      <Screen topBar={<TopBar />} footer={<Button title="Next: your BVN" onPress={() => nav.replace('KycLevel1', { kind: 'bvn' })} />}>
-        <Pad style={{ paddingTop: 40 }}>
-          <StatusHeader icon={CircleCheck} tone="pos" title="Company added">
-            Thank you. One more step for Level 1: type your BVN.
-          </StatusHeader>
-        </Pad>
-      </Screen>
-    );
-  }
-
   if (step === 0) {
     return (
-      <Screen topBar={<TopBar title="Level 1 · Company and BVN" onBack={nav.back} />}
+      <Screen topBar={<TopBar title="KYC · Your work" onBack={nav.back} />}
         footer={<Button title="Continue" disabled={!platform} onPress={() => setStep(1)} />}>
         <Pad>
-          <StepDots total={3} current={0} />
+          <StepDots total={5} current={1} />
           <T v="title1">Which company do you ride for?</T>
           <T v="body" style={{ marginTop: 8, marginBottom: 20 }}>Tap one. If you ride for more than one, pick the one you use most.</T>
           {q.loading && !q.data ? (
@@ -86,18 +81,19 @@ export default function KycRiderScreen() {
 
   return (
     <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
-      <Screen topBar={<TopBar title="Level 1 · Company and BVN" onBack={() => setStep(0)} />}
-        footer={<Button title="Send" loading={sending} disabled={!profile || !activity} onPress={submit} />}>
+      <Screen topBar={<TopBar title="KYC · Your work" onBack={() => setStep(0)} />}
+        footer={<Button title="Send" loading={sending} disabled={!activity || !month || !year} onPress={submit} />}>
         <Pad>
-          <StepDots total={3} current={1} />
-          <T v="title1">Add 2 screenshots</T>
-          <T v="body" style={{ marginTop: 8, marginBottom: 20 }}>
-            Open your {platform?.name} rider app and take these screenshots. Then come back here and add them.
-          </T>
-          <PhotoSlot title="1. Your profile" hint="The page with your name and photo" uri={profile?.uri}
-            onPress={() => pick(setProfile, 'Your profile screenshot')} />
-          <PhotoSlot title="2. Your earnings or trips" hint="The page that shows your work in the last 30 days" uri={activity?.uri}
-            onPress={() => pick(setActivity, 'Earnings or trips screenshot')} />
+          <StepDots total={5} current={1} />
+          <T v="title1">Your work with {platform?.name}</T>
+          <T v="body" style={{ marginTop: 8, marginBottom: 20 }}>When did you start, and what does your dashboard show?</T>
+          <T v="callout" style={{ marginBottom: 8 }}>When did you start?</T>
+          <View style={{ flexDirection: 'row', gap: 10 }}>
+            <View style={{ flex: 1.3 }}><Select label="Month" value={month} options={MONTHS} onChange={setMonth} /></View>
+            <View style={{ flex: 1 }}><Select label="Year" value={year} options={YEARS} onChange={setYear} /></View>
+          </View>
+          <PhotoSlot title="Dashboard work activity" hint={`A screenshot from your ${platform?.name ?? 'rider'} app showing your trips or earnings for the last 30 days`} uri={activity?.uri}
+            onPress={() => pick(setActivity, 'Dashboard screenshot')} />
           {platform?.requiresRiderId ? (
             <Field label={platform.riderIdLabel || 'Rider ID'} value={riderId} onChangeText={setRiderId} autoCapitalize="characters" />
           ) : null}

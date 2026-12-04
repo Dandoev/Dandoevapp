@@ -15,6 +15,7 @@ export type Bike = {
   chargingTime?: Num | null;
   motorPower?: number | null;
   availability: 'in_stock' | 'out_of_stock' | 'pre_order';
+  stockQuantity?: number;
   bnplEligible: boolean;
   features?: string[];
 };
@@ -75,6 +76,14 @@ export type Savings = {
   lockedSaving: number;
   lockedUntil: string;
   loanStatus: string;
+  savingsPerDay?: number;
+  savingsPlan?: {
+    type?: string;
+    intervalLabel?: string;
+    interestRatePercent?: number;
+    monthlyContribution?: number;
+    estimatedInterest?: number;
+  } | null;
   dailyStats: { collected: number; missed: number; pending: number; total: number };
 };
 
@@ -84,6 +93,7 @@ export type Me = {
   email: string | null;
   phoneOnly?: boolean;
   dateOfBirth?: string | null;
+  createdAt?: string;
   address?: string | null;
   city?: string | null;
   state?: string | null;
@@ -162,14 +172,29 @@ export type CreditCheckInfo = {
 export type StepState = 'not_started' | 'pending' | 'needs_info' | 'verified' | 'rejected' | 'expired';
 
 /** GET /api/kyc/status */
+/** What one verification level allows (admin-set in Loan Settings). */
+export type LevelLimit = { level: 1 | 2 | 3; maxLoan: number; maxBikes: number; needs: string };
+
+/**
+ * GET /api/kyc/status — single flat KYC checklist (no levels).
+ */
 export type KycProgress = {
+  details: { state: StepState; missing: string[] };
   rider: { state: StepState; platforms: { platform: string; state: StepState; expiresAt: string | null; rejectionReason: string | null }[] };
   level1: { state: StepState; bvn: StepState; nin: StepState };
   level2: { state: StepState; nin: StepState; idDocument: StepState; selfie: StepState; method: 'smile_id' | 'bytid' | 'manual' | null };
   level3: { state: StepState; method: 'visit' | 'document' | null };
   verifiedLevel: 0 | 1 | 2 | 3;
+  kycCompleted?: boolean;
+  kycVerified?: boolean;
   riderVerified: boolean;
-  nextStep: 'rider' | 'level1' | 'level2' | 'level3' | 'complete';
+  nextStep: 'details' | 'rider' | 'level1' | 'level2' | 'level3' | 'complete';
+  limits?: {
+    level: 0 | 1 | 2 | 3;
+    limits: LevelLimit[];
+    current: { maxLoan: number; maxBikes: number };
+    open: { bikes: number; amount: number };
+  };
 };
 
 /** GET /api/rider-platforms */

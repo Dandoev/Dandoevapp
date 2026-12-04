@@ -21,6 +21,8 @@ import SetNewPasswordScreen from './src/screens/SetNewPasswordScreen';
 import TermsScreen from './src/screens/TermsScreen';
 import VerifyPhoneScreen from './src/screens/VerifyPhoneScreen';
 import AboutYouScreen from './src/screens/AboutYouScreen';
+import EditProfileScreen from './src/screens/EditProfileScreen';
+import KycLevelDoneScreen from './src/screens/KycLevelDoneScreen';
 import EnableBiometricsScreen from './src/screens/EnableBiometricsScreen';
 import NotificationPermissionScreen from './src/screens/NotificationPermissionScreen';
 import MainTabs from './src/screens/MainTabs';
@@ -31,6 +33,7 @@ import ApplicationStatusScreen from './src/screens/ApplicationStatusScreen';
 import ScheduleScreen from './src/screens/ScheduleScreen';
 import PayNowScreen from './src/screens/PayNowScreen';
 import BuyOutrightScreen from './src/screens/BuyOutrightScreen';
+import CartScreen from './src/screens/CartScreen';
 import TopUpScreen from './src/screens/TopUpScreen';
 import TransactionsScreen from './src/screens/TransactionsScreen';
 import ActivityScreen from './src/screens/ActivityScreen';
@@ -54,12 +57,15 @@ const SCREENS: Record<RouteName, React.ComponentType> = {
   Terms: TermsScreen,
   VerifyPhone: VerifyPhoneScreen,
   AboutYou: AboutYouScreen,
+  EditProfile: EditProfileScreen,
+  KycLevelDone: KycLevelDoneScreen,
   EnableBiometrics: EnableBiometricsScreen,
   NotificationPermission: NotificationPermissionScreen,
   Main: MainTabs,
   BikeDetail: BikeDetailScreen,
   PlanPicker: PlanPickerScreen,
   BuyOutright: BuyOutrightScreen,
+  Cart: CartScreen,
   Apply: ApplyScreen,
   ApplicationStatus: ApplicationStatusScreen,
   Schedule: ScheduleScreen,

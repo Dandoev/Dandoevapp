@@ -1,7 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { clearDrafts, useDraft } from '../lib/resume';
 import { ActivityIndicator, Alert, KeyboardAvoidingView, Platform, Text, View } from 'react-native';
-import { Briefcase, Check, CircleCheck, Fingerprint, Landmark, MapPin, ShieldCheck, Users, Zap } from 'lucide-react-native';
+import { Briefcase, Check, CircleCheck, Fingerprint, UserPen, Landmark, ShieldCheck, Users, Zap } from 'lucide-react-native';
 import {
   BikeImage, Button, Card, Cell, Checkbox, Field, Group, Hairline, Note, Pad, Pill, Row, Screen, StatusHeader, StepBar, STROKE, T, TopBar,
 } from '../components/ui';
@@ -9,9 +9,11 @@ import { ChoiceTile } from '../components/kyc';
 import { font, useTheme } from '../theme';
 import { useFocusEffect, useNav, useParams } from '../navigation';
 import { api } from '../lib/api';
+import { missingDetails } from '../lib/profileCheck';
+import { isKycDone, nextScreenFor } from '../lib/kycLimits';
 import type { KycProgress, Me } from '../lib/types';
 import { captureLocationOnce } from '../lib/location';
-import { BNPL, everyLabel, quotePlan } from '../lib/bnpl';
+import { BNPL, everyLabel, quotePlan, quoteSavingsPlan } from '../lib/bnpl';
 import { naira } from '../lib/format';
 import { Select } from '../components/Select';
 
@@ -37,7 +39,7 @@ type Guarantor = { fullName: string; phone: string; email: string; relationship:
 type Finance = { method: '' | 'mono' | 'manual'; bankName: string; bankCode: string; bankAccountNumber: string; bankAccountName: string };
 const STEP_TITLES = ['Bank account', 'Guarantors', 'Review & submit'];
 
-type Gate = 'loading' | 'ok' | 'level1' | 'profile';
+type Gate = 'loading' | 'ok' | 'kyc' | 'profile';
 
 /**
  * 3.21–3.23 Loan application. Steps 2–4 of the purchase flow (step 1 is Choose a plan).
@@ -47,8 +49,9 @@ type Gate = 'loading' | 'ok' | 'level1' | 'profile';
  */
 export default function ApplyScreen() {
   const nav = useNav();
-  const { bike, tenure } = useParams<'Apply'>();
-  const quote = quotePlan(Number(bike.price), tenure);
+  const { bike, tenure, savingsPlan } = useParams<'Apply'>();
+  const sq = quoteSavingsPlan(savingsPlan, tenure);
+  const quote = quotePlan(Number(bike.price), tenure, BNPL.interestRate, sq.equivalentDailyRate);
   // The whole form is kept if the phone closes the app in the background (one draft per bike).
   const d = `apply.${bike.id}`;
   const [step, setStep] = useDraft(`${d}.step`, 0);
@@ -64,6 +67,7 @@ export default function ApplyScreen() {
     { fullName: '', phone: '', email: '', relationship: '', jobType: '' },
   ]);
   const [gate, setGate] = useState<Gate>('loading');
+  const [kyc, setKyc] = useState<KycProgress | null>(null);
   const [me, setMe] = useState<Me | null>(null);
 
   const check = () =>
@@ -72,12 +76,13 @@ export default function ApplyScreen() {
       api<{ user: Me }>('/api/auth/me').then(r => r.user).catch(() => null),
     ]).then(([k, u]) => {
       setMe(u);
-      if (u && (!u.dateOfBirth || !u.address || !u.state)) setGate('profile');
-      else if (k && (k.level1.state !== 'verified' || k.level1.nin !== 'verified')) setGate('level1');
+      setKyc(k);
+      if (missingDetails(u).length) setGate('profile');
+      else if (k && !isKycDone(k)) setGate('kyc');
       else setGate('ok'); // the server checks again on submit
     });
-  // Coming back from "About you" or "Verify your account": check again.
-  useFocusEffect(() => { if (gate === 'profile' || gate === 'level1') check(); });
+  // Coming back from "About you" or "KYC Verification": check again.
+  useFocusEffect(() => { if (gate === 'profile' || gate === 'kyc') check(); });
   useEffect(() => {
     check();
     // Back after the app was closed: the account number wasn't kept, so pick up on the bank step.
@@ -136,6 +141,7 @@ export default function ApplyScreen() {
           totalRepayable: quote.totalRepayable,
           ...(manual ? { bankName: f.bankName.trim(), bankAccountNumber: f.bankAccountNumber, bankAccountName: f.bankAccountName.trim() } : {}),
           ...(applicationLocation ? { applicationLocation } : {}),
+          ...(savingsPlan ? { savingsPlan } : {}),
           guarantors: g.map((x: Guarantor, i: number) => ({
             fullName: x.fullName.trim(), phone: x.phone.trim(), relationship: x.relationship, email: x.email.trim() || undefined,
             kind: GUARANTOR_KINDS[i].kind, ...(i === 1 && x.jobType ? { jobType: x.jobType } : {}),
@@ -155,16 +161,26 @@ export default function ApplyScreen() {
   if (gate === 'loading') {
     return <Screen scroll={false} topBar={<TopBar onBack={nav.back} />}><View style={{ flex: 1, alignItems: 'center', justifyContent: 'center' }}><ActivityIndicator /></View></Screen>;
   }
-  if (gate !== 'ok') {
-    const profile = gate === 'profile';
+  if (gate === 'profile') {
+    const missing = missingDetails(me);
     return (
-      <Screen topBar={<TopBar onBack={nav.back} />} footer={<Button title={profile ? 'Add my details' : 'Verify my account'}
-        onPress={() => nav.push(profile ? 'AboutYou' : 'VerifyIdentity')} />}>
+      <Screen topBar={<TopBar onBack={nav.back} />} footer={<Button title="Edit profile" onPress={() => nav.push('EditProfile', { kyc: true })} />}>
         <Pad style={{ paddingTop: 32 }}>
-          <StatusHeader icon={profile ? MapPin : Fingerprint} title={profile ? 'First, tell us about you' : 'First, verify your account'}>
-            {profile
-              ? 'Add your date of birth and home address. You only do this once.'
-              : 'Before you apply, finish Level 1 (delivery company and BVN) and type your NIN in Level 2. It takes about 5 minutes.'}
+          <StatusHeader icon={UserPen} tone="warn" title="Your details are not complete">
+            {`You haven't added your ${missing.join(' and ')}. Edit your profile to add ${missing.length > 1 ? 'them' : 'it'}, then come back here.`}
+          </StatusHeader>
+        </Pad>
+      </Screen>
+    );
+  }
+  if (gate === 'kyc' && kyc) {
+    const next = nextScreenFor(kyc, bike);
+    return (
+      <Screen topBar={<TopBar onBack={nav.back} />}
+        footer={<Button title="Complete KYC" onPress={() => next ? (nav.push as any)(next.name, next.params) : nav.push('VerifyIdentity', { bike })} />}>
+        <Pad style={{ paddingTop: 32 }}>
+          <StatusHeader icon={Fingerprint} title="Complete your KYC first">
+            {`To apply for ${bike.name} on Buy Now, Pay Later, please complete your KYC verification first. Your plan choice is kept.`}
           </StatusHeader>
         </Pad>
       </Screen>

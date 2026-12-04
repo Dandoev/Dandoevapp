@@ -17,8 +17,11 @@ async function needed(step: SetupStep): Promise<boolean> {
       return !!me && !me.isPhoneVerified;
     }
     case 'AboutYou': {
+      // Only straight after sign-up. Older accounts aren't stopped at sign-in: they're told
+      // "Your details are not complete" when they choose a plan, and fix it in Profile.
       const me = await api<{ user: Me }>('/api/auth/me').then(r => r.user).catch(() => null);
-      return !!me && (!me.dateOfBirth || !me.address || !me.state);
+      const isNew = !!me?.createdAt && Date.now() - new Date(me.createdAt).getTime() < 2 * 86_400_000;
+      return !!me && isNew && (!me.dateOfBirth || !me.address || !me.state);
     }
     case 'EnableBiometrics':
       return (await biometrics()).available;

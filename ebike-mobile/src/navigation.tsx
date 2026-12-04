@@ -1,6 +1,7 @@
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { BackHandler, StyleSheet, View } from 'react-native';
 import type { Bike, Loan, Order, Repayment } from './lib/types';
+import type { SavingsSelection } from './lib/bnpl';
 
 export type TabName = 'Home' | 'Shop' | 'Payments' | 'Savings' | 'Profile';
 
@@ -15,7 +16,8 @@ export type Routes = {
   BikeDetail: { bike: Bike };
   PlanPicker: { bike: Bike };
   BuyOutright: { bike: Bike };
-  Apply: { bike: Bike; tenure: number };
+  Cart: undefined;
+  Apply: { bike: Bike; tenure: number; savingsPlan?: SavingsSelection };
   ApplicationStatus: { loanId?: string } | undefined;
   Schedule: { loan: Loan };
   PayNow: { loan: Loan; repayment: Repayment };
@@ -24,17 +26,19 @@ export type Routes = {
   DeleteAccount: undefined;
   // Setup after signing up / in (each takes `setup: true` when part of the sequence)
   VerifyPhone: { setup?: boolean } | undefined;
-  AboutYou: { setup?: boolean } | undefined;
+  AboutYou: { setup?: boolean; changeAddress?: boolean } | undefined;
+  EditProfile: { thenPlan?: Bike; kyc?: boolean; bike?: Bike } | undefined;
+  KycLevelDone: { bike?: Bike } | undefined;
   EnableBiometrics: { setup?: boolean } | undefined;
   NotificationPermission: { setup?: boolean } | undefined;
   SetNewPassword: { email?: string } | undefined;
   // Account
-  VerifyIdentity: undefined;
-  KycRider: undefined;
-  KycLevel1: { kind?: 'bvn' | 'nin' } | undefined;
-  KycLevel2: undefined;
-  KycLevel3: undefined;
-  VerifyBvn: undefined;
+  VerifyIdentity: { bike?: Bike } | undefined;
+  KycRider: { bike?: Bike } | undefined;
+  KycLevel1: { kind?: 'bvn' | 'nin'; withSelfie?: boolean; bike?: Bike } | undefined;
+  KycLevel2: { bike?: Bike } | undefined;
+  KycLevel3: { bike?: Bike } | undefined;
+  VerifyBvn: { bike?: Bike } | undefined;
   TopUp: { amount?: number } | undefined;
   Transactions: undefined;
   SignInActivity: undefined;

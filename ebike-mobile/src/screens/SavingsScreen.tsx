@@ -61,8 +61,12 @@ export default function SavingsScreen() {
               </View>
             ) : (
               <Card style={{ padding: 20 }}>
-                <T v="headline">How savings work</T>
-                <T v="body" style={{ marginTop: 6 }}>{`Once your plan starts, ${naira(BNPL.dailySavings)} a day is set aside in this vault. It's locked while you repay, then it's yours.`}</T>
+                <T v="headline">How optional savings work</T>
+                <T v="body" style={{ marginTop: 6 }}>
+                  {s.savingsPlan?.intervalLabel
+                    ? `Active plan: ${s.savingsPlan.intervalLabel} (${naira(s.savingsPlan.monthlyContribution ?? 0)}/mo at ${s.savingsPlan.interestRatePercent ?? 0}%/mo interest). Your savings unlock once your plan ends.`
+                    : 'Savings are optional on BNPL plans. When you choose a Daily, Weekly, Monthly, or Custom plan during application, your savings are held here and earn monthly interest until your plan ends.'}
+                </T>
               </Card>
             )}
 

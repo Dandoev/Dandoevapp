@@ -3,6 +3,7 @@ import { withRoles, withValidation } from '@/lib/api-handler';
 import { createBikeSchema } from '@/lib/schemas';
 import prisma from '@/lib/prisma';
 import logger from '@/lib/logger';
+import { broadcastStockUpdates } from '@/lib/inventory';
 
 // ---- GET: List all bikes for admin ----
 const getHandler = async (req: NextRequest) => {
@@ -23,6 +24,9 @@ const postHandler = withValidation(createBikeSchema, async (req, ctx) => {
   const data = ctx.validatedBody;
 
   try {
+    const availability =
+      data.stockQuantity <= 0 && data.availability === 'in_stock' ? 'out_of_stock' : data.availability;
+
     const bike = await prisma.bike.create({
       data: {
         name: data.name,
@@ -32,7 +36,7 @@ const postHandler = withValidation(createBikeSchema, async (req, ctx) => {
         price: data.price, // Prisma Decimal converts automatically from number
         category: data.category || null,
         stockQuantity: data.stockQuantity,
-        availability: data.availability,
+        availability,
         bnplEligible: data.bnplEligible,
         bnplMinDownPayment: data.bnplMinDownPayment,
         features: data.features || [],
@@ -60,6 +64,16 @@ const postHandler = withValidation(createBikeSchema, async (req, ctx) => {
         details: `Created bike: ${bike.name}`,
       },
     });
+
+    await broadcastStockUpdates([
+      {
+        bikeId: bike.id,
+        name: bike.name,
+        stockQuantity: bike.stockQuantity,
+        availability: bike.availability,
+        updatedAt: bike.updatedAt.toISOString(),
+      },
+    ]);
 
     return NextResponse.json(bike, { status: 201 });
   } catch (error) {

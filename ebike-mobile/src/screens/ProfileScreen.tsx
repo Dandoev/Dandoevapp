@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { Alert, RefreshControl, Switch, View } from 'react-native';
 import {
-  ArrowLeftRight, Bell, BellRing, FileText, Fingerprint, History, IdCard, KeyRound, LogOut, Plus, ScanFace, Smartphone, Trash2, Truck, User,
+  ArrowLeftRight, Bell, BellRing, FileText, Fingerprint, History, IdCard, KeyRound, LogOut, Plus, ScanFace, Smartphone, Trash2, Truck, User, UserPen,
 } from 'lucide-react-native';
 import { Avatar, Card, Cell, Chip, Group, LargeTitle, Pad, SafeTop, Screen, Skeleton, T } from '../components/ui';
 import { useTheme } from '../theme';
@@ -13,6 +13,7 @@ import { initials } from '../lib/format';
 import { authenticate, biometrics, Biometrics, isBiometricLockOn, setBiometricLock } from '../lib/security';
 import { pushPermission, PushPermission } from '../lib/usePushNotifications';
 import type { Me, Order } from '../lib/types';
+import { missingDetails } from '../lib/profileCheck';
 
 const KYC: Record<string, { label: string; tone: 'pos' | 'warn' | 'neu' | 'crit' }> = {
   verified: { label: 'Verified', tone: 'pos' },
@@ -91,7 +92,10 @@ export default function ProfileScreen() {
           <Cell icon={Smartphone} tone="neu" title="Phone number" subtitle={me?.phone ?? 'Not added'}
             right={me ? <Chip tone={me.isPhoneVerified ? 'pos' : 'neu'} label={me.isPhoneVerified ? 'Verified' : 'Verify'} dot={!!me.isPhoneVerified} /> : undefined}
             onPress={me?.isPhoneVerified ? undefined : () => nav.push('VerifyPhone')} />
-          <Cell icon={IdCard} tone="neu" title="Verify your account" subtitle="Rider details, BVN, NIN, selfie, address" chevron onPress={() => nav.push('VerifyIdentity')} />
+          <Cell icon={UserPen} tone={missingDetails(me).length ? 'warn' : 'neu'} title="Personal details"
+            subtitle={missingDetails(me).length ? `Not complete: add your ${missingDetails(me).join(' and ')}` : 'Date of birth and home address'}
+            chevron onPress={() => nav.push('EditProfile')} />
+          <Cell icon={IdCard} tone="neu" title="KYC verification" subtitle="Required for Buy Now, Pay Later" chevron onPress={() => nav.push('VerifyIdentity')} />
           {q.data?.order ? <Cell icon={Truck} tone="neu" title="My order" subtitle={q.data.order.bike.name} chevron onPress={() => nav.push('Order', { order: q.data!.order! })} /> : null}
         </Group>
 

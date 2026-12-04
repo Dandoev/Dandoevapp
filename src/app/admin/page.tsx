@@ -24,6 +24,16 @@ const FleetMap = dynamic(() => import('@/components/admin/FleetMap'), {
 
 type Tab = 'overview' | 'applications' | 'bikes' | 'payments' | 'defaults' | 'reports' | 'users' | 'settings' | 'reconciliation' | 'compliance' | 'riders' | 'sales' | 'integrations' | 'deletions' | 'fleet' | 'activity' | 'notifications' | 'loan-settings';
 
+/** How long since a month, in plain words: "2 years 3 months", "5 months", "under a month". */
+function workedFor(iso: string): string {
+  const from = new Date(iso);
+  const now = new Date();
+  const months = (now.getUTCFullYear() - from.getUTCFullYear()) * 12 + (now.getUTCMonth() - from.getUTCMonth());
+  if (months < 1) return 'under a month';
+  const y = Math.floor(months / 12), m = months % 12;
+  return [y ? `${y} year${y === 1 ? '' : 's'}` : '', m ? `${m} month${m === 1 ? '' : 's'}` : ''].filter(Boolean).join(' ');
+}
+
 export default function AdminDashboard() {
     const [activeTab, setActiveTab] = useState<Tab>('overview');
     const [loans, setLoans] = useState<any[]>([]);
@@ -1315,7 +1325,7 @@ export default function AdminDashboard() {
                                     </div>
                                     <div className="flex gap-2" style={{ alignItems: 'flex-start' }}>
                                         <button className="btn btn-success btn-sm" onClick={() => {
-                                            if (confirm(`Approve Level 2 for ${j.customer.name}?`)) reviewSmile(j.id, 'approve');
+                                            if (confirm(`Approve face check for ${j.customer.name}?`)) reviewSmile(j.id, 'approve');
                                         }}>Approve</button>
                                         <button className="btn btn-danger btn-sm" onClick={() => {
                                             const notes = prompt('Reason for rejecting:');
@@ -1628,6 +1638,11 @@ export default function AdminDashboard() {
                                                     {v.platform.riderIdLabel || 'Rider ID'}: <strong>{v.riderIdOnPlatform || '—'}</strong> · Platform phone: <strong>{v.platformPhone || '—'}</strong>
                                                 </div>
                                                 <div>
+                                                    Started on {v.platform.name}: <strong>{v.startedWorkingAt
+                                                        ? `${new Date(v.startedWorkingAt).toLocaleDateString('en-GB', { month: 'long', year: 'numeric', timeZone: 'UTC' })} (${workedFor(v.startedWorkingAt)})`
+                                                        : 'Not given'}</strong>
+                                                </div>
+                                                <div>
                                                     Name on BVN: <strong>{v.customer.bvnName || (v.customer.bvnVerified ? 'Verified' : 'Not verified yet')}</strong>
                                                 </div>
                                                 <div style={{ color: 'var(--gray-500)' }}>Submitted {timeAgo(v.createdAt)}</div>
@@ -1655,8 +1670,9 @@ export default function AdminDashboard() {
                                         {/* Evidence next to the customer's selfie so the face and name can be compared */}
                                         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(160px, 1fr))', gap: '0.75rem' }}>
                                             {[
-                                                ['Profile screenshot', v.evidence.profileScreenshotUrl],
-                                                ['Activity screenshot', v.evidence.activityScreenshotUrl],
+                                                ['Dashboard work activity', v.evidence.activityScreenshotUrl],
+                                                // Older submissions also sent a profile screenshot; the app now sends one dashboard screenshot.
+                                                ...(v.evidence.profileScreenshotUrl ? [['Profile screenshot', v.evidence.profileScreenshotUrl]] : []),
                                                 ['Customer selfie (KYC)', v.customer.selfieUrl],
                                             ].map(([label, url]) => (
                                                 <div key={label as string}>

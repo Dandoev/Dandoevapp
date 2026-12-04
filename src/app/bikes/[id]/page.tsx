@@ -2,22 +2,60 @@
 
 import { useState } from 'react';
 import Link from 'next/link';
-import { useParams } from 'next/navigation';
+import { useParams, useRouter } from 'next/navigation';
 import { useCatalogueBike, rememberSelectedBike } from '@/lib/catalogue';
 import { formatNaira, calculateDownPayment } from '@/lib/utils';
 import { APP_NAME } from '@/lib/constants';
 import { quotePlan, perPaymentLabel, frequencyOf } from '@/lib/loan-terms';
 import { useLoanTerms } from '@/lib/use-loan-terms';
-import { Zap, Battery, Activity, Gauge, Clock, Scale, ShieldCheck, Truck } from 'lucide-react';
+import { DEFAULT_SAVINGS_PLANS, quoteSavingsPlan, type SavingsSelection } from '@/lib/savings-plans';
+import SavingsPlanSheet from '@/components/bnpl/SavingsPlanSheet';
+import { addToCart, useCart } from '@/lib/cart';
+import { Zap, Battery, Activity, Gauge, Clock, Scale, ShieldCheck, Truck, PiggyBank, ShoppingCart } from 'lucide-react';
 
 export default function BikeDetailPage() {
     const params = useParams();
+    const router = useRouter();
     const { data: bike, loading: bikeLoading } = useCatalogueBike(typeof params.id === 'string' ? params.id : null);
     const [selectedColor, setSelectedColor] = useState(0);
     const { terms } = useLoanTerms();
     const [chosenTenure, setSelectedTenure] = useState<number | null>(null);
     const selectedTenure = chosenTenure && terms.tenureOptions.includes(chosenTenure) ? chosenTenure : terms.defaultTenure;
     const [paymentChoice, setPaymentChoice] = useState<'buy' | 'bnpl'>('bnpl');
+    const [checkingKyc, setCheckingKyc] = useState(false);
+    const [savingsPlan, setSavingsPlan] = useState<SavingsSelection>({ type: 'none' });
+    const [savingsSheetOpen, setSavingsSheetOpen] = useState(false);
+    const { items: cartItems, count: cartCount } = useCart();
+    const [justAdded, setJustAdded] = useState(false);
+
+    const startBnpl = async () => {
+        if (!bike || checkingKyc) return;
+        rememberSelectedBike(bike.id);
+        try {
+            const saved = JSON.parse(sessionStorage.getItem('bnpl_data') || '{}');
+            sessionStorage.setItem('bnpl_data', JSON.stringify({ ...saved, selectedTenure, savingsPlan }));
+        } catch {}
+        setCheckingKyc(true);
+        try {
+            const res = await fetch('/api/kyc/status', { credentials: 'same-origin' });
+            if (res.status === 401) {
+                router.push(`/auth/signin?redirect=${encodeURIComponent(`/bikes/${bike.id}`)}`);
+                return;
+            }
+            if (res.ok) {
+                const json = await res.json();
+                if (json?.data?.kycCompleted) {
+                    router.push('/bnpl/financial');
+                    return;
+                }
+            }
+            router.push('/bnpl/kyc');
+        } catch {
+            router.push('/bnpl/kyc');
+        } finally {
+            setCheckingKyc(false);
+        }
+    };
 
     if (bikeLoading) {
         return <div style={{ minHeight: '100vh', display: 'flex', alignItems: 'center', justifyContent: 'center', color: 'var(--gray-500)' }}>Loading bike…</div>;
@@ -35,7 +73,14 @@ export default function BikeDetailPage() {
 
     const downPayment = 0;
     const loanAmount = bike.price;
-    const { installmentAmount, numberOfInstallments, totalInterest, totalRepayable, healthInsuranceFee, processingFee, totalSavings } = quotePlan(loanAmount, selectedTenure, terms);
+    const isOutOfStock = bike.availability === 'out_of_stock' || (bike.availability === 'in_stock' && bike.stockQuantity <= 0);
+    const savingsSettings = terms.savingsPlans ?? DEFAULT_SAVINGS_PLANS;
+    const savingsQuote = quoteSavingsPlan(savingsPlan, selectedTenure, savingsSettings);
+    const { installmentAmount, numberOfInstallments, totalInterest, totalRepayable, healthInsuranceFee, processingFee, totalSavings } = quotePlan(
+        loanAmount,
+        selectedTenure,
+        { ...terms, savingsPerDay: savingsQuote.equivalentDailyRate }
+    );
 
     return (
         <div style={{ minHeight: '100vh', background: 'var(--white)' }}>
@@ -53,6 +98,9 @@ export default function BikeDetailPage() {
                         </Link>
                     </div>
                     <div className="flex items-center gap-3">
+                        <Link href="/cart" className="btn btn-outline btn-sm" style={{ display: 'flex', alignItems: 'center', gap: '0.4rem' }}>
+                            <ShoppingCart size={16} /> Cart{cartCount > 0 ? ` (${cartCount})` : ''}
+                        </Link>
                         <Link href="/auth/signin" className="btn btn-primary btn-sm">Sign In</Link>
                     </div>
                 </div>
@@ -94,7 +142,22 @@ export default function BikeDetailPage() {
                     {/* Right: Details */}
                     <div>
                         <div style={{ fontSize: 'var(--text-xs)', color: 'var(--primary)', fontWeight: 600, textTransform: 'uppercase', marginBottom: '0.5rem' }}>{bike.category} • {bike.brand}</div>
-                        <h1 style={{ fontSize: 'var(--text-3xl)', fontWeight: 800, marginBottom: '0.5rem' }}>{bike.name}</h1>
+                        <div className="flex items-center justify-between flex-wrap gap-2" style={{ marginBottom: '0.5rem' }}>
+                            <h1 style={{ fontSize: 'var(--text-3xl)', fontWeight: 800 }}>{bike.name}</h1>
+                            {isOutOfStock ? (
+                                <span className="badge badge-danger" style={{ fontSize: 'var(--text-sm)', padding: '0.35rem 0.85rem' }}>
+                                    Sold Out · Out of Stock
+                                </span>
+                            ) : bike.availability === 'pre_order' ? (
+                                <span className="badge badge-warning" style={{ fontSize: 'var(--text-sm)', padding: '0.35rem 0.85rem' }}>
+                                    Pre-Order {bike.stockQuantity > 0 ? `· ${bike.stockQuantity} left` : ''}
+                                </span>
+                            ) : (
+                                <span className={`badge ${bike.stockQuantity <= 5 ? 'badge-warning' : 'badge-success'}`} style={{ fontSize: 'var(--text-sm)', padding: '0.35rem 0.85rem' }}>
+                                    {bike.stockQuantity} in stock
+                                </span>
+                            )}
+                        </div>
                         <div className="flex items-center gap-3" style={{ marginBottom: '1rem' }}>
                             <span className="flex items-center gap-1" style={{ fontWeight: 600 }}>⭐ {bike.rating}</span>
                             <span style={{ color: 'var(--gray-400)' }}>•</span>
@@ -135,19 +198,54 @@ export default function BikeDetailPage() {
                             <div className="flex gap-2" style={{ marginBottom: '1rem' }}>
                                 <button onClick={() => setPaymentChoice('buy')}
                                     style={{ flex: 1, padding: '0.75rem', borderRadius: 'var(--radius-xl)', fontWeight: 700, border: paymentChoice === 'buy' ? '2px solid var(--primary)' : '2px solid var(--gray-300)', background: paymentChoice === 'buy' ? 'var(--white)' : 'transparent', color: paymentChoice === 'buy' ? 'var(--primary)' : 'var(--gray-600)', cursor: 'pointer', transition: 'all 0.2s' }}>
-                                    💳 Buy Now
+                                    💳 Outright Payment
                                 </button>
                                 <button onClick={() => setPaymentChoice('bnpl')}
                                     style={{ flex: 1, padding: '0.75rem', borderRadius: 'var(--radius-xl)', fontWeight: 700, border: paymentChoice === 'bnpl' ? '2px solid var(--primary)' : '2px solid var(--gray-300)', background: paymentChoice === 'bnpl' ? 'var(--white)' : 'transparent', color: paymentChoice === 'bnpl' ? 'var(--primary)' : 'var(--gray-600)', cursor: 'pointer', transition: 'all 0.2s' }}>
-                                    📅 BNPL
+                                    📅 Buy Now, Pay Later
                                 </button>
                             </div>
 
                             {paymentChoice === 'buy' ? (
                                 <div>
                                     <div style={{ fontSize: 'var(--text-3xl)', fontWeight: 800, color: 'var(--primary)', marginBottom: '0.5rem' }}>{formatNaira(bike.price)}</div>
-                                    <p style={{ fontSize: 'var(--text-sm)', color: 'var(--gray-500)' }}>One-time payment. Free delivery included.</p>
-                                    <Link href={`/checkout?bike=${bike.id}`} onClick={() => rememberSelectedBike(bike.id)} className="btn btn-primary btn-full" style={{ marginTop: '1rem' }}>Buy Now →</Link>
+                                    <p style={{ fontSize: 'var(--text-sm)', color: 'var(--gray-500)' }}>
+                                        {isOutOfStock ? 'This bike is currently sold out.' : `One-time outright payment · ${bike.stockQuantity} remaining. No KYC required.`}
+                                    </p>
+                                    <div className="flex flex-col gap-2" style={{ marginTop: '1rem' }}>
+                                        {isOutOfStock ? (
+                                            <button type="button" disabled className="btn btn-primary btn-full" style={{ opacity: 0.5, cursor: 'not-allowed' }}>
+                                                Out of Stock
+                                            </button>
+                                        ) : (
+                                            <Link href={`/checkout?bike=${bike.id}`} onClick={() => rememberSelectedBike(bike.id)} className="btn btn-primary btn-full">Pay Outright Now →</Link>
+                                        )}
+                                        <button
+                                            type="button"
+                                            disabled={isOutOfStock}
+                                            onClick={() => {
+                                                addToCart(bike, 1);
+                                                setJustAdded(true);
+                                                setTimeout(() => setJustAdded(false), 1800);
+                                            }}
+                                            className="btn btn-outline btn-full"
+                                            style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '0.5rem', opacity: isOutOfStock ? 0.5 : 1 }}
+                                        >
+                                            <ShoppingCart size={16} />
+                                            {isOutOfStock
+                                                ? 'Sold Out'
+                                                : justAdded
+                                                ? 'Added to Cart!'
+                                                : cartItems.some(x => x.bike.id === bike.id)
+                                                    ? `Add Another to Cart (${cartItems.find(x => x.bike.id === bike.id)?.quantity} in cart)`
+                                                    : 'Add to Cart (Buy Multiple)'}
+                                        </button>
+                                        {cartCount > 0 && (
+                                            <Link href="/cart" className="btn btn-ghost btn-sm" style={{ textAlign: 'center' }}>
+                                                View Cart &amp; Checkout All ({cartCount}) →
+                                            </Link>
+                                        )}
+                                    </div>
                                 </div>
                             ) : (
                                 <div>
@@ -184,16 +282,40 @@ export default function BikeDetailPage() {
                                         <div className="flex justify-between"><span style={{ color: 'var(--gray-500)' }}>Loan Amount</span><span style={{ fontWeight: 600 }}>{formatNaira(loanAmount)}</span></div>
                                         <div className="flex justify-between"><span style={{ color: 'var(--gray-500)' }}>Processing Fee</span><span style={{ fontWeight: 600 }}>{formatNaira(processingFee)}</span></div>
                                         <div className="flex justify-between"><span style={{ color: 'var(--gray-500)' }}>Health Insurance</span><span style={{ fontWeight: 600 }}>{formatNaira(healthInsuranceFee)}</span></div>
-                                        <div className="flex justify-between"><span style={{ color: 'var(--gray-500)' }}>Compulsory Savings</span><span style={{ fontWeight: 600 }}>{formatNaira(totalSavings)}</span></div>
+                                        <div className="flex justify-between items-center">
+                                            <span style={{ color: 'var(--gray-500)' }}>
+                                                Savings (Optional){savingsQuote.type !== 'none' ? ` · ${savingsQuote.intervalLabel} (+${savingsQuote.interestRatePercent}%/mo)` : ''}
+                                            </span>
+                                            <span style={{ fontWeight: 600 }}>{savingsQuote.type === 'none' ? 'Not added' : formatNaira(totalSavings)}</span>
+                                        </div>
                                         <div className="flex justify-between"><span style={{ color: 'var(--gray-500)' }}>Total Interest</span><span style={{ fontWeight: 600 }}>{formatNaira(totalInterest)}</span></div>
                                         <div style={{ borderTop: '1px solid var(--gray-300)', paddingTop: '0.375rem', marginTop: '0.25rem' }} className="flex justify-between">
                                             <span style={{ fontWeight: 700 }}>Total Repayable</span><span style={{ fontWeight: 700, color: 'var(--primary)' }}>{formatNaira(totalRepayable)}</span>
                                         </div>
                                     </div>
-                                    <Link href={`/bnpl/rider?bike=${bike.id}`} onClick={() => rememberSelectedBike(bike.id)} className="btn btn-accent btn-full" style={{ marginTop: '1rem' }}>Apply for BNPL →</Link>
+                                    <button
+                                        type="button"
+                                        onClick={() => setSavingsSheetOpen(true)}
+                                        className="btn btn-outline btn-full btn-sm"
+                                        style={{ marginTop: '0.85rem', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '0.5rem' }}
+                                    >
+                                        <PiggyBank size={16} />
+                                        {savingsPlan.type === 'none' ? 'Choose a Savings Plan (Optional)' : `Savings: ${savingsPlan.type.toUpperCase()} · Change`}
+                                    </button>
+                                    <button type="button" onClick={startBnpl} disabled={checkingKyc || isOutOfStock || !bike.bnplEligible} className="btn btn-accent btn-full" style={{ marginTop: '0.75rem', opacity: isOutOfStock ? 0.5 : 1 }}>
+                                        {isOutOfStock ? 'Out of Stock' : checkingKyc ? 'Checking KYC…' : 'Apply for Buy Now, Pay Later →'}
+                                    </button>
                                 </div>
                             )}
                         </div>
+                        <SavingsPlanSheet
+                            open={savingsSheetOpen}
+                            onClose={() => setSavingsSheetOpen(false)}
+                            value={savingsPlan}
+                            onChange={setSavingsPlan}
+                            tenureMonths={selectedTenure}
+                            settings={savingsSettings}
+                        />
 
                         <div className="flex items-center gap-2" style={{ fontSize: 'var(--text-sm)', color: 'var(--gray-500)' }}>
                             <ShieldCheck size={16} color="var(--primary)" /> {bike.warranty} Warranty • <Truck size={16} color="var(--primary)" /> Free Delivery

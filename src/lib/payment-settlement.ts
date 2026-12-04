@@ -90,30 +90,41 @@ export async function settleSuccessfulCharge(charge: PaystackCharge): Promise<Se
       return { applied: true, kind: 'repayment' } as SettleResult;
     }
 
-    if (transaction.orderId) {
-      const order = await tx.order.findUnique({ where: { id: transaction.orderId }, select: { totalAmount: true } });
-      // Paid less than the order costs (bike + delivery): keep the money safe in their wallet.
-      if (order && amount + 0.009 < Number(order.totalAmount)) {
+    const metaOrderIds = Array.isArray(meta.orderIds)
+      ? meta.orderIds.filter((id): id is string => typeof id === 'string')
+      : [];
+    const orderIds = metaOrderIds.length > 0 ? metaOrderIds : transaction.orderId ? [transaction.orderId] : [];
+
+    if (orderIds.length > 0) {
+      const orders = await tx.order.findMany({
+        where: { id: { in: orderIds } },
+        select: { id: true, totalAmount: true },
+      });
+      const expectedTotal = orders.reduce((sum, o) => sum + Number(o.totalAmount), 0);
+      // Paid less than the combined order total (bikes + delivery): keep the money safe in their wallet.
+      if (orders.length > 0 && amount + 0.009 < expectedTotal) {
         await creditMainWallet(tx, transaction.userId, amount, transaction.id, 'Order payment short of the total (refunded to wallet)');
         await saveNotice(tx, {
           userId: transaction.userId,
           type: 'order_payment_short',
           title: "Your payment didn't cover the order",
-          message: `We received ${naira(amount)}, but the order costs ${naira(Number(order.totalAmount))}. We've put the ${naira(amount)} in your wallet.`,
+          message: `We received ${naira(amount)}, but the order total is ${naira(expectedTotal)}. We've put the ${naira(amount)} in your wallet.`,
         }, outbox);
-        log.warn({ orderId: transaction.orderId, paid: amount, total: Number(order.totalAmount) }, 'Order underpaid: credited to wallet');
+        log.warn({ orderIds, paid: amount, total: expectedTotal }, 'Order underpaid: credited to wallet');
         return { applied: true, kind: 'wallet_topup' } as SettleResult;
       }
-      const confirmed = await tx.order.updateMany({ where: { id: transaction.orderId, status: 'pending' }, data: { status: 'confirmed' } });
+      const confirmed = await tx.order.updateMany({ where: { id: { in: orderIds }, status: 'pending' }, data: { status: 'confirmed' } });
       if (confirmed.count > 0) {
         await saveNotice(tx, {
           userId: transaction.userId,
           type: 'order_confirmed',
-          title: 'Order confirmed',
-          message: `We've received your ${naira(amount)} payment and confirmed your order. We'll let you know when your bike is ready for handover.`,
+          title: orderIds.length > 1 ? 'Orders confirmed' : 'Order confirmed',
+          message: orderIds.length > 1
+            ? `We've received your ${naira(amount)} payment and confirmed all ${confirmed.count} items in your order.`
+            : `We've received your ${naira(amount)} payment and confirmed your order. We'll let you know when your bike is ready for handover.`,
         }, outbox);
       }
-      log.info({ orderId: transaction.orderId }, 'Order confirmed');
+      log.info({ orderIds, confirmed: confirmed.count }, 'Order(s) confirmed');
       return { applied: true, kind: 'order' } as SettleResult;
     }
 

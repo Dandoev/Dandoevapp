@@ -1,7 +1,7 @@
 import { Job } from 'bullmq';
 import prisma from '../prisma';
 import logger from '../logger';
-import { creditLockedSavings } from '../wallet';
+import { settleSuccessfulCharge } from '../payment-settlement';
 
 export async function processPaymentJob(job: Job) {
   const { eventId, eventType, payload } = job.data as {
@@ -45,54 +45,6 @@ export async function processPaymentJob(job: Job) {
 }
 
 async function handleChargeSuccess(payload: any) {
-  const reference = payload.reference;
-  const status = payload.status; // 'success'
-  const metadata = payload.metadata; // Custom metadata passes orderId/loanId
-
-  if (status !== 'success') return;
-
-  // Use a transaction to ensure atomicity
-  await prisma.$transaction(async (tx: any) => {
-    // 1. Update PaymentTransaction
-    const transaction = await tx.paymentTransaction.update({
-      where: { providerRef: reference },
-      data: { status: 'SUCCESS', updatedAt: new Date() },
-    });
-
-    if (!transaction) {
-      logger.error({ reference }, 'PaymentTransaction not found for reference');
-      throw new Error(`Transaction ${reference} not found`);
-    }
-
-    // 2. Handle business logic based on transaction links
-    if (transaction.repaymentId) {
-      // It's a loan repayment
-      await tx.repayment.update({
-        where: { id: transaction.repaymentId },
-        data: { status: 'PAID', updatedAt: new Date() },
-      });
-
-      // ---- Compulsory Savings Hook (Phase 3) ----
-      // Credits savings balance with flat 2000 NGN allocation for the installment
-      await creditLockedSavings(
-        tx,
-        transaction.userId,
-        2000,
-        transaction.id,
-        'Compulsory Savings allocation from Repayment'
-      );
-
-      logger.info({ repaymentId: transaction.repaymentId }, 'Repayment marked as PAID & Savings credited');
-    }
-
-    if (transaction.orderId) {
-      // It's an order deposit / full purchase
-      await tx.order.update({
-        where: { id: transaction.orderId },
-        data: { status: 'CONFIRMED', updatedAt: new Date() },
-      });
-
-      logger.info({ orderId: transaction.orderId }, 'Order marked as CONFIRMED');
-    }
-  });
+  const result = await settleSuccessfulCharge(payload);
+  logger.info({ reference: payload.reference, result }, 'Charge settled');
 }

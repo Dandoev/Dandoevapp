@@ -97,3 +97,170 @@ export async function deleteStoredFiles(fileUrls: string[]): Promise<number> {
     return 0;
   }
 }
+
+// ============================================================
+// Private evidence storage (KYC documents, selfies, rider screenshots)
+// Files go to a PRIVATE bucket and are only viewable through short-lived
+// signed links generated for staff. Stored values look like "private:<path>".
+// Create the bucket in Supabase → Storage → New bucket → "dandoev-private",
+// with "Public bucket" switched OFF.
+// ============================================================
+
+export const PRIVATE_BUCKET = 'dandoev-private';
+const PRIVATE_PREFIX = 'private:';
+
+export type FileKind = 'image' | 'pdf' | 'video';
+
+const KIND_FOR_MIME: Record<string, FileKind> = {
+  'image/jpeg': 'image',
+  'image/png': 'image',
+  'image/webp': 'image',
+  'application/pdf': 'pdf',
+  'video/mp4': 'video',
+  'video/quicktime': 'video',
+};
+
+const EXTENSION_FOR_MIME: Record<string, string> = {
+  'image/jpeg': 'jpg',
+  'image/png': 'png',
+  'image/webp': 'webp',
+  'application/pdf': 'pdf',
+  'video/mp4': 'mp4',
+  'video/quicktime': 'mov',
+};
+
+/** Detect a file's real type from its first bytes (never trust the file name or browser). */
+export function detectFileType(buffer: Buffer): string | null {
+  if (buffer.length < 12) return null;
+  const hex = buffer.toString('hex', 0, 4).toUpperCase();
+  if (hex.startsWith('FFD8FF')) return 'image/jpeg';
+  if (hex === '89504E47') return 'image/png';
+  if (hex === '25504446') return 'application/pdf';
+  if (buffer.toString('ascii', 0, 4) === 'RIFF' && buffer.toString('ascii', 8, 12) === 'WEBP') return 'image/webp';
+  if (buffer.toString('ascii', 4, 8) === 'ftyp') {
+    const brand = buffer.toString('ascii', 8, 12);
+    return brand.startsWith('qt') ? 'video/quicktime' : 'video/mp4';
+  }
+  return null;
+}
+
+export class UploadRejectedError extends Error {}
+
+/**
+ * Validate and upload a file to private storage. Throws UploadRejectedError with a
+ * message the customer can act on when the file is the wrong type or too large.
+ */
+export async function uploadPrivateFile(
+  buffer: Buffer,
+  folder: string,
+  opts: { allowed: FileKind[]; maxBytes: number; label: string }
+): Promise<{ stored: string; mimeType: string; size: number }> {
+  if (buffer.length === 0) throw new UploadRejectedError(`${opts.label}: the file is empty.`);
+  if (buffer.length > opts.maxBytes) {
+    throw new UploadRejectedError(`${opts.label}: file is too large (max ${Math.round(opts.maxBytes / 1024 / 1024)} MB).`);
+  }
+
+  const mimeType = detectFileType(buffer);
+  const kind = mimeType ? KIND_FOR_MIME[mimeType] : undefined;
+  if (!mimeType || !kind || !opts.allowed.includes(kind)) {
+    const names = opts.allowed.map((k) => (k === 'image' ? 'JPG/PNG image' : k === 'pdf' ? 'PDF' : 'MP4/MOV video')).join(' or ');
+    throw new UploadRejectedError(`${opts.label}: please upload a ${names}.`);
+  }
+
+  if (!(process.env.NEXT_PUBLIC_SUPABASE_URL && process.env.SUPABASE_SERVICE_ROLE_KEY)) {
+    // Never pretend to store identity evidence.
+    throw new Error('Private storage is not configured (Supabase credentials missing).');
+  }
+
+  const path = `${folder.replace(/[^a-zA-Z0-9/_-]/g, '')}/${crypto.randomUUID()}.${EXTENSION_FOR_MIME[mimeType]}`;
+  const { error } = await supabaseAdmin.storage.from(PRIVATE_BUCKET).upload(path, buffer, {
+    contentType: mimeType,
+    upsert: false,
+  });
+  if (error) throw new Error(`Private upload failed: ${error.message}`);
+
+  return { stored: `${PRIVATE_PREFIX}${path}`, mimeType, size: buffer.length };
+}
+
+export function isPrivateFile(stored: string | null | undefined): boolean {
+  return !!stored && stored.startsWith(PRIVATE_PREFIX);
+}
+
+/**
+ * A viewable link for a stored file. Private files get a signed link that
+ * expires (default 10 minutes); older public URLs are returned unchanged.
+ */
+export async function viewableUrl(stored: string | null | undefined, expiresInSeconds = 600): Promise<string | null> {
+  if (!stored) return null;
+  if (!isPrivateFile(stored)) return stored;
+  const { data, error } = await supabaseAdmin.storage
+    .from(PRIVATE_BUCKET)
+    .createSignedUrl(stored.slice(PRIVATE_PREFIX.length), expiresInSeconds);
+  if (error) {
+    console.error('Signed URL error:', error.message);
+    return null;
+  }
+  return data.signedUrl;
+}
+
+/** Delete private files (best effort). */
+export async function deletePrivateFiles(stored: (string | null | undefined)[]): Promise<void> {
+  const paths = stored.filter(isPrivateFile).map((s) => (s as string).slice(PRIVATE_PREFIX.length));
+  if (paths.length === 0) return;
+  const { error } = await supabaseAdmin.storage.from(PRIVATE_BUCKET).remove(paths);
+  if (error) console.error('Private file deletion error:', error.message);
+}
+
+// ============================================================
+// Product images (public) — bike photos shown in the shop
+// Stored in a PUBLIC bucket, separate from the private KYC bucket.
+// The bucket is created automatically the first time an image is uploaded.
+// ============================================================
+
+export const PRODUCT_BUCKET = 'dandoev-products';
+const PRODUCT_IMAGE_MAX_BYTES = 5 * 1024 * 1024;
+
+async function ensureProductBucket(): Promise<void> {
+  const { data } = await supabaseAdmin.storage.getBucket(PRODUCT_BUCKET);
+  if (data) return;
+  const { error } = await supabaseAdmin.storage.createBucket(PRODUCT_BUCKET, {
+    public: true,
+    fileSizeLimit: PRODUCT_IMAGE_MAX_BYTES,
+    allowedMimeTypes: ['image/jpeg', 'image/png', 'image/webp'],
+  });
+  if (error && !/already exists/i.test(error.message)) throw new Error(`Could not create the product image bucket: ${error.message}`);
+}
+
+/** Upload one bike photo and return its public URL. Throws UploadRejectedError for bad files. */
+export async function uploadProductImage(buffer: Buffer, bikeId: string): Promise<string> {
+  if (buffer.length === 0) throw new UploadRejectedError('The image is empty.');
+  if (buffer.length > PRODUCT_IMAGE_MAX_BYTES) throw new UploadRejectedError('Each image must be 5 MB or smaller.');
+  const mimeType = detectFileType(buffer);
+  if (!mimeType || KIND_FOR_MIME[mimeType] !== 'image') {
+    throw new UploadRejectedError('Please upload JPG, PNG or WebP images.');
+  }
+  if (!(process.env.NEXT_PUBLIC_SUPABASE_URL && process.env.SUPABASE_SERVICE_ROLE_KEY)) {
+    throw new Error('Image storage is not configured (Supabase credentials missing).');
+  }
+
+  await ensureProductBucket();
+  const path = `bikes/${bikeId.replace(/[^a-zA-Z0-9-]/g, '')}/${crypto.randomUUID()}.${EXTENSION_FOR_MIME[mimeType]}`;
+  const { error } = await supabaseAdmin.storage.from(PRODUCT_BUCKET).upload(path, buffer, {
+    contentType: mimeType,
+    upsert: false,
+    cacheControl: '31536000', // images never change once uploaded (new uploads get new names)
+  });
+  if (error) throw new Error(`Image upload failed: ${error.message}`);
+  return supabaseAdmin.storage.from(PRODUCT_BUCKET).getPublicUrl(path).data.publicUrl;
+}
+
+/** Delete bike photos previously returned by uploadProductImage (others are ignored). */
+export async function deleteProductImages(urls: string[]): Promise<void> {
+  const marker = `/storage/v1/object/public/${PRODUCT_BUCKET}/`;
+  const paths = urls
+    .map((u) => (u.includes(marker) ? decodeURIComponent(u.slice(u.indexOf(marker) + marker.length)) : null))
+    .filter((p): p is string => !!p);
+  if (paths.length === 0) return;
+  const { error } = await supabaseAdmin.storage.from(PRODUCT_BUCKET).remove(paths);
+  if (error) console.error('Product image deletion error:', error.message);
+}

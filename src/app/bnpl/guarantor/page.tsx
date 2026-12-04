@@ -6,7 +6,7 @@ import { useRouter } from 'next/navigation';
 import { RELATIONSHIP_TYPES } from '@/lib/constants';
 import { CheckCircle2, Info, Briefcase, Users } from 'lucide-react';
 
-const BNPL_STEPS = ['Personal Info', 'Identity (KYC)', 'Financial', 'Guarantor', 'Loan Terms', 'Submit'];
+const BNPL_STEPS = ['Rider', 'Personal Info', 'Identity (KYC)', 'Financial', 'Guarantor', 'Loan Terms', 'Submit'];
 function Stepper({ current }: { current: number }) {
     return (
         <div className="stepper" style={{ marginBottom: '2rem' }}>
@@ -64,13 +64,13 @@ export default function GuarantorPage() {
                     <Link href="/bnpl/financial" style={{ color: 'var(--gray-600)', fontSize: '1.25rem' }}>←</Link>
                     <div>
                         <div style={{ fontFamily: 'var(--font-display)', fontWeight: 700, fontSize: 'var(--text-lg)' }}>Guarantor Details</div>
-                        <div style={{ fontSize: 'var(--text-xs)', color: 'var(--gray-500)' }}>Step 4 of 6</div>
+                        <div style={{ fontSize: 'var(--text-xs)', color: 'var(--gray-500)' }}>Step 5 of 7</div>
                     </div>
                 </div>
             </nav>
 
             <div className="container-sm" style={{ padding: '1.5rem 1rem' }}>
-                <Stepper current={3} />
+                <Stepper current={4} />
                 <h1 style={{ fontSize: 'var(--text-2xl)', fontWeight: 800, marginBottom: '0.5rem' }}>Add Guarantors</h1>
                 <p style={{ color: 'var(--gray-600)', fontSize: 'var(--text-sm)', marginBottom: '1.5rem', lineHeight: 1.6 }}>
                     You must provide two guarantors: one <strong>Civil Servant</strong> and one <strong>Family Member</strong>. They will verify their identity using their Work ID or formal identification.

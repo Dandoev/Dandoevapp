@@ -6,6 +6,7 @@ import { getClientIp } from '@/lib/api-handler';
 import { supabaseAdmin } from '@/lib/supabase';
 import prisma from '@/lib/prisma';
 import logger from '@/lib/logger';
+import { welcomeNotice } from '@/lib/customer-notice';
 import crypto from 'crypto';
 
 export async function POST(req: NextRequest) {
@@ -67,6 +68,8 @@ export async function POST(req: NextRequest) {
                 customerStatus: 'registered',
             },
         });
+
+        await tx.notification.create({ data: welcomeNotice(user.id, user.firstName) });
 
         return { user, authUser: sData.user };
     });

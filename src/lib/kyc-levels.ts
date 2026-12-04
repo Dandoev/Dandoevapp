@@ -1,0 +1,239 @@
+// ============================================================
+// Verification journey
+//   Step 0  Rider verification — works for a delivery / ride-hailing platform
+//   Level 1 BVN                — Mono BVN lookup (one-time code)
+//   Level 2 Identity           — NIN + live selfie face match (Smile ID, or Bytid until Smile ID
+//                                is set up), or NIN + government ID + selfie reviewed by staff
+//   Level 3 Proof of address   — Bytid address check with phone location, or a utility bill /
+//                                bank statement under 3 months old reviewed by staff
+// Each stage opens only after the previous one has been submitted, so customers
+// can't skip ahead; the loan decision uses the verified level.
+// ============================================================
+import prisma from './prisma';
+import type { DocumentType } from '@prisma/client';
+
+export type StepState = 'not_started' | 'pending' | 'needs_info' | 'verified' | 'rejected' | 'expired';
+
+export const RIDER_VERIFICATION_VALID_MONTHS = 6;
+
+export const ID_DOCUMENT_TYPES: DocumentType[] = ['national_id', 'passport', 'drivers_license'];
+export const ADDRESS_DOCUMENT_TYPES: DocumentType[] = ['utility_bill', 'bank_statement'];
+
+/** Which level each uploadable document belongs to. */
+export const DOCUMENT_LEVEL: Partial<Record<DocumentType, 2 | 3>> = {
+  national_id: 2,
+  passport: 2,
+  drivers_license: 2,
+  selfie: 2,
+  utility_bill: 3,
+  bank_statement: 3,
+};
+
+export interface KycProgress {
+  rider: {
+    state: StepState;
+    platforms: { platform: string; state: StepState; expiresAt: string | null; rejectionReason: string | null }[];
+  };
+  level1: { state: StepState };
+  level2: { state: StepState; nin: StepState; idDocument: StepState; selfie: StepState; method: 'smile_id' | 'bytid' | 'manual' | null };
+  level3: { state: StepState; method: 'visit' | 'document' | null };
+  /** Highest level fully verified, in order (0 = none). */
+  verifiedLevel: 0 | 1 | 2 | 3;
+  riderVerified: boolean;
+  /** The stage the customer should do next. */
+  nextStep: 'rider' | 'level1' | 'level2' | 'level3' | 'complete';
+}
+
+const docState = (s: 'pending' | 'verified' | 'rejected' | undefined): StepState =>
+  s === 'verified' ? 'verified' : s === 'rejected' ? 'rejected' : s === 'pending' ? 'pending' : 'not_started';
+
+/** Combine part states: all verified → verified; any rejected → rejected; anything submitted → pending. */
+function combine(parts: StepState[]): StepState {
+  if (parts.every((p) => p === 'verified')) return 'verified';
+  if (parts.some((p) => p === 'rejected')) return 'rejected';
+  if (parts.some((p) => p === 'needs_info')) return 'needs_info';
+  if (parts.some((p) => p !== 'not_started')) return 'pending';
+  return 'not_started';
+}
+
+/** A stage counts as "submitted" once the customer has done their part (staff may still be reviewing). */
+export const isSubmitted = (s: StepState) => s === 'pending' || s === 'verified';
+
+export async function getKycProgress(userId: string): Promise<KycProgress> {
+  const now = new Date();
+
+  const [user, riderVerifications, latestBvn, documents, latestSmile, latestAddress] = await Promise.all([
+    prisma.user.findUnique({ where: { id: userId }, select: { bvnVerified: true, ninNumber: true } }),
+    prisma.riderVerification.findMany({
+      where: { userId },
+      orderBy: { createdAt: 'desc' },
+      include: { platform: { select: { name: true } } },
+    }),
+    prisma.bvnVerification.findFirst({ where: { userId }, orderBy: { createdAt: 'desc' } }),
+    prisma.kycDocument.findMany({
+      where: { userId, type: { in: [...ID_DOCUMENT_TYPES, 'selfie', ...ADDRESS_DOCUMENT_TYPES] } },
+      orderBy: { uploadedAt: 'desc' },
+      select: { type: true, verificationStatus: true },
+    }),
+    prisma.smileIdJob.findFirst({
+      where: { userId, NOT: { reason: 'token_request_failed' } },
+      orderBy: { createdAt: 'desc' },
+      select: { status: true, submittedAt: true, reviewOutcome: true, provider: true },
+    }),
+    prisma.addressVerification.findFirst({
+      where: { userId, NOT: { status: 'error' } },
+      orderBy: { createdAt: 'desc' },
+      select: { status: true, isFlagged: true, reviewOutcome: true },
+    }),
+  ]);
+
+  // ---- Step 0: rider verification (latest per platform) ----
+  const latestPerPlatform = new Map<string, (typeof riderVerifications)[number]>();
+  for (const v of riderVerifications) if (!latestPerPlatform.has(v.platformId)) latestPerPlatform.set(v.platformId, v);
+  const platforms = [...latestPerPlatform.values()].map((v) => {
+    const expired = v.status === 'expired' || (v.status === 'verified' && !!v.expiresAt && v.expiresAt < now);
+    return {
+      platform: v.platform.name,
+      state: (expired ? 'expired' : v.status) as StepState,
+      expiresAt: v.expiresAt?.toISOString() ?? null,
+      rejectionReason: v.rejectionReason,
+    };
+  });
+  const riderState: StepState = platforms.some((p) => p.state === 'verified')
+    ? 'verified'
+    : platforms.some((p) => p.state === 'pending')
+      ? 'pending'
+      : platforms.some((p) => p.state === 'needs_info')
+        ? 'needs_info'
+        : platforms.some((p) => p.state === 'expired')
+          ? 'expired'
+          : platforms.some((p) => p.state === 'rejected')
+            ? 'rejected'
+            : 'not_started';
+
+  // ---- Level 1: BVN ----
+  const level1: StepState = user?.bvnVerified
+    ? 'verified'
+    : latestBvn?.status === 'review'
+      ? 'pending'
+      : latestBvn?.status === 'failed'
+        ? 'rejected'
+        : 'not_started';
+
+  // ---- Level 2: NIN + ID + selfie ----
+  // Preferred: an automatic check — NIN looked up with NIMC and the selfie matched to the
+  // NIMC photo (Smile ID Biometric KYC, or Bytid), which covers all three parts at once.
+  const smile: StepState = !latestSmile
+    ? 'not_started'
+    : latestSmile.status === 'clear' || latestSmile.reviewOutcome === 'approved'
+      ? 'verified'
+      : latestSmile.status === 'block' || latestSmile.reviewOutcome === 'rejected'
+        ? 'rejected'
+        : latestSmile.status === 'attention' || (latestSmile.status === 'initiated' && latestSmile.submittedAt)
+          ? 'pending'
+          : 'not_started';
+
+  // Fallback: manual upload of an ID and selfie, reviewed by staff.
+  const latestOf = (types: DocumentType[]) => documents.find((d) => types.includes(d.type))?.verificationStatus;
+  const manualId = docState(latestOf(ID_DOCUMENT_TYPES));
+  const manualSelfie = docState(latestOf(['selfie']));
+  // NIN is verified when it matched the BVN record, or staff verified a national ID document.
+  const manualNin: StepState =
+    latestBvn?.ninMatched === true || latestOf(['national_id']) === 'verified'
+      ? 'verified'
+      : latestBvn?.ninMatched === false
+        ? 'rejected'
+        : user?.ninNumber
+          ? 'pending'
+          : 'not_started';
+
+  const useSmile = smile === 'verified' || smile === 'pending';
+  const nin = useSmile ? smile : manualNin;
+  const idDocument = useSmile ? smile : manualId;
+  const selfie = useSmile ? smile : manualSelfie;
+  const manualStarted = manualId !== 'not_started' || manualSelfie !== 'not_started';
+  const level2: StepState = useSmile
+    ? smile
+    : smile === 'rejected' && !manualStarted
+      ? 'rejected'
+      : combine([manualNin, manualId, manualSelfie]);
+
+  // ---- Level 3: proof of address ----
+  // Preferred: a Bytid address check from the customer's phone. Partial or negative results wait for staff.
+  const visit: StepState = !latestAddress || latestAddress.status === 'cancelled'
+    ? 'not_started'
+    : latestAddress.reviewOutcome === 'approved'
+      ? 'verified'
+      : latestAddress.reviewOutcome === 'rejected'
+        ? 'rejected'
+        : latestAddress.status === 'verified'
+          ? latestAddress.isFlagged ? 'pending' : 'verified'
+          : latestAddress.status === 'requested' || latestAddress.status === 'not_verified'
+            ? 'pending'
+            : 'needs_info'; // unable_to_verify — book again or upload a bill
+  // Fallback: utility bill or bank statement reviewed by staff.
+  const addressDoc = docState(latestOf(ADDRESS_DOCUMENT_TYPES));
+  const level3: StepState =
+    visit === 'verified' || addressDoc === 'verified'
+      ? 'verified'
+      : visit === 'pending' || addressDoc === 'pending'
+        ? 'pending'
+        : addressDoc !== 'not_started'
+          ? addressDoc
+          : visit;
+  const level3Method: 'visit' | 'document' | null =
+    visit !== 'not_started' && (visit === 'verified' || visit === 'pending' || addressDoc === 'not_started')
+      ? 'visit'
+      : addressDoc !== 'not_started'
+        ? 'document'
+        : null;
+
+  const verifiedLevel: KycProgress['verifiedLevel'] =
+    level1 !== 'verified' ? 0 : level2 !== 'verified' ? 1 : level3 !== 'verified' ? 2 : 3;
+
+  const nextStep: KycProgress['nextStep'] = !isSubmitted(riderState)
+    ? 'rider'
+    : !isSubmitted(level1)
+      ? 'level1'
+      : !isSubmitted(level2)
+        ? 'level2'
+        : !isSubmitted(level3)
+          ? 'level3'
+          : 'complete';
+
+  return {
+    rider: { state: riderState, platforms },
+    level1: { state: level1 },
+    level2: {
+      state: level2,
+      nin,
+      idDocument,
+      selfie,
+      method:
+        useSmile || smile === 'rejected'
+          ? latestSmile?.provider === 'bytid' ? 'bytid' : 'smile_id'
+          : manualStarted ? 'manual' : null,
+    },
+    level3: { state: level3, method: level3Method },
+    verifiedLevel,
+    riderVerified: riderState === 'verified',
+    nextStep,
+  };
+}
+
+/**
+ * Check a customer may start a stage. Returns a message explaining what to do first, or null if allowed.
+ */
+export function stageBlockedReason(progress: KycProgress, stage: 'level1' | 'level2' | 'level3'): string | null {
+  if (!isSubmitted(progress.rider.state)) {
+    return 'Please complete rider verification first.';
+  }
+  if (stage === 'level1') return null;
+  if (!isSubmitted(progress.level1.state)) return 'Please verify your BVN (Level 1) first.';
+  if (stage === 'level2') return null;
+  // Level 3 needs Level 2 submitted: NIN plus ID and selfie uploaded.
+  if (!isSubmitted(progress.level2.idDocument) || !isSubmitted(progress.level2.selfie)) {
+    return 'Please upload your ID document and selfie (Level 2) first.';
+  }
+  return null;
+}

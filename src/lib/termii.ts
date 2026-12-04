@@ -1,12 +1,13 @@
 import logger from './logger';
+import { getSetting } from './integration-settings';
 
-const TERMII_API_KEY = process.env.TERMII_API_KEY;
-const TERMII_SENDER_ID = process.env.TERMII_SENDER_ID || 'DandoEv';
 
 /**
  * Send an SMS using Termii API.
  */
 export async function sendSms(to: string, message: string) {
+  const TERMII_API_KEY = await getSetting('TERMII_API_KEY');
+  const TERMII_SENDER_ID = (await getSetting('TERMII_SENDER_ID')) || 'DandoEv';
   if (!TERMII_API_KEY) {
     logger.warn({ to }, 'Termii API key missing, skipping SMS');
     return;
@@ -49,6 +50,8 @@ export async function sendSms(to: string, message: string) {
  * Send a WhatsApp message using Termii API.
  */
 export async function sendWhatsApp(to: string, message: string) {
+  const TERMII_API_KEY = await getSetting('TERMII_API_KEY');
+  const TERMII_SENDER_ID = (await getSetting('TERMII_SENDER_ID')) || 'DandoEv';
   if (!TERMII_API_KEY) {
     logger.warn({ to }, 'Termii API key missing, skipping WhatsApp');
     return;

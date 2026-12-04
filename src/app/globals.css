@@ -445,6 +445,16 @@ textarea {
   transform: translateY(-2px);
 }
 
+.btn-success {
+  background: var(--success);
+  color: var(--white);
+}
+
+.btn-success:hover {
+  filter: brightness(0.92);
+  transform: translateY(-2px);
+}
+
 .btn-sm {
   padding: 0.625rem 1.125rem;
   font-size: var(--text-sm);

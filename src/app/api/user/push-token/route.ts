@@ -2,6 +2,10 @@ import { NextRequest, NextResponse } from 'next/server';
 import { withAuth, type ApiContext } from '@/lib/api-handler';
 import prisma from '@/lib/prisma';
 import logger from '@/lib/logger';
+import { enqueueNotification } from '@/lib/queue';
+
+/** Only greet by push within a week of signing up; after that it would be odd. */
+const WELCOME_PUSH_WINDOW_MS = 7 * 24 * 60 * 60_000;
 
 async function handler(req: NextRequest, ctx: ApiContext) {
   const log = logger.child({ route: 'user/push-token', userId: ctx.user.sub });
@@ -13,6 +17,8 @@ async function handler(req: NextRequest, ctx: ApiContext) {
       return NextResponse.json({ error: 'Token is required' }, { status: 400 });
     }
 
+    const before = await prisma.user.findUnique({ where: { id: ctx.user.sub }, select: { pushToken: true } });
+
     await prisma.user.update({
       where: { id: ctx.user.sub },
       data: {
@@ -20,6 +26,19 @@ async function handler(req: NextRequest, ctx: ApiContext) {
         pushPlatform: platform || 'expo',
       },
     });
+
+    // First phone for a new customer: send their welcome as a push too.
+    // (At sign-up there was no phone to send it to, so it was only in Activity.)
+    if (!before?.pushToken) {
+      const welcome = await prisma.notification.findFirst({
+        where: { userId: ctx.user.sub, type: 'welcome', isRead: false, createdAt: { gte: new Date(Date.now() - WELCOME_PUSH_WINDOW_MS) } },
+        select: { type: true, title: true, message: true },
+      });
+      if (welcome) {
+        enqueueNotification({ userId: ctx.user.sub, ...welcome, channels: ['push'], inApp: false })
+          .catch((error) => log.warn({ error: error.message }, 'Could not queue welcome push'));
+      }
+    }
 
     log.info({ token }, 'Push token updated successfully');
     return NextResponse.json({ success: true });

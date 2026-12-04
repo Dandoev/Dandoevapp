@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { withRoles, type ApiContext } from '@/lib/api-handler';
 import prisma from '@/lib/prisma';
+import { viewableUrl } from '@/lib/storage';
 import logger from '@/lib/logger';
 import { VerificationStatus } from '@prisma/client';
 
@@ -29,7 +30,12 @@ export const GET = withRoles(
         take: 100,
       });
 
-      return NextResponse.json({ success: true, data: documents });
+      // Private documents get short-lived links; older public URLs pass through unchanged.
+      const data = await Promise.all(
+        documents.map(async (d) => ({ ...d, fileUrl: (await viewableUrl(d.fileUrl)) ?? '' }))
+      );
+
+      return NextResponse.json({ success: true, data });
     } catch (error) {
       logger.error({ error }, 'Failed to fetch KYC documents');
       return NextResponse.json({ error: 'Failed' }, { status: 500 });

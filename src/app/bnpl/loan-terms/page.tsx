@@ -3,12 +3,29 @@
 import { useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { formatNaira, calculateInstallment } from '@/lib/utils';
-import { BNPL_CONFIG, NIGERIAN_STATES } from '@/lib/constants';
-import { mockBikes } from '@/lib/mock-data';
+import { formatNaira } from '@/lib/utils';
+import { NIGERIAN_STATES } from '@/lib/constants';
+import { quotePlan, deliveryFeeFor, frequencyOf } from '@/lib/loan-terms';
+import { useLoanTerms } from '@/lib/use-loan-terms';
+import { useSelectedBike } from '@/lib/catalogue';
 import { Bike, AlertTriangle } from 'lucide-react';
 
-const BNPL_STEPS = ['Personal Info', 'Identity (KYC)', 'Financial', 'Guarantor', 'Loan Terms', 'Submit'];
+const BNPL_STEPS = ['Rider', 'Personal Info', 'Identity (KYC)', 'Financial', 'Guarantor', 'Loan Terms', 'Submit'];
+/**
+ * Ask the browser for the applicant's location once. Resolves to undefined if
+ * they decline, the device can't tell, or it takes too long — never blocks submission.
+ */
+function getOneTimeLocation(): Promise<{ latitude: number; longitude: number; accuracy: number } | undefined> {
+    return new Promise((resolve) => {
+        if (typeof navigator === 'undefined' || !navigator.geolocation) return resolve(undefined);
+        navigator.geolocation.getCurrentPosition(
+            (pos) => resolve({ latitude: pos.coords.latitude, longitude: pos.coords.longitude, accuracy: pos.coords.accuracy }),
+            () => resolve(undefined),
+            { enableHighAccuracy: true, timeout: 10000, maximumAge: 60000 }
+        );
+    });
+}
+
 function Stepper({ current }: { current: number }) {
     return (
         <div className="stepper" style={{ marginBottom: '2rem' }}>
@@ -27,9 +44,13 @@ function Stepper({ current }: { current: number }) {
 
 export default function LoanTermsPage() {
     const router = useRouter();
-    const bike = mockBikes[0];
-    const [selectedTenure, setSelectedTenure] = useState(BNPL_CONFIG.defaultTenure);
+    const { data: selectedBike, loading: bikeLoading } = useSelectedBike();
+    const { terms } = useLoanTerms();
+    const [chosenTenure, setSelectedTenure] = useState<number | null>(null);
+    const selectedTenure = chosenTenure && terms.tenureOptions.includes(chosenTenure) ? chosenTenure : terms.defaultTenure;
+    const frequency = frequencyOf(terms.repaymentIntervalDays);
     const [accepted, setAccepted] = useState(false);
+    const [shareLocation, setShareLocation] = useState(false);
     const [loading, setLoading] = useState(false);
     
     // Delivery State
@@ -37,16 +58,26 @@ export default function LoanTermsPage() {
     const [deliveryState, setDeliveryState] = useState('');
     const [deliveryAddress, setDeliveryAddress] = useState('');
 
+    if (bikeLoading) {
+        return <div style={{ minHeight: '100vh', display: 'flex', alignItems: 'center', justifyContent: 'center', color: 'var(--gray-500)' }}>Loading your bike…</div>;
+    }
+    if (!selectedBike) {
+        return (
+            <div style={{ minHeight: '100vh', display: 'flex', alignItems: 'center', justifyContent: 'center', flexDirection: 'column', gap: '1rem', padding: '1rem', textAlign: 'center' }}>
+                <h2>Which bike are you applying for?</h2>
+                <p style={{ color: 'var(--gray-500)' }}>Choose a bike and tap Apply for BNPL. Your details so far are saved.</p>
+                <Link href="/bikes" className="btn btn-primary">Browse Bikes</Link>
+            </div>
+        );
+    }
+    const bike = selectedBike;
+
     const downPayment = 0; // No down payment
     const loanAmount = bike.price;
-    const { installmentAmount, totalRepayable, totalInterest, numberOfInstallments, healthInsuranceFee, totalSavings } = calculateInstallment(loanAmount, BNPL_CONFIG.interestRate, selectedTenure);
-
-    // Compute Delivery Fee Based on State
-    const deliveryFee = deliveryType === 'pickup' ? 0 : (deliveryState === 'Lagos' ? 10000 : (deliveryState ? 20000 : 0));
-    
-    // Add delivery to the total capitalized loan
-    const totalRepayableWithDelivery = totalRepayable + deliveryFee;
-    const installmentAmountWithDelivery = totalRepayableWithDelivery / numberOfInstallments;
+    // Delivery is part of the plan; the server works the same figures out from Loan Settings.
+    const deliveryFee = deliveryFeeFor(deliveryType, deliveryState, terms);
+    const { installmentAmount: installmentAmountWithDelivery, totalRepayable: totalRepayableWithDelivery, totalInterest, numberOfInstallments, healthInsuranceFee, processingFee, totalSavings } =
+        quotePlan(loanAmount, selectedTenure, terms, deliveryFee);
 
     return (
         <div style={{ minHeight: '100vh', background: 'var(--gray-50)' }}>
@@ -55,13 +86,13 @@ export default function LoanTermsPage() {
                     <Link href="/bnpl/guarantor" style={{ color: 'var(--gray-600)', fontSize: '1.25rem' }}>←</Link>
                     <div>
                         <div style={{ fontFamily: 'var(--font-display)', fontWeight: 700, fontSize: 'var(--text-lg)' }}>Loan Terms</div>
-                        <div style={{ fontSize: 'var(--text-xs)', color: 'var(--gray-500)' }}>Step 5 of 6</div>
+                        <div style={{ fontSize: 'var(--text-xs)', color: 'var(--gray-500)' }}>Step 6 of 7</div>
                     </div>
                 </div>
             </nav>
 
             <div className="container-sm" style={{ padding: '1.5rem 1rem' }}>
-                <Stepper current={4} />
+                <Stepper current={5} />
                 <h1 style={{ fontSize: 'var(--text-2xl)', fontWeight: 800, marginBottom: '1.5rem' }}>Review Loan Terms</h1>
 
                 {/* Bike Summary */}
@@ -115,7 +146,7 @@ export default function LoanTermsPage() {
                 <div className="card card-elevated" style={{ padding: 'var(--space-6)', borderRadius: 'var(--radius-2xl)', marginBottom: '1rem' }}>
                     <h3 style={{ fontWeight: 700, marginBottom: '1rem' }}>Select Tenure</h3>
                     <div className="grid grid-3" style={{ gap: '0.5rem' }}>
-                        {BNPL_CONFIG.tenureOptions.map(t => (
+                        {terms.tenureOptions.map(t => (
                             <button key={t} onClick={() => setSelectedTenure(t)}
                                 style={{
                                     padding: '1rem 0.5rem', borderRadius: 'var(--radius-xl)', textAlign: 'center',
@@ -129,7 +160,7 @@ export default function LoanTermsPage() {
                         ))}
                     </div>
                     <div style={{ textAlign: 'center', marginTop: '1rem', fontSize: 'var(--text-sm)', color: 'var(--gray-600)' }}>
-                        Total <strong>{numberOfInstallments}</strong> bi-daily installments
+                        <strong>{numberOfInstallments}</strong> {frequency.noun} payments
                     </div>
                 </div>
 
@@ -141,10 +172,10 @@ export default function LoanTermsPage() {
                             { label: 'Bike Price', value: formatNaira(bike.price) },
                             { label: `No Down Payment`, value: formatNaira(0) },
                             { label: 'Loan Amount', value: formatNaira(loanAmount) },
-                            { label: `Monthly Interest (${BNPL_CONFIG.interestRate}%)`, value: formatNaira(totalInterest) },
+                            { label: `Interest (${terms.interestRatePercent}% a month)`, value: formatNaira(totalInterest) },
                             { label: `Health Insurance Fee (Fixed)`, value: formatNaira(healthInsuranceFee || 0) },
-                            { label: `Processing Fee (Fixed)`, value: formatNaira(BNPL_CONFIG.processingFee) },
-                            { label: `Compulsory Savings (₦${BNPL_CONFIG.dailySavings}/day)`, value: formatNaira(totalSavings || 0) },
+                            { label: `Processing Fee (Fixed)`, value: formatNaira(processingFee) },
+                            ...(terms.savingsPerDay > 0 ? [{ label: `Compulsory Savings (${formatNaira(terms.savingsPerDay)}/day, paid with each payment)`, value: formatNaira(totalSavings || 0) }] : []),
                             { label: `Delivery Fee ${deliveryType === 'pickup' ? '(Pick Up)' : (deliveryState ? `(${deliveryState})` : '')}`, value: deliveryFee === 0 ? 'Free' : formatNaira(deliveryFee) },
                         ].map(r => (
                             <div key={r.label} className="flex justify-between" style={{ fontSize: 'var(--text-sm)' }}>
@@ -158,7 +189,7 @@ export default function LoanTermsPage() {
                                 <span style={{ fontWeight: 800, color: 'var(--primary)', fontSize: 'var(--text-lg)' }}>{formatNaira(totalRepayableWithDelivery)}</span>
                             </div>
                             <div className="flex justify-between">
-                                <span style={{ fontWeight: 700, color: 'var(--accent-dark)' }}>Bi-daily Payment (Every 2 days)</span>
+                                <span style={{ fontWeight: 700, color: 'var(--accent-dark)' }}>{frequency.label} payment</span>
                                 <span style={{ fontWeight: 800, color: 'var(--accent-dark)', fontSize: 'var(--text-xl)' }}>{formatNaira(installmentAmountWithDelivery)}</span>
                             </div>
                         </div>
@@ -169,7 +200,7 @@ export default function LoanTermsPage() {
                 <div className="alert alert-warning" style={{ marginBottom: '1rem', display: 'flex', gap: '0.75rem' }}>
                     <span style={{ display: 'flex', color: '#F39C12' }}><AlertTriangle size={18} /></span>
                     <div style={{ fontSize: 'var(--text-xs)' }}>
-                        <strong>Late Fee Policy:</strong> A {BNPL_CONFIG.lateFeePercent}% late fee will be applied on overdue installments after a {BNPL_CONFIG.gracePeriodDays}-day grace period.
+                        <strong>Late Fee Policy:</strong> A {terms.lateFeePercent}% late fee will be applied on overdue payments after a {terms.gracePeriodDays}-day grace period.
                     </div>
                 </div>
 
@@ -198,6 +229,13 @@ export default function LoanTermsPage() {
                             I have read and agree to the <Link href="/terms" target="_blank" style={{ color: 'var(--primary)', fontWeight: 600, textDecoration: 'underline' }}>Full Terms & Conditions</Link>, Privacy Policy, and BNPL Agreement.
                         </div>
                     </label>
+                    <label style={{ display: 'flex', alignItems: 'flex-start', gap: '0.75rem', cursor: 'pointer', marginTop: '0.75rem' }}>
+                        <input type="checkbox" checked={shareLocation} onChange={e => setShareLocation(e.target.checked)}
+                            style={{ marginTop: '0.25rem', width: '18px', height: '18px', accentColor: 'var(--primary)' }} />
+                        <div style={{ fontSize: 'var(--text-sm)', color: 'var(--gray-700)' }}>
+                            <strong>Optional:</strong> share my current location once to help verify my application address. DandoEv does not track your phone.
+                        </div>
+                    </label>
                 </div>
 
                 <div className="flex justify-between" style={{ marginTop: '1.5rem' }}>
@@ -209,6 +247,7 @@ export default function LoanTermsPage() {
                             try {
                                 const saved = JSON.parse(sessionStorage.getItem('bnpl_data') || '{}');
                                 const token = document.cookie.split('token=')[1]?.split(';')[0];
+                                const applicationLocation = shareLocation ? await getOneTimeLocation() : undefined;
                                 
                                 const payload = { 
                                     bikeId: bike.id,
@@ -216,8 +255,10 @@ export default function LoanTermsPage() {
                                     bikePrice: bike.price,
                                     downPayment: 0,
                                     loanAmount: loanAmount,
-                                    interestRate: BNPL_CONFIG.interestRate,
-                                    serviceFee: BNPL_CONFIG.processingFee,
+                                    interestRate: terms.interestRatePercent,
+                                    serviceFee: processingFee,
+                                    deliveryType,
+                                    deliveryState: deliveryType === 'home' ? deliveryState : undefined,
                                     tenure: selectedTenure,
                                     monthlyRepayment: installmentAmountWithDelivery,
                                     totalRepayable: totalRepayableWithDelivery,
@@ -231,7 +272,6 @@ export default function LoanTermsPage() {
                                     employerName: saved.personalInfo?.employerName,
                                     employerAddress: saved.personalInfo?.employerAddress,
                                     // KYC
-                                    bvn: saved.kyc?.bvn,
                                     ninNumber: saved.kyc?.nin,
                                     // Financial
                                     bankName: saved.financial?.bankName,
@@ -244,12 +284,9 @@ export default function LoanTermsPage() {
                                         phone: g.phone,
                                         relationship: g.relationship
                                     })) || [],
-                                    // Documents
-                                    documents: [
-                                        { type: 'selfie', fileUrl: 'https://placeholder.com/selfie.jpg', fileName: 'selfie.jpg' },
-                                        { type: 'national_id', fileUrl: 'https://placeholder.com/id.jpg', fileName: 'id.jpg' },
-                                        { type: 'utility_bill', fileUrl: 'https://placeholder.com/utility.jpg', fileName: 'utility.jpg' }
-                                    ]
+                                    // One-time location, only if the applicant opted in
+                                    applicationLocation,
+                                    // Documents are uploaded during the KYC step and attached to the loan by the server.
                                 };
                                 
                                 const res = await fetch('/api/loans', { 

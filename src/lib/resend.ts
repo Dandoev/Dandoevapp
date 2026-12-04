@@ -1,12 +1,13 @@
 import logger from './logger';
+import { getSetting } from './integration-settings';
 
-const RESEND_API_KEY = process.env.RESEND_API_KEY;
-const RESEND_FROM_EMAIL = process.env.RESEND_FROM_EMAIL || 'notifications@dandoev.com';
 
 /**
  * Send an email using Resend API.
  */
 export async function sendEmail(to: string, subject: string, html: string) {
+  const RESEND_API_KEY = await getSetting('RESEND_API_KEY');
+  const RESEND_FROM_EMAIL = (await getSetting('RESEND_FROM_EMAIL')) || 'notifications@dandoev.com';
   if (!RESEND_API_KEY) {
     logger.warn({ to, subject }, 'Resend API key missing, skipping email');
     return;

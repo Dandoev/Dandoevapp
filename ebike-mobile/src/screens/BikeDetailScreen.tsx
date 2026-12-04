@@ -1,0 +1,112 @@
+import React from 'react';
+import { Share, Text, View } from 'react-native';
+import { Battery, CalendarDays, ChevronLeft, Gauge, Share as ShareIcon, Zap } from 'lucide-react-native';
+import { BikeImage, Button, Card, Chip, IconButton, Pad, SafeTop, Screen, STROKE, T } from '../components/ui';
+import { font, useTheme } from '../theme';
+import { useNav, useParams } from '../navigation';
+import { BNPL, everyLabel, fromAmount, perLabel, quotePlan } from '../lib/bnpl';
+import { naira } from '../lib/format';
+
+/** 3.7 Bike detail — stage, three key specs, the plan in plain words, price pinned to the bottom. */
+export default function BikeDetailScreen() {
+  const c = useTheme();
+  const nav = useNav();
+  const { bike } = useParams<'BikeDetail'>();
+  const price = Number(bike.price);
+  const quote = quotePlan(price, BNPL.defaultTenure);
+  const available = bike.availability !== 'out_of_stock' && bike.bnplEligible;
+  // Paying in full needs a bike in stock (the order takes one from stock).
+  const inStock = bike.availability === 'in_stock';
+
+  const specs = [
+    bike.rangeKm ? { icon: Battery, value: `${bike.rangeKm} km`, label: 'Range' } : null,
+    bike.topSpeed ? { icon: Gauge, value: `${bike.topSpeed} km/h`, label: 'Top speed' } : null,
+    bike.chargingTime ? { icon: Zap, value: `${Number(bike.chargingTime)} h`, label: 'Full charge' } : null,
+  ].filter(Boolean) as { icon: typeof Battery; value: string; label: string }[];
+
+  return (
+    <Screen
+      bg={c.paper}
+      footer={
+        <View style={{ gap: 12 }}>
+          <View>
+            <Text style={{ fontFamily: font.semibold, fontSize: 19, color: c.ink, fontVariant: ['tabular-nums'] }}>{naira(price)}</Text>
+            <Text style={{ fontFamily: font.regular, fontSize: 12, color: c.ink2 }}>
+              {available ? `or from ${naira(fromAmount(price))} ${perLabel()}` : 'Pay in full, plus delivery'}
+            </Text>
+          </View>
+          <View style={{ flexDirection: 'row', gap: 10 }}>
+            {bike.bnplEligible ? (
+              <Button title={available ? 'Choose a plan' : 'Unavailable'} disabled={!available} onPress={() => nav.push('PlanPicker', { bike })} style={{ flex: 1 }} />
+            ) : null}
+            <Button
+              variant={bike.bnplEligible ? 'secondary' : 'primary'}
+              title={inStock ? 'Pay in full' : 'Out of stock'}
+              disabled={!inStock}
+              onPress={() => nav.push('BuyOutright', { bike })}
+              style={{ flex: 1 }}
+            />
+          </View>
+        </View>
+      }
+    >
+      <View style={{ backgroundColor: '#ECEAE5' }}>
+        <SafeTop>
+          <View style={{ flexDirection: 'row', justifyContent: 'space-between', paddingHorizontal: 16, paddingTop: 6 }}>
+            <IconButton icon={ChevronLeft} label="Back" onPress={nav.back} filled color="#15162B" />
+            <IconButton icon={ShareIcon} label="Share" filled color="#15162B" size={20}
+              onPress={() => Share.share({ message: `${bike.name} on DandoEV: ${naira(price)}, or from ${naira(fromAmount(price))} ${everyLabel()} with ₦0 down.` })} />
+          </View>
+        </SafeTop>
+        <BikeImage uri={bike.images?.[0]} height={280} style={{ marginBottom: 30 }} />
+      </View>
+
+      <View style={{ marginTop: -24, backgroundColor: c.paper, borderTopLeftRadius: 28, borderTopRightRadius: 28, paddingTop: 26 }}>
+        <Pad>
+          <View style={{ flexDirection: 'row', alignItems: 'flex-start' }}>
+            <View style={{ flex: 1 }}>
+              <T v="title1">{bike.name}</T>
+              <T v="caption" style={{ marginTop: 4 }}>{[bike.category, bike.brand].filter(Boolean).join(' · ')}</T>
+            </View>
+            <View style={{ marginTop: 6 }}>
+              {bike.availability === 'in_stock' ? <Chip tone="pos" label="In stock" /> : bike.availability === 'pre_order' ? <Chip tone="info" label="Pre‑order" /> : <Chip tone="neu" label="Out of stock" />}
+            </View>
+          </View>
+
+          {specs.length ? (
+            <View style={{ flexDirection: 'row', gap: 10, marginTop: 20 }}>
+              {specs.map(sp => (
+                <Card key={sp.label} style={{ flex: 1, padding: 14, borderRadius: 16 }}>
+                  <sp.icon size={20} color={c.brandOnSurface} strokeWidth={STROKE} />
+                  <T v="headline" tabular style={{ marginTop: 10 }}>{sp.value}</T>
+                  <T v="caption" style={{ fontSize: 12 }}>{sp.label}</T>
+                </Card>
+              ))}
+            </View>
+          ) : null}
+
+          {bike.bnplEligible ? (
+            <View style={{ marginTop: 14, backgroundColor: c.tint, borderRadius: 16, padding: 16, flexDirection: 'row', gap: 12, alignItems: 'center' }}>
+              <CalendarDays size={20} color={c.brandOnSurface} strokeWidth={STROKE} />
+              <Text style={{ flex: 1, fontFamily: font.regular, fontSize: 14, lineHeight: 20, color: c.ink }}>
+                <Text style={{ fontFamily: font.semibold }}>₦0 down.</Text> Ride home, then pay {naira(quote.installmentAmount)} {everyLabel()} for {BNPL.defaultTenure} months.
+              </Text>
+            </View>
+          ) : null}
+
+          {bike.description ? <T v="body" style={{ marginTop: 20 }}>{bike.description}</T> : null}
+          {bike.features?.length ? (
+            <View style={{ marginTop: 16, gap: 8 }}>
+              {bike.features.map(f => (
+                <View key={f} style={{ flexDirection: 'row', gap: 10 }}>
+                  <View style={{ width: 5, height: 5, borderRadius: 3, backgroundColor: c.ink3, marginTop: 8 }} />
+                  <T v="body" style={{ flex: 1 }}>{f}</T>
+                </View>
+              ))}
+            </View>
+          ) : null}
+        </Pad>
+      </View>
+    </Screen>
+  );
+}

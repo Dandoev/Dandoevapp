@@ -4,7 +4,6 @@ import { loanActionSchema, type LoanActionInput } from '@/lib/schemas';
 import { enqueueNotification } from '@/lib/queue';
 import prisma from '@/lib/prisma';
 import logger from '@/lib/logger';
-import { calculateInstallment } from '@/lib/utils';
 import { generateSchedule } from '@/lib/loan-engine';
 import { type TxClient } from '@/lib/prisma-types';
 
@@ -94,15 +93,10 @@ export const PATCH = withRoles(
           });
 
           if (action === 'approve') {
-            // Generate full schedule (Repayments + Daily Savings)
-            const { totalInstallments, totalDays } = await generateSchedule(
-              tx,
-              id,
-              loan.userId,
-              Number(loan.loanAmount),
-              Number(loan.interestRate),
-              loan.tenure
-            );
+            // Generate the schedule so the customer can see their payments. Its dates are provisional:
+            // they're moved to start on the day the bike is received (see plan-start.ts).
+            // Uses the terms this loan was applied for on (its own copy), not today's settings.
+            const { totalInstallments, totalDays } = await generateSchedule(tx, loan);
 
             log.info({ loanId: id, totalInstallments, totalDays }, 'Loan schedule and savings plan generated');
           }
@@ -123,10 +117,10 @@ export const PATCH = withRoles(
 
         // ---- Notify applicant ----
         const notificationType = action === 'approve' ? 'loan_approved' : 'loan_rejected';
-        const notificationTitle = action === 'approve' ? 'Loan Approved! 🎉' : 'Loan Application Update';
+        const notificationTitle = action === 'approve' ? 'Your application is approved' : 'Update on your application';
         const notificationMessage = action === 'approve'
-          ? 'Your BNPL application has been approved. Your bike will be processed for delivery.'
-          : `Your BNPL application was not approved. ${rejectionReason || 'Please contact support for details.'}`;
+          ? "Good news: your bike plan is approved. We're getting your bike ready and will let you know when it's ready for handover. Your first payment is due the day you receive your bike."
+          : `We couldn't approve your bike plan this time. ${rejectionReason || 'Contact us and we can talk you through why.'}`;
 
         await enqueueNotification({
           userId: loan.userId,

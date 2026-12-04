@@ -1,0 +1,79 @@
+import prisma from './prisma';
+import logger from './logger';
+import { enqueueNotification } from './queue';
+import { repaymentDueDates } from './loan-terms';
+import { generateSchedule } from './loan-engine';
+import { type TxClient } from './prisma-types';
+import { naira } from './customer-notice';
+
+/**
+ * Repayments start the day the customer receives their bike: the first payment is due that
+ * day and the rest follow every interval (weekly by default) from there.
+ *
+ * A schedule is created at approval so the customer can see their payments, but its dates
+ * are provisional. Collection, reminders and overdue checks skip a loan until this runs and
+ * sets disbursedAt.
+ *
+ * Called when the customer confirms delivery, when staff hand the bike over in person
+ * (BNPL sale receipt without home delivery), or by staff with "Mark bike received".
+ * Runs once per loan: later calls do nothing.
+ */
+export async function startRepayments(tx: TxClient, loanId: string, receivedAt: Date = new Date()) {
+  const loan = await tx.loan.findUnique({
+    where: { id: loanId },
+    include: { repayments: { orderBy: { installmentNumber: 'asc' } } },
+  });
+  if (!loan || loan.disbursedAt) return null;
+  if (loan.status !== 'approved' && loan.status !== 'active') return null;
+
+  // Normally made at approval; older or hand-edited loans may have none.
+  if (loan.repayments.length === 0) await generateSchedule(tx, loan, receivedAt);
+  const repayments = loan.repayments.length
+    ? loan.repayments
+    : await tx.repayment.findMany({ where: { loanId }, orderBy: { installmentNumber: 'asc' } });
+
+  // Start of the day of receipt, so "due today" covers the whole day.
+  const start = new Date(receivedAt);
+  start.setHours(0, 0, 0, 0);
+  const dates = repaymentDueDates(start, repayments.length, loan.repaymentIntervalDays, null, true);
+
+  for (let i = 0; i < repayments.length; i++) {
+    const r = repayments[i];
+    // Anything already paid (early payments) keeps its record; only the dates move.
+    if (r.dueDate.getTime() !== dates[i].getTime()) {
+      await tx.repayment.update({ where: { id: r.id }, data: { dueDate: dates[i] } });
+    }
+  }
+
+  await tx.loan.update({ where: { id: loanId }, data: { disbursedAt: receivedAt, status: 'active' } });
+
+  return {
+    userId: loan.userId,
+    firstDueDate: dates[0] ?? null,
+    firstAmount: repayments[0] ? Number(repayments[0].amount) - Number(repayments[0].amountPaid) : 0,
+    intervalDays: loan.repaymentIntervalDays,
+  };
+}
+
+/** Tell the customer their plan has started. Never throws. */
+export async function notifyPlanStarted(started: Awaited<ReturnType<typeof startRepayments>>) {
+  if (!started) return;
+  const every = started.intervalDays === 7 ? 'every week' : started.intervalDays === 30 ? 'every month' : `every ${started.intervalDays} days`;
+  const first = started.firstAmount > 0
+    ? `Your first payment of ${naira(started.firstAmount)} is due today, then ${every} from today.`
+    : `Your payments are due ${every} from today.`;
+  await enqueueNotification({
+    userId: started.userId,
+    type: 'plan_started',
+    title: 'Your payment plan has started',
+    message: `Enjoy your new bike. ${first} Keep money in your wallet or bank account so it can be collected.`,
+    channels: ['push'],
+  }).catch((error) => logger.warn({ error: error.message }, 'Could not queue plan-started notice'));
+}
+
+/** startRepayments in its own transaction, then the notice. For callers outside one. */
+export async function startRepaymentsNow(loanId: string, receivedAt: Date = new Date()) {
+  const started = await prisma.$transaction((tx: TxClient) => startRepayments(tx, loanId, receivedAt));
+  await notifyPlanStarted(started);
+  return started;
+}

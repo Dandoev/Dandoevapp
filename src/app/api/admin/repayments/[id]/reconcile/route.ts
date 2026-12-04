@@ -3,6 +3,7 @@ import { withRoles, type ApiContext } from '@/lib/api-handler';
 import prisma from '@/lib/prisma';
 import logger from '@/lib/logger';
 import { creditLockedSavings } from '@/lib/wallet';
+import { savingsPerRepayment } from '@/lib/loan-engine';
 import { type TxClient } from '@/lib/prisma-types';
 
 /**
@@ -49,13 +50,11 @@ export const POST = withRoles(
 
          // ---- Compulsory Savings Hook (Phase 3) ----
          // Still credit locked savings matching installment
-         await creditLockedSavings(
-            tx,
-            repayment.userId,
-            2000, // standard Bi-daily installment savings amount
-            id,
-            `Manual reconciliation sweep: ${overrideReason}`
-         );
+         const loanTerms = await tx.loan.findUnique({ where: { id: repayment.loanId }, select: { savingsPerDay: true, repaymentIntervalDays: true } });
+         const savings = loanTerms ? savingsPerRepayment(loanTerms) : 0;
+         if (savings > 0) {
+            await creditLockedSavings(tx, repayment.userId, savings, id, `Manual reconciliation sweep: ${overrideReason}`);
+         }
 
          // ---- Audit Trail (Phase 4.4) ----
          await tx.auditLog.create({

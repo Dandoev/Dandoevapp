@@ -1,146 +1,73 @@
 import React from 'react';
-import { View, Text, StyleSheet, ScrollView, TouchableOpacity, SafeAreaView } from 'react-native';
-import { ChevronLeft } from 'lucide-react-native';
+import { Text, View } from 'react-native';
+import { Banner, Pad, Screen, T, TopBar } from '../components/ui';
+import { font, useTheme } from '../theme';
+import { BNPL, everyLabel, paymentWeekday } from '../lib/bnpl';
+import { naira } from '../lib/format';
+import { useNav } from '../navigation';
 
-export default function TermsScreen({ onBack }: { onBack: () => void }) {
+const SECTIONS: { title: string; paragraphs: string[]; warning?: string }[] = [
+  {
+    title: '1. Introduction',
+    paragraphs: [
+      'These Terms and Conditions (the "Terms") and our Privacy Policy govern your access to and use of the DandoEv Platform (the "Platform"), including the mobile application, web-based administrative systems, and any related services (the "Services") made available by DandoEv Limited ("DandoEv", "We", "Us" or "Our").',
+      'By accessing or using the Platform, you agree to be bound by these Terms and our Privacy Policy. If you do not agree to these Terms, you must immediately discontinue use of the Platform.',
+    ],
+  },
+  {
+    title: '2. Account & registration',
+    paragraphs: ['In order to access certain features, you may be required to create an account using your mobile number and complete identity verification procedures. You agree that all information provided shall be accurate and complete.'],
+  },
+  {
+    title: '3. Ownership & user responsibilities',
+    paragraphs: ['Where an Asset is acquired through a financing arrangement, legal ownership remains with DandoEv until full payment. You bear full responsibility for the possession, operation, and maintenance of the Asset from delivery.'],
+    warning: 'DandoEv shall not be liable for any injury, loss, damage, or accidents arising from your use of the Asset.',
+  },
+  {
+    title: '4. Financing & payments',
+    paragraphs: [
+      'You agree to make all payments when due, including down payments and installments. You authorize DandoEv to initiate recurring debits from your designated payment method.',
+      'Failure to pay may result in penalties, repossession of the Asset, or referral to debt recovery agencies.',
+    ],
+  },
+  {
+    title: '5. Restrictions',
+    paragraphs: ['You shall not sell, transfer, or dispose of the Asset to any third party until all payment obligations have been fully discharged.'],
+  },
+];
+
+/** 3.20 Terms & conditions — plain-language summary above the legal text. */
+export default function TermsScreen() {
+  const c = useTheme();
+  const nav = useNav();
+  const summary = [
+    `No down payment. ${BNPL.interestRate}% monthly interest on the bike price.`,
+    `You pay ${everyLabel()}${paymentWeekday() ? ` on ${paymentWeekday()}` : ''}, with a ${BNPL.gracePeriodDays}‑day grace period.`,
+    `Late payments add a ${BNPL.lateFeePercent}% fee on the missed amount.`,
+    `${naira(BNPL.dailySavings)} a day of savings is included in each payment and held for you until your plan ends.`,
+    'The bike belongs to DandoEV until your plan is fully paid.',
+  ];
   return (
-    <SafeAreaView style={styles.container}>
-      <View style={styles.header}>
-        <TouchableOpacity onPress={onBack} style={styles.backButton}>
-          <ChevronLeft size={24} color="#1F2937" />
-        </TouchableOpacity>
-        <Text style={styles.headerTitle}>Terms & Conditions</Text>
-        <View style={{ width: 40 }} />
-      </View>
-
-      <ScrollView contentContainerStyle={styles.content}>
-        <Text style={styles.updatedDate}>Last Updated: March 29, 2026</Text>
-
-        <View style={styles.section}>
-          <Text style={styles.sectionTitle}>1. INTRODUCTION</Text>
-          <Text style={styles.paragraph}>
-            These Terms and Conditions (the "Terms") and our Privacy Policy govern your access to and use of the DandoEv Platform (the "Platform"), including the mobile application, web-based administrative systems, and any related services (the "Services") made available by DandoEv Limited ("DandoEv", "We", "Us" or "Our").
-          </Text>
-          <Text style={styles.paragraph}>
-            By accessing or using the Platform, you agree to be bound by these Terms and our Privacy Policy. If you do not agree to these Terms, you must immediately discontinue use of the Platform.
-          </Text>
+    <Screen topBar={<TopBar title="Terms & conditions" onClose={nav.back} />}>
+      <Pad>
+        <T v="caption" style={{ marginTop: 6 }}>Last updated 29 March 2026</T>
+        <View style={{ marginTop: 14, backgroundColor: c.tint, borderRadius: 18, padding: 18 }}>
+          <Text style={{ fontFamily: font.semibold, fontSize: 14, color: c.brandOnSurface }}>In short</Text>
+          {summary.map(line => (
+            <View key={line} style={{ flexDirection: 'row', gap: 10, marginTop: 9 }}>
+              <View style={{ width: 5, height: 5, borderRadius: 3, backgroundColor: c.brandOnSurface, marginTop: 7 }} />
+              <Text style={{ flex: 1, fontFamily: font.regular, fontSize: 14, lineHeight: 20, color: c.ink }}>{line}</Text>
+            </View>
+          ))}
         </View>
-
-        <View style={styles.section}>
-          <Text style={styles.sectionTitle}>2. ACCOUNT & REGISTRATION</Text>
-          <Text style={styles.paragraph}>
-            In order to access certain features, you may be required to create an account using your mobile number and complete identity verification procedures. You agree that all information provided shall be accurate and complete.
-          </Text>
-        </View>
-
-        <View style={styles.section}>
-          <Text style={styles.sectionTitle}>3. OWNERSHIP & USER RESPONSIBILITIES</Text>
-          <Text style={styles.paragraph}>
-            Where an Asset is acquired through a financing arrangement, legal ownership remains with DandoEv until full payment. You bear full responsibility for the possession, operation, and maintenance of the Asset from delivery.
-          </Text>
-          <View style={styles.warningBox}>
-            <Text style={styles.warningText}>
-              DandoEv shall not be liable for any injury, loss, damage, or accidents arising from your use of the Asset.
-            </Text>
+        {SECTIONS.map(sec => (
+          <View key={sec.title} style={{ marginTop: 26 }}>
+            <T v="headline">{sec.title}</T>
+            {sec.paragraphs.map((p, i) => <T key={i} v="body" style={{ marginTop: 8, fontSize: 14.5 }}>{p}</T>)}
+            {sec.warning ? <View style={{ marginTop: 12 }}><Banner tone="crit">{sec.warning}</Banner></View> : null}
           </View>
-        </View>
-
-        <View style={styles.section}>
-          <Text style={styles.sectionTitle}>4. FINANCING & PAYMENTS</Text>
-          <Text style={styles.paragraph}>
-            You agree to make all payments when due, including down payments and installments. You authorize DandoEv to initiate recurring debits from your designated payment method.
-          </Text>
-          <Text style={styles.paragraph}>
-            Failure to pay may result in penalties, repossession of the Asset, or referral to debt recovery agencies.
-          </Text>
-        </View>
-
-        <View style={styles.section}>
-            <Text style={styles.sectionTitle}>5. RESTRICTIONS</Text>
-            <Text style={styles.paragraph}>
-                You shall not sell, transfer, or dispose of the Asset to any third party until all payment obligations have been fully discharged.
-            </Text>
-        </View>
-
-        <View style={{ height: 40 }} />
-      </ScrollView>
-    </SafeAreaView>
+        ))}
+      </Pad>
+    </Screen>
   );
 }
-
-const styles = StyleSheet.create({
-  container: {
-    flex: 1,
-    backgroundColor: '#F9FAFB',
-  },
-  header: {
-    padding: 24,
-    paddingTop: 16,
-    backgroundColor: '#2E3192',
-    borderBottomLeftRadius: 24,
-    borderBottomRightRadius: 24,
-    flexDirection: 'row',
-    alignItems: 'center',
-    marginBottom: 16,
-  },
-  backButton: {
-    padding: 8,
-    marginRight: 16,
-  },
-  headerTitle: {
-    fontSize: 20,
-    fontWeight: '700',
-    fontFamily: 'InterTight_700Bold',
-    color: '#FFFFFF',
-  },
-  content: {
-    padding: 24,
-  },
-  updatedDate: {
-    fontSize: 12,
-    color: '#6B7280',
-    fontFamily: 'InterTight_400Regular',
-    marginBottom: 24,
-  },
-  section: {
-    marginBottom: 24,
-    backgroundColor: '#FFFFFF',
-    padding: 20,
-    borderRadius: 16,
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.05,
-    shadowRadius: 8,
-    elevation: 3,
-  },
-  sectionTitle: {
-    fontSize: 16,
-    fontWeight: '800',
-    fontFamily: 'InterTight_800ExtraBold',
-    color: '#2E3192',
-    marginBottom: 12,
-    letterSpacing: 0.5,
-  },
-  paragraph: {
-    fontSize: 14,
-    color: '#4B5563',
-    fontFamily: 'InterTight_400Regular',
-    lineHeight: 22,
-    marginBottom: 12,
-  },
-  warningBox: {
-    backgroundColor: '#FEF2F2',
-    padding: 16,
-    borderRadius: 12,
-    borderLeftWidth: 4,
-    borderLeftColor: '#EF4444',
-    marginTop: 8,
-  },
-  warningText: {
-    fontSize: 13,
-    color: '#991B1B',
-    lineHeight: 20,
-    fontWeight: '500',
-    fontFamily: 'InterTight_500Medium',
-  },
-});

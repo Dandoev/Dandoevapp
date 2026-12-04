@@ -6,7 +6,7 @@ import { useRouter } from 'next/navigation';
 import { APP_NAME, EMPLOYMENT_OPTIONS, NIGERIAN_STATES } from '@/lib/constants';
 import { AlertTriangle, BarChart3, Home, Upload } from 'lucide-react';
 
-const BNPL_STEPS = ['Personal Info', 'Identity (KYC)', 'Financial', 'Guarantor', 'Loan Terms', 'Submit'];
+const BNPL_STEPS = ['Rider', 'Personal Info', 'Identity (KYC)', 'Financial', 'Guarantor', 'Loan Terms', 'Submit'];
 
 function Stepper({ current }: { current: number }) {
     return (
@@ -50,16 +50,16 @@ export default function PersonalInfoPage() {
         <div style={{ minHeight: '100vh', background: 'var(--gray-50)' }}>
             <nav style={{ background: 'var(--white)', borderBottom: '1px solid var(--gray-200)', padding: '0.75rem 0' }}>
                 <div className="container flex items-center gap-4">
-                    <Link href="/bikes" style={{ color: 'var(--gray-600)', fontSize: '1.25rem' }}>←</Link>
+                    <Link href="/bnpl/rider" style={{ color: 'var(--gray-600)', fontSize: '1.25rem' }}>←</Link>
                     <div>
                         <div style={{ fontFamily: 'var(--font-display)', fontWeight: 700, fontSize: 'var(--text-lg)' }}>BNPL Application</div>
-                        <div style={{ fontSize: 'var(--text-xs)', color: 'var(--gray-500)' }}>Step 1 of 6</div>
+                        <div style={{ fontSize: 'var(--text-xs)', color: 'var(--gray-500)' }}>Step 2 of 7</div>
                     </div>
                 </div>
             </nav>
 
             <div className="container-sm" style={{ padding: '1.5rem 1rem' }}>
-                <Stepper current={0} />
+                <Stepper current={1} />
 
                 <div style={{ marginBottom: '1.5rem' }}>
                     <h1 style={{ fontSize: 'var(--text-2xl)', fontWeight: 800, marginBottom: '0.5rem' }}>Personal Information</h1>

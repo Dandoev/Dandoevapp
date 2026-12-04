@@ -1,0 +1,51 @@
+// Guarantor invites: each guarantor gets a private link (/guarantor-invite/<token>) by
+// SMS, WhatsApp and email, where they confirm their details, upload their ID and accept.
+import crypto from 'crypto';
+import prisma from './prisma';
+import logger from './logger';
+import { enqueueNotification } from './queue';
+
+export const INVITE_DAYS = 14;
+
+export const newInviteToken = () => crypto.randomBytes(24).toString('base64url');
+
+/** Guarantors whose relationship is "Civil Servant" verify with a work ID; others with a national ID. */
+export const guarantorKind = (relationship: string | null | undefined) =>
+  /civil\s*servant/i.test(relationship ?? '') ? 'civil_servant' : 'family_member';
+
+export function inviteUrl(token: string) {
+  return `${(process.env.NEXT_PUBLIC_APP_URL || '').replace(/\/+$/, '')}/guarantor-invite/${token}`;
+}
+
+/** Send (or re-send) invites to every guarantor on a loan who hasn't answered yet. */
+export async function sendGuarantorInvites(loanId: string, onlyGuarantorId?: string) {
+  const loan = await prisma.loan.findUnique({
+    where: { id: loanId },
+    select: { userId: true, user: { select: { firstName: true, lastName: true } }, bike: { select: { name: true } }, guarantors: true },
+  });
+  if (!loan) return 0;
+  let sent = 0;
+  for (const g of loan.guarantors) {
+    if (onlyGuarantorId && g.id !== onlyGuarantorId) continue;
+    if (g.status !== 'invited' || !(g.phone || g.email)) continue;
+    // Refresh an expired link.
+    let token = g.inviteToken;
+    if (!token || !g.inviteExpiresAt || g.inviteExpiresAt < new Date()) {
+      token = newInviteToken();
+      await prisma.guarantor.update({ where: { id: g.id }, data: { inviteToken: token, inviteExpiresAt: new Date(Date.now() + INVITE_DAYS * 86_400_000) } });
+    }
+    const applicant = `${loan.user.firstName} ${loan.user.lastName}`.trim();
+    await enqueueNotification({
+      userId: loan.userId,
+      type: 'guarantor_invite',
+      title: `${applicant} asked you to be their guarantor`,
+      message: `Hello ${g.fullName.split(' ')[0]}, ${applicant} named you as a guarantor for a ${loan.bike?.name ?? 'DandoEV bike'} payment plan. Please review and respond here: ${inviteUrl(token)} (link valid ${INVITE_DAYS} days).`,
+      channels: ['sms', 'whatsapp', 'email'],
+      to: { phone: g.phone, email: g.email },
+    });
+    await prisma.guarantor.update({ where: { id: g.id }, data: { invitedAt: new Date() } });
+    sent++;
+  }
+  logger.info({ loanId, sent }, 'Guarantor invites sent');
+  return sent;
+}

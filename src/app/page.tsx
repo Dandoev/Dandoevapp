@@ -2,14 +2,20 @@
 
 import { useState, useEffect } from 'react';
 import Link from 'next/link';
-import { mockBikes } from '@/lib/mock-data';
-import { formatNaira, calculateEMI } from '@/lib/utils';
-import { BNPL_CONFIG, APP_NAME } from '@/lib/constants';
+import { useCatalogue } from '@/lib/catalogue';
+import { formatNaira } from '@/lib/utils';
+import { APP_NAME } from '@/lib/constants';
+import { fromAmount, perPaymentLabel } from '@/lib/loan-terms';
+import { useLoanTerms } from '@/lib/use-loan-terms';
 import { ShieldCheck, Bike, Star, Zap, Battery, Gauge, Lock, CheckCircle, Truck, Search, FileText } from 'lucide-react';
 
 export default function HomePage() {
   const [mounted, setMounted] = useState(false);
-  const featuredBikes = mockBikes.slice(0, 3);
+  const catalogue = useCatalogue();
+  const featuredBikes = catalogue.data.slice(0, 3);
+  const { terms } = useLoanTerms();
+  const per = perPaymentLabel(terms.repaymentIntervalDays);
+  const cheapest = catalogue.data.filter(b => b.bnplEligible && b.price > 0).reduce<number | null>((m, b) => (m === null || b.price < m ? b.price : m), null);
 
   useEffect(() => { setMounted(true); }, []);
 
@@ -28,7 +34,7 @@ export default function HomePage() {
           </Link>
           <div className="flex items-center gap-4">
             <Link href="/bikes" className="hide-mobile" style={{ fontWeight: 500, color: 'var(--gray-700)' }}>Browse Bikes</Link>
-            <Link href="/bnpl/personal-info" className="hide-mobile" style={{ fontWeight: 500, color: 'var(--gray-700)' }}>BNPL</Link>
+            <Link href="/bnpl/rider" className="hide-mobile" style={{ fontWeight: 500, color: 'var(--gray-700)' }}>BNPL</Link>
             <Link href="/auth/signin" className="btn btn-ghost btn-sm">Sign In</Link>
             <Link href="/auth/signup" className="btn btn-primary btn-sm">Get Started</Link>
           </div>
@@ -78,7 +84,7 @@ export default function HomePage() {
               fontSize: 'var(--text-lg)', color: 'var(--gray-600)',
               maxWidth: '520px', marginBottom: '2rem', lineHeight: 1.7,
             }}>
-              The future is here. Get your dream e-bike today with flexible installment plans starting from {formatNaira(calculateEMI(300000, 15, 12))}/month.
+              The future is here. Get your dream e-bike today with flexible installment plans{cheapest ? <> starting from {formatNaira(fromAmount(cheapest, terms))} {per}</> : null}.
             </p>
             <div className={`flex gap-4 flex-wrap justify-center hero-cta ${mounted ? 'animate-fade-in-up stagger-3' : ''}`} style={{ opacity: mounted ? 1 : 0 }}>
               <Link href="/bikes" className="btn btn-primary btn-lg">
@@ -153,13 +159,13 @@ export default function HomePage() {
             </div>
             <Link href="/bikes" className="btn btn-outline btn-sm hide-mobile">View All →</Link>
           </div>
+          {catalogue.loading && <div style={{ color: 'var(--gray-500)', padding: '2rem 0' }}>Loading bikes…</div>}
+          {!catalogue.loading && featuredBikes.length === 0 && (
+            <div style={{ color: 'var(--gray-500)', padding: '2rem 0' }}>{catalogue.error ? 'Bikes could not be loaded right now. Please refresh the page.' : 'New bikes are coming soon.'}</div>
+          )}
           <div className="grid grid-3" style={{ gap: 'var(--space-6)' }}>
             {featuredBikes.map((bike) => {
-              const monthlyEMI = calculateEMI(
-                bike.price * (1 - bike.bnplMinDownPayment / 100),
-                BNPL_CONFIG.interestRate,
-                BNPL_CONFIG.defaultTenure
-              );
+              const monthlyEMI = fromAmount(bike.price * (1 - bike.bnplMinDownPayment / 100), terms);
               return (
                 <Link href={`/bikes/${bike.id}`} key={bike.id} className="card" style={{
                   borderRadius: 'var(--radius-2xl)', overflow: 'hidden',
@@ -197,7 +203,7 @@ export default function HomePage() {
                     <div style={{ borderTop: '1px solid var(--gray-200)', paddingTop: '0.75rem' }}>
                       <div style={{ fontSize: 'var(--text-xl)', fontWeight: 800, color: 'var(--primary)' }}>{formatNaira(bike.price)}</div>
                       <div style={{ fontSize: 'var(--text-xs)', color: 'var(--gray-500)', marginTop: '0.125rem' }}>
-                        or from <strong style={{ color: 'var(--accent-dark)' }}>{formatNaira(monthlyEMI)}/mo</strong> with BNPL
+                        or from <strong style={{ color: 'var(--accent-dark)' }}>{formatNaira(monthlyEMI)} {per}</strong> with BNPL
                       </div>
                     </div>
                   </div>
@@ -228,7 +234,7 @@ export default function HomePage() {
           <p style={{ fontSize: 'var(--text-lg)', color: 'rgba(255,255,255,0.8)', maxWidth: '500px', margin: '0 auto 2rem' }}>
             Apply for our Buy Now, Pay Later plan and spread your payments over up to 24 months.
           </p>
-          <Link href="/bnpl/personal-info" className="btn btn-accent btn-lg">
+          <Link href="/bnpl/rider" className="btn btn-accent btn-lg">
             Apply for BNPL <span>→</span>
           </Link>
         </div>
@@ -255,7 +261,7 @@ export default function HomePage() {
               <h4 style={{ color: 'var(--white)', fontSize: 'var(--text-sm)', fontWeight: 600, marginBottom: '1rem', textTransform: 'uppercase', letterSpacing: '0.05em' }}>Products</h4>
               <div className="flex flex-col gap-2">
                 <Link href="/bikes" style={{ fontSize: 'var(--text-sm)' }}>Browse Bikes</Link>
-                <Link href="/bnpl/personal-info" style={{ fontSize: 'var(--text-sm)' }}>BNPL Plans</Link>
+                <Link href="/bnpl/rider" style={{ fontSize: 'var(--text-sm)' }}>BNPL Plans</Link>
                 <Link href="/bikes" style={{ fontSize: 'var(--text-sm)' }}>Accessories</Link>
               </div>
             </div>

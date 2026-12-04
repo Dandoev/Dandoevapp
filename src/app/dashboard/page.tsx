@@ -1,10 +1,10 @@
 'use client';
 
 import Link from 'next/link';
-import { mockLoans, mockRepayments, mockOrders, mockBikes } from '@/lib/mock-data';
+import { mockLoans, mockRepayments, mockOrders } from '@/lib/mock-data';
 import { formatNaira, formatDate, capitalize, getStatusColor } from '@/lib/utils';
 import { APP_NAME } from '@/lib/constants';
-import { Wallet, Calendar, CheckCircle, Bike, ClipboardList, Phone, Settings, Zap, Package } from 'lucide-react';
+import { Wallet, Calendar, CheckCircle, Bike, ClipboardList, Phone, Settings, Zap, Package, Receipt } from 'lucide-react';
 
 export default function CustomerDashboard() {
     const user = { firstName: 'Adebayo', lastName: 'Johnson' };
@@ -178,7 +178,8 @@ export default function CustomerDashboard() {
                             <div className="flex flex-col gap-2">
                                 {[
                                     { icon: <Bike size={18} />, label: 'Browse Bikes', href: '/bikes' },
-                                    { icon: <ClipboardList size={18} />, label: 'Apply for BNPL', href: '/bnpl/personal-info' },
+                                    { icon: <ClipboardList size={18} />, label: 'Apply for BNPL', href: '/bnpl/rider' },
+                                    { icon: <Receipt size={18} />, label: 'My Receipts', href: '/receipts' },
                                     { icon: <Phone size={18} />, label: 'Contact Support', href: '#' },
                                     { icon: <Settings size={18} />, label: 'Account Settings', href: '#' },
                                 ].map(a => (

@@ -1,73 +1,194 @@
-import React, { useState, useEffect } from 'react';
-import { StyleSheet, SafeAreaView, StatusBar } from 'react-native';
-import { useFonts, InterTight_400Regular, InterTight_500Medium, InterTight_600SemiBold, InterTight_700Bold, InterTight_800ExtraBold, InterTight_900Black } from '@expo-google-fonts/inter-tight';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { Alert, AppState, Linking, View } from 'react-native';
+import * as Notifications from 'expo-notifications';
+import { useFonts, InterTight_400Regular, InterTight_500Medium, InterTight_600SemiBold, InterTight_700Bold } from '@expo-google-fonts/inter-tight';
+import { supabase } from './src/lib/supabase';
+import { usePushNotifications } from './src/lib/usePushNotifications';
+import { handleAuthLink } from './src/lib/deepLinks';
+import { loadLoanTerms } from './src/lib/bnpl';
+import { forgetUser, rememberedUser } from './src/lib/auth';
+import { signOutTo, takeSignedOutRoute } from './src/lib/session';
+import { Navigator, NavHandle, RouteName } from './src/navigation';
+import { useTheme } from './src/theme';
+import SplashScreen from './src/screens/SplashScreen';
+import LockScreen from './src/screens/LockScreen';
+import WelcomeScreen from './src/screens/WelcomeScreen';
 import SignInScreen from './src/screens/SignInScreen';
 import SignUpScreen from './src/screens/SignUpScreen';
-import DashboardScreen from './src/screens/DashboardScreen';
+import ForgotPasswordScreen from './src/screens/ForgotPasswordScreen';
+import SetNewPasswordScreen from './src/screens/SetNewPasswordScreen';
 import TermsScreen from './src/screens/TermsScreen';
-import SplashScreen from './src/screens/SplashScreen';
+import VerifyPhoneScreen from './src/screens/VerifyPhoneScreen';
+import EnableBiometricsScreen from './src/screens/EnableBiometricsScreen';
+import NotificationPermissionScreen from './src/screens/NotificationPermissionScreen';
+import MainTabs from './src/screens/MainTabs';
+import BikeDetailScreen from './src/screens/BikeDetailScreen';
+import PlanPickerScreen from './src/screens/PlanPickerScreen';
+import ApplyScreen from './src/screens/ApplyScreen';
+import ApplicationStatusScreen from './src/screens/ApplicationStatusScreen';
+import ScheduleScreen from './src/screens/ScheduleScreen';
+import PayNowScreen from './src/screens/PayNowScreen';
+import BuyOutrightScreen from './src/screens/BuyOutrightScreen';
+import TopUpScreen from './src/screens/TopUpScreen';
+import TransactionsScreen from './src/screens/TransactionsScreen';
+import ActivityScreen from './src/screens/ActivityScreen';
+import OrderScreen from './src/screens/OrderScreen';
+import VerifyIdentityScreen from './src/screens/VerifyIdentityScreen';
+import VerifyBvnScreen from './src/screens/VerifyBvnScreen';
+import SignInActivityScreen from './src/screens/SignInActivityScreen';
 import DeleteAccountScreen from './src/screens/DeleteAccountScreen';
-import { usePushNotifications } from './src/lib/usePushNotifications';
+import { clearResumeState, isSignedOutRoute, loadResumeState, restoredNavStack, saveNavStack } from './src/lib/resume';
 
-export type ScreenType = 'SignIn' | 'SignUp' | 'Dashboard' | 'Terms' | 'DeleteAccount';
+const SCREENS: Record<RouteName, React.ComponentType> = {
+  Welcome: WelcomeScreen,
+  SignIn: SignInScreen,
+  SignUp: SignUpScreen,
+  ForgotPassword: ForgotPasswordScreen,
+  SetNewPassword: SetNewPasswordScreen,
+  Terms: TermsScreen,
+  VerifyPhone: VerifyPhoneScreen,
+  EnableBiometrics: EnableBiometricsScreen,
+  NotificationPermission: NotificationPermissionScreen,
+  Main: MainTabs,
+  BikeDetail: BikeDetailScreen,
+  PlanPicker: PlanPickerScreen,
+  BuyOutright: BuyOutrightScreen,
+  Apply: ApplyScreen,
+  ApplicationStatus: ApplicationStatusScreen,
+  Schedule: ScheduleScreen,
+  PayNow: PayNowScreen,
+  TopUp: TopUpScreen,
+  Transactions: TransactionsScreen,
+  Activity: ActivityScreen,
+  Order: OrderScreen,
+  VerifyIdentity: VerifyIdentityScreen,
+  VerifyBvn: VerifyBvnScreen,
+  SignInActivity: SignInActivityScreen,
+  DeleteAccount: DeleteAccountScreen,
+};
+
+const MIN_SPLASH_MS = 900;
+/** Ask for the password or biometric again after the app has been in the background this long. */
+const RELOCK_AFTER_MS = 5 * 60_000;
+
+type Root = { route: RouteName; params?: any; /** screens to reopen after the app was closed in the background */ stack?: { name: RouteName; params: unknown }[] | null };
 
 export default function App() {
-  const [currentScreen, setCurrentScreen] = useState<ScreenType>('SignIn');
-  const [token, setToken] = useState<string | null>(null);
-  const [isSplashVisible, setIsSplashVisible] = useState(true);
+  const c = useTheme();
+  const [root, setRoot] = useState<Root | null>(null);
+  const [rootKey, setRootKey] = useState(0);
+  const [splashDone, setSplashDone] = useState(false);
+  const [locked, setLocked] = useState(false);
+  const backgroundedAt = useRef<number | null>(null);
+  const navHandle = useRef<NavHandle | null>(null);
+  const [routes, setRoutes] = useState<RouteName[]>([]);
+  // Set when a notification is tapped; Activity opens once the customer is signed in and unlocked.
+  const [openActivity, setOpenActivity] = useState(false);
 
-  // Initialize Push Notifications
   usePushNotifications();
 
-  let [fontsLoaded] = useFonts({
-    InterTight_400Regular,
-    InterTight_500Medium,
-    InterTight_600SemiBold,
-    InterTight_700Bold,
-    InterTight_800ExtraBold,
-    InterTight_900Black,
-  });
+  const [fontsLoaded] = useFonts({ InterTight_400Regular, InterTight_500Medium, InterTight_600SemiBold, InterTight_700Bold });
 
-  useEffect(() => {
-    // Hide splash screen after 2.5 seconds
-    const timer = setTimeout(() => {
-      setIsSplashVisible(false);
-    }, 2500);
-    return () => clearTimeout(timer);
+  const goTo = useCallback((next: Root) => {
+    setRoot(next);
+    setRootKey(k => k + 1);
   }, []);
 
-  const navigateTo = (screen: ScreenType) => {
-    setCurrentScreen(screen);
-  };
+  /** A password-reset link signs in and opens "Set a new password". */
+  const openLink = useCallback(async (url: string | null): Promise<boolean> => {
+    const result = await handleAuthLink(url);
+    if (result?.kind === 'recovery') {
+      setLocked(false); // the emailed link already proves who this is
+      goTo({ route: 'SetNewPassword', params: { email: result.email ?? undefined } });
+      return true;
+    }
+    if (result?.kind === 'error') Alert.alert('Link not valid', result.message);
+    return false;
+  }, [goTo]);
 
-  if (!fontsLoaded) {
-    return null;
-  }
+  useEffect(() => {
+    const t = setTimeout(() => setSplashDone(true), MIN_SPLASH_MS);
+    loadLoanTerms(); // Admin → Loan Settings; ready long before the shop is shown
 
-  if (isSplashVisible) {
-    return (
-      <>
-        <StatusBar barStyle="light-content" backgroundColor="#2E3192" />
-        <SplashScreen />
-      </>
-    );
+    (async () => {
+      // Drafts and open screens from before the phone closed the app in the background.
+      await loadResumeState();
+      if (await openLink(await Linking.getInitialURL())) return;
+      const { data } = await supabase.auth.getSession();
+      // Every time the app is opened while signed in: password or fingerprint / Face ID.
+      if (data.session) setLocked(true);
+      // A returning customer who signed out goes straight to sign in, with their number filled in.
+      setRoot({
+        route: data.session ? 'Main' : (await rememberedUser()) ? 'SignIn' : 'Welcome',
+        // Back where they were (behind the lock screen when signed in).
+        stack: restoredNavStack(!!data.session),
+      });
+    })();
+
+    const linkSub = Linking.addEventListener('url', ({ url }) => { openLink(url); });
+
+    // When the session ends (signed out here or elsewhere, token revoked), leave the signed-in app.
+    const { data: auth } = supabase.auth.onAuthStateChange(event => {
+      if (event === 'SIGNED_OUT') {
+        setLocked(false);
+        clearResumeState(); // nothing from their session stays on the phone
+        goTo({ route: takeSignedOutRoute() });
+      }
+    });
+
+    // A tapped notification: one that opened the app from closed, or one tapped while it was running.
+    Notifications.getLastNotificationResponseAsync().then(response => {
+      if (!response) return;
+      setOpenActivity(true);
+      Notifications.clearLastNotificationResponseAsync().catch(() => {});
+    }).catch(() => {});
+    const tapSub = Notifications.addNotificationResponseReceivedListener(() => setOpenActivity(true));
+
+    const appSub = AppState.addEventListener('change', async state => {
+      if (state === 'background') backgroundedAt.current = Date.now();
+      if (state === 'active' && backgroundedAt.current) {
+        const away = Date.now() - backgroundedAt.current;
+        backgroundedAt.current = null;
+        if (away < RELOCK_AFTER_MS) return;
+        const { data } = await supabase.auth.getSession();
+        if (data.session) setLocked(true);
+      }
+    });
+
+    return () => { clearTimeout(t); linkSub.remove(); auth.subscription.unsubscribe(); appSub.remove(); tapSub.remove(); };
+  }, [openLink, goTo]);
+
+  // Waits while locked or signed out; fires once the signed-in app is showing.
+  useEffect(() => {
+    if (!openActivity || locked || !routes.includes('Main')) return;
+    setOpenActivity(false);
+    if (routes[routes.length - 1] !== 'Activity') navHandle.current?.nav.push('Activity');
+  }, [openActivity, locked, routes]);
+
+  if (!fontsLoaded || !root || !splashDone) {
+    return <SplashScreen />;
   }
 
   return (
-    <SafeAreaView style={styles.container}>
-      <StatusBar barStyle="dark-content" backgroundColor="#F9FAFB" />
-      {currentScreen === 'SignIn' && <SignInScreen navigateTo={navigateTo} setToken={setToken} />}
-      {currentScreen === 'SignUp' && <SignUpScreen navigateTo={navigateTo} setToken={setToken} />}
-      {currentScreen === 'Dashboard' && <DashboardScreen navigateTo={navigateTo} token={token} setToken={setToken} />}
-      {currentScreen === 'Terms' && <TermsScreen onBack={() => navigateTo('SignUp')} />}
-      {currentScreen === 'DeleteAccount' && <DeleteAccountScreen navigateTo={navigateTo} token={token} setToken={setToken} />}
-    </SafeAreaView>
+    <View style={{ flex: 1, backgroundColor: c.paper }}>
+      <Navigator
+        key={rootKey}
+        initial={root.route}
+        initialParams={root.params}
+        initialStack={root.stack}
+        screens={SCREENS}
+        handle={navHandle}
+        onChange={setRoutes}
+        onStackChange={stack => saveNavStack(stack, !isSignedOutRoute(stack[0]?.name))}
+      />
+      {locked ? (
+        <View style={{ position: 'absolute', top: 0, left: 0, right: 0, bottom: 0 }}>
+          <LockScreen
+            onUnlock={() => setLocked(false)}
+            onSwitchAccount={async () => { await forgetUser(); signOutTo('SignIn'); }}
+          />
+        </View>
+      ) : null}
+    </View>
   );
 }
-
-const styles = StyleSheet.create({
-  container: {
-    flex: 1,
-    backgroundColor: '#F9FAFB',
-  },
-});

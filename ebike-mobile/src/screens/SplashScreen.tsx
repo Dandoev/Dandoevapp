@@ -1,82 +1,39 @@
 import React, { useEffect, useRef } from 'react';
-import { View, Text, StyleSheet, Animated, SafeAreaView } from 'react-native';
+import { Animated, Image, StatusBar, StyleSheet, Text, View } from 'react-native';
+import { HeroBackground } from '../components/ui';
+import { font } from '../theme';
 
+/** 3.1 Splash — app icon on the Night gradient, held only while the app loads. */
 export default function SplashScreen() {
-  const fadeAnim = useRef(new Animated.Value(0)).current;
-  const scaleAnim = useRef(new Animated.Value(0.9)).current;
+  const fade = useRef(new Animated.Value(0)).current;
 
   useEffect(() => {
-    Animated.parallel([
-      Animated.timing(fadeAnim, {
-        toValue: 1,
-        duration: 800,
-        useNativeDriver: true,
-      }),
-      Animated.spring(scaleAnim, {
-        toValue: 1,
-        friction: 8,
-        tension: 40,
-        useNativeDriver: true,
-      }),
-    ]).start();
-  }, [fadeAnim, scaleAnim]);
+    Animated.timing(fade, { toValue: 1, duration: 400, useNativeDriver: true }).start();
+  }, [fade]);
 
   return (
-    <SafeAreaView style={styles.container}>
-      <Animated.View style={[styles.content, { opacity: fadeAnim, transform: [{ scale: scaleAnim }] }]}>
-        <View style={styles.logoContainer}>
-            <Text style={styles.logoIcon}>⚡</Text>
+    <View style={styles.container}>
+      <StatusBar barStyle="light-content" translucent backgroundColor="transparent" />
+      <HeroBackground />
+      <Animated.View style={[styles.center, { opacity: fade }]}>
+        <View style={styles.icon}>
+          <Image source={require('../../assets/logo-mark.png')} style={{ width: 74, height: 74 }} resizeMode="contain" />
         </View>
-        <Text style={styles.logoText}>Dando<Text style={styles.logoTextHighlight}>Ev</Text></Text>
-        <Text style={styles.subtitle}>Empowering Electric Mobility</Text>
+        <Text style={styles.word}>DANDOEV</Text>
       </Animated.View>
-    </SafeAreaView>
+      <Text style={styles.tag}>Ride now. Pay as you go.</Text>
+    </View>
   );
 }
 
 const styles = StyleSheet.create({
-  container: {
-    flex: 1,
-    backgroundColor: '#2E3192', // Solid premium brand color
-    justifyContent: 'center',
-    alignItems: 'center',
+  container: { flex: 1, backgroundColor: '#0E0F2A' },
+  center: { flex: 1, alignItems: 'center', justifyContent: 'center' },
+  icon: {
+    width: 104, height: 104, borderRadius: 26, backgroundColor: '#FFFFFF', alignItems: 'center', justifyContent: 'center',
+    shadowColor: '#000', shadowOpacity: 0.5, shadowRadius: 24, shadowOffset: { width: 0, height: 16 }, elevation: 8,
   },
-  content: {
-    alignItems: 'center',
-  },
-  logoContainer: {
-    width: 120,
-    height: 120,
-    backgroundColor: '#FFFFFF',
-    borderRadius: 36,
-    justifyContent: 'center',
-    alignItems: 'center',
-    marginBottom: 24,
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 8 },
-    shadowOpacity: 0.2,
-    shadowRadius: 16,
-    elevation: 8,
-  },
-  logoIcon: {
-    fontSize: 60,
-  },
-  logoText: {
-    fontSize: 52,
-    fontWeight: '900',
-    fontFamily: 'InterTight_900Black',
-    color: '#FFFFFF',
-    letterSpacing: -1,
-    marginBottom: 8,
-  },
-  logoTextHighlight: {
-    color: '#10B981', // Premium green accent
-  },
-  subtitle: {
-    fontSize: 16,
-    color: '#E5E7EB',
-    fontWeight: '500',
-    fontFamily: 'InterTight_500Medium',
-    letterSpacing: 0.5,
-  },
+  // Echoes the logo's wordmark: bold, widely spaced capitals.
+  word: { marginTop: 28, color: '#FFFFFF', fontFamily: font.bold, fontSize: 17, letterSpacing: 5 },
+  tag: { position: 'absolute', bottom: 64, left: 0, right: 0, textAlign: 'center', color: 'rgba(255,255,255,0.45)', fontFamily: font.regular, fontSize: 13 },
 });

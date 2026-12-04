@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { getSetting } from '@/lib/integration-settings';
 import { withAuth, withValidation, withIdempotency, type ApiContext } from '@/lib/api-handler';
 import { initializePaymentSchema, type InitializePaymentInput } from '@/lib/schemas';
 import prisma from '@/lib/prisma';
@@ -16,9 +17,22 @@ export const POST = withAuth(
       initializePaymentSchema,
       async (req: NextRequest, ctx: ApiContext & { validatedBody: InitializePaymentInput }) => {
         const log = logger.child({ requestId: ctx.requestId, route: 'payments/initialize' });
-        const { amount, orderId, loanId, repaymentId, callbackUrl, metadata } = ctx.validatedBody;
+        const { orderId, loanId, repaymentId, callbackUrl, metadata } = ctx.validatedBody;
+        let amount = ctx.validatedBody.amount;
 
         try {
+          // An order is paid at its own total (bike + delivery), never a figure sent by the device.
+          if (orderId) {
+            const order = await prisma.order.findUnique({ where: { id: orderId }, select: { userId: true, status: true, totalAmount: true } });
+            if (!order || order.userId !== ctx.user.sub) {
+              return NextResponse.json({ error: 'Order not found' }, { status: 404 });
+            }
+            if (order.status !== 'pending') {
+              return NextResponse.json({ error: 'This order has already been paid.' }, { status: 409 });
+            }
+            amount = Number(order.totalAmount);
+          }
+
           // ---- Create local transaction record ----
           const transaction = await prisma.paymentTransaction.create({
             data: {
@@ -39,7 +53,7 @@ export const POST = withAuth(
           const paystackResponse = await fetch(`${PAYSTACK_BASE_URL}/transaction/initialize`, {
             method: 'POST',
             headers: {
-              'Authorization': `Bearer ${process.env.PAYSTACK_SECRET_KEY}`,
+              'Authorization': `Bearer ${(await getSetting('PAYSTACK_SECRET_KEY')) ?? ''}`,
               'Content-Type': 'application/json',
             },
             body: JSON.stringify({

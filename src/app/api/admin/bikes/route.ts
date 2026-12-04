@@ -37,7 +37,14 @@ const postHandler = withValidation(createBikeSchema, async (req, ctx) => {
         bnplMinDownPayment: data.bnplMinDownPayment,
         features: data.features || [],
         colors: data.colors || [],
-        images: [], // Images can be uploaded separately via Supabase later
+        motorPower: data.motorPower ?? null,
+        batteryCapacity: data.batteryCapacity ?? null,
+        rangeKm: data.rangeKm ?? null,
+        topSpeed: data.topSpeed ?? null,
+        weight: data.weight ?? null,
+        chargingTime: data.chargingTime ?? null,
+        warranty: data.warranty || null,
+        images: [], // added afterwards via POST /api/admin/bikes/[id]/images
       },
     });
 

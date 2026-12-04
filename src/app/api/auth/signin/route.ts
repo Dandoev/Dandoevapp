@@ -5,6 +5,8 @@ import { checkRateLimit, rateLimitResponse, RATE_LIMITS } from '@/lib/rate-limit
 import { getClientIp } from '@/lib/api-handler';
 import { supabaseAdmin } from '@/lib/supabase';
 import prisma from '@/lib/prisma';
+import { ensureUserProfile } from '@/lib/user-profile';
+import { recordSignIn } from '@/lib/sign-in-security';
 import logger from '@/lib/logger';
 import crypto from 'crypto';
 
@@ -49,11 +51,22 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: 'Invalid credentials' }, { status: 401 });
     }
 
+    // Accounts created in the mobile app may not have a profile row yet.
+    await ensureUserProfile({
+      sub: authData.user.id,
+      email: authData.user.email || '',
+      role: (authData.user.app_metadata?.role as string) || 'customer',
+      firstName: authData.user.user_metadata?.firstName,
+      lastName: authData.user.user_metadata?.lastName,
+    });
+
     // Update last login in local DB
-    await prisma.user.update({
+    await prisma.user.updateMany({
       where: { id: authData.user.id },
       data: { lastLoginAt: new Date() },
     });
+
+    await recordSignIn(req, authData.user.id, 'web');
 
     log.info({ userId: authData.user.id }, 'User signed in via Supabase');
 

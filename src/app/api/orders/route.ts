@@ -4,6 +4,8 @@ import { createOrderSchema, type CreateOrderInput } from '@/lib/schemas';
 import prisma from '@/lib/prisma';
 import logger from '@/lib/logger';
 import { type TxClient } from '@/lib/prisma-types';
+import { getLoanTerms } from '@/lib/loan-settings';
+import { outrightDeliveryFeeFor } from '@/lib/loan-terms';
 
 /**
  * GET /api/orders — List orders for authenticated user (or all for admins)
@@ -53,10 +55,20 @@ export const POST = withAuth(
             return NextResponse.json({ error: 'Bike is not available in the requested quantity' }, { status: 409 });
           }
 
+          if (data.loanId) {
+            const loan = await prisma.loan.findUnique({ where: { id: data.loanId }, select: { userId: true } });
+            if (!loan || loan.userId !== ctx.user.sub) {
+              return NextResponse.json({ error: 'Plan not found' }, { status: 404 });
+            }
+          }
+
+          // Plan orders carry their delivery fee in the plan; outright orders pay it here.
+          const deliveryFee = data.loanId ? 0 : outrightDeliveryFeeFor(data.deliveryType, data.deliveryState, await getLoanTerms());
+
           // ---- Create order in a transaction ----
           const order = await prisma.$transaction(async (tx: TxClient) => {
             const unitPrice = Number(bike.price);
-            const totalAmount = unitPrice * data.quantity;
+            const totalAmount = unitPrice * data.quantity + deliveryFee;
 
             const newOrder = await tx.order.create({
               data: {
@@ -65,11 +77,13 @@ export const POST = withAuth(
                 quantity: data.quantity,
                 unitPrice,
                 totalAmount,
+                deliveryFee,
+                deliveryType: data.deliveryType,
                 paymentMethod: data.paymentMethod,
                 status: 'pending',
-                deliveryAddress: data.deliveryAddress,
-                deliveryCity: data.deliveryCity,
-                deliveryState: data.deliveryState,
+                deliveryAddress: data.deliveryType === 'home' ? data.deliveryAddress : null,
+                deliveryCity: data.deliveryType === 'home' ? data.deliveryCity : null,
+                deliveryState: data.deliveryType === 'home' ? data.deliveryState : null,
                 deliveryPhone: data.deliveryPhone,
                 loanId: data.loanId || null,
                 notes: data.notes || null,
@@ -88,7 +102,14 @@ export const POST = withAuth(
           log.info({ orderId: order.id }, 'Order created');
 
           return NextResponse.json(
-            { success: true, orderId: order.id, message: 'Order created successfully' },
+            {
+              success: true,
+              orderId: order.id,
+              // What the customer pays: always use these, never a total worked out on the device.
+              totalAmount: Number(order.totalAmount),
+              deliveryFee: Number(order.deliveryFee),
+              message: 'Order created successfully',
+            },
             { status: 201 }
           );
         } catch (error) {

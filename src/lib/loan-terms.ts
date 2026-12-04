@@ -1,0 +1,188 @@
+// ============================================================
+// Loan terms and plan maths — shared by the server, the website and (mirrored in)
+// the mobile app. Admins set the terms in Admin → Loan Settings; every new loan keeps
+// a copy of the terms it was applied for on.
+//
+// Plan maths (unchanged rules, now with a configurable frequency):
+//   interest       = principal × monthly rate × months           (flat)
+//   savings        = savings per day × days (months × 30)         (compulsory, locked)
+//   total          = principal + interest + health insurance + processing fee + savings + delivery
+//   payments       = days ÷ days between payments  (monthly: one per month)
+//   each payment   = total ÷ payments, rounded up
+// Savings are part of each payment and are moved to the customer's locked savings
+// when it is paid (savings per day × days between payments).
+// ============================================================
+
+export const REPAYMENT_FREQUENCIES = [
+  { days: 1, id: 'daily', label: 'Daily', every: 'day', noun: 'daily' },
+  { days: 2, id: 'every_2_days', label: 'Every 2 days', every: '2 days', noun: 'bi-daily' },
+  { days: 7, id: 'weekly', label: 'Weekly', every: 'week', noun: 'weekly' },
+  { days: 14, id: 'fortnightly', label: 'Every 2 weeks', every: '2 weeks', noun: 'fortnightly' },
+  { days: 30, id: 'monthly', label: 'Monthly', every: 'month', noun: 'monthly' },
+] as const;
+
+export type RepaymentIntervalDays = (typeof REPAYMENT_FREQUENCIES)[number]['days'];
+
+export const WEEKDAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'] as const;
+
+export interface LoanTerms {
+  repaymentIntervalDays: number;
+  /** Weekly / fortnightly: 0 Sunday … 6 Saturday. null = same weekday as approval. */
+  repaymentDayOfWeek: number | null;
+  interestRatePercent: number; // flat, per month
+  processingFee: number;
+  healthInsuranceFee: number;
+  savingsPerDay: number;
+  tenureOptions: number[]; // months
+  defaultTenure: number;
+  lateFeePercent: number;
+  gracePeriodDays: number;
+  minLoanAmount: number;
+  maxLoanAmount: number;
+  minMonthlyIncome: number;
+  deliveryFeeLagos: number;
+  deliveryFeeOtherStates: number;
+  /** Buying outright (paid in full): home delivery by state. */
+  outrightDeliveryFeeLagos: number;
+  outrightDeliveryFeeOtherStates: number;
+  /** Plan suggestions: the most of a customer's monthly bank inflow a plan may take. */
+  maxRepaymentToIncomePercent: number;
+  /** Automatic collection tries before a payment waits for the overdue step. */
+  collectionRetries: number;
+  /** Overdue payments that put a plan in default (guarantors told, recovery opened). */
+  missedPaymentsBeforeDefault: number;
+  /** Bank accounts Mono checks per application. */
+  maxBankAccounts: number;
+  /** Times a customer may switch plan on one application (each switch is a billed Mono re-check). */
+  maxPlanChanges: number;
+}
+
+/** Used until an admin saves Loan Settings. */
+export const DEFAULT_LOAN_TERMS: LoanTerms = {
+  repaymentIntervalDays: 7,
+  repaymentDayOfWeek: null,
+  interestRatePercent: 4,
+  processingFee: 20000,
+  healthInsuranceFee: 60000,
+  savingsPerDay: 1000,
+  tenureOptions: [6, 12, 18],
+  defaultTenure: 12,
+  lateFeePercent: 2,
+  gracePeriodDays: 3,
+  minLoanAmount: 100000,
+  maxLoanAmount: 5000000,
+  minMonthlyIncome: 50000,
+  deliveryFeeLagos: 10000,
+  deliveryFeeOtherStates: 20000,
+  outrightDeliveryFeeLagos: 30000,
+  outrightDeliveryFeeOtherStates: 70000,
+  maxRepaymentToIncomePercent: 30,
+  collectionRetries: 3,
+  missedPaymentsBeforeDefault: 3,
+  maxBankAccounts: 3,
+  maxPlanChanges: 3,
+};
+
+/** Home delivery fee by state (pick-up is free). Added to the plan total. */
+export function deliveryFeeFor(type: 'pickup' | 'home' | undefined | null, state: string | undefined | null, terms: Pick<LoanTerms, 'deliveryFeeLagos' | 'deliveryFeeOtherStates'>): number {
+  if (type !== 'home' || !state) return 0;
+  return state.trim().toLowerCase() === 'lagos' ? terms.deliveryFeeLagos : terms.deliveryFeeOtherStates;
+}
+
+export function frequencyOf(intervalDays: number) {
+  return REPAYMENT_FREQUENCIES.find((f) => f.days === intervalDays) ?? REPAYMENT_FREQUENCIES[2];
+}
+
+/** "/ week", "/ 2 days" … for price labels. */
+export const perPaymentLabel = (intervalDays: number) => `/ ${frequencyOf(intervalDays).every}`;
+
+export interface PlanQuote {
+  principal: number;
+  tenure: number;
+  repaymentIntervalDays: number;
+  installmentAmount: number;
+  numberOfInstallments: number;
+  totalInterest: number;
+  healthInsuranceFee: number;
+  processingFee: number;
+  totalSavings: number;
+  deliveryFee: number;
+  savingsPerPayment: number;
+  totalRepayable: number;
+}
+
+type QuoteTerms = Pick<LoanTerms, 'repaymentIntervalDays' | 'interestRatePercent' | 'processingFee' | 'healthInsuranceFee' | 'savingsPerDay'>;
+
+export function quotePlan(principal: number, tenureMonths: number, terms: QuoteTerms = DEFAULT_LOAN_TERMS, deliveryFee = 0): PlanQuote {
+  const interval = terms.repaymentIntervalDays > 0 ? terms.repaymentIntervalDays : 7;
+  const totalDays = tenureMonths * 30;
+  const totalInterest = Math.round(principal * (terms.interestRatePercent / 100) * tenureMonths);
+  const totalSavings = Math.round(totalDays * terms.savingsPerDay);
+  const totalRepayable = principal + totalInterest + terms.healthInsuranceFee + terms.processingFee + totalSavings + deliveryFee;
+  const numberOfInstallments = Math.max(1, interval === 30 ? tenureMonths : Math.floor(totalDays / interval));
+  return {
+    principal,
+    tenure: tenureMonths,
+    repaymentIntervalDays: interval,
+    installmentAmount: Math.ceil(totalRepayable / numberOfInstallments),
+    numberOfInstallments,
+    totalInterest,
+    healthInsuranceFee: terms.healthInsuranceFee,
+    processingFee: terms.processingFee,
+    totalSavings,
+    deliveryFee,
+    savingsPerPayment: Math.round(terms.savingsPerDay * (interval === 30 ? 30 : interval)),
+    totalRepayable,
+  };
+}
+
+/** Lowest per-payment amount across the tenure options, for "from ₦x / week" labels. */
+export function fromAmount(price: number, terms: LoanTerms = DEFAULT_LOAN_TERMS): number {
+  return Math.min(...terms.tenureOptions.map((t) => quotePlan(price, t, terms).installmentAmount));
+}
+
+/**
+ * Due dates for a plan. Weekly / fortnightly plans with a set weekday start on the first
+ * such weekday at least one full interval after the start; others run every N days
+ * (monthly: same date each month).
+ *
+ * firstOnStart: the first payment falls on the start date itself and the rest follow every
+ * interval from there (the set weekday is ignored). Used when the customer receives their
+ * bike: the first weekly payment is due that day.
+ */
+export function repaymentDueDates(start: Date, count: number, intervalDays: number, dayOfWeek: number | null, firstOnStart = false): Date[] {
+  const dates: Date[] = [];
+  if (firstOnStart) {
+    for (let i = 0; i < count; i++) {
+      const d = new Date(start);
+      if (intervalDays === 30) d.setMonth(d.getMonth() + i);
+      else d.setDate(d.getDate() + i * intervalDays);
+      dates.push(d);
+    }
+    return dates;
+  }
+  if (intervalDays === 30) {
+    for (let i = 1; i <= count; i++) {
+      const d = new Date(start);
+      d.setMonth(d.getMonth() + i);
+      dates.push(d);
+    }
+    return dates;
+  }
+  const first = new Date(start);
+  first.setDate(first.getDate() + intervalDays);
+  if ((intervalDays === 7 || intervalDays === 14) && dayOfWeek !== null && dayOfWeek >= 0 && dayOfWeek <= 6) {
+    first.setDate(first.getDate() + ((dayOfWeek - first.getDay() + 7) % 7));
+  }
+  for (let i = 0; i < count; i++) {
+    const d = new Date(first);
+    d.setDate(d.getDate() + i * intervalDays);
+    dates.push(d);
+  }
+  return dates;
+}
+
+/** Home delivery fee for a bike bought outright (pick-up is free). */
+export function outrightDeliveryFeeFor(type: 'pickup' | 'home' | undefined | null, state: string | undefined | null, terms: Pick<LoanTerms, 'outrightDeliveryFeeLagos' | 'outrightDeliveryFeeOtherStates'>): number {
+  return deliveryFeeFor(type, state, { deliveryFeeLagos: terms.outrightDeliveryFeeLagos, deliveryFeeOtherStates: terms.outrightDeliveryFeeOtherStates });
+}

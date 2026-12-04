@@ -1,6 +1,7 @@
 // ============================================================
 // E-Bike BNPL Platform - Utility Functions
 // ============================================================
+import { DEFAULT_LOAN_TERMS, quotePlan, type LoanTerms } from './loan-terms';
 
 /**
  * Format currency in Nigerian Naira
@@ -15,73 +16,28 @@ export function formatNaira(amount: number): string {
 }
 
 /**
- * Calculate Bi-daily Installment (Every 2 days)
+ * Plan quote for a principal and tenure. The frequency, rate and fees come from
+ * Loan Settings (see loan-terms.ts); pass the current terms, or the loan's own copy.
+ * Without terms the defaults are used (weekly payments).
  */
-/**
- * Calculate Bi-daily Installment (Every 2 days) - DandoEv Specific
- */
-export function calculateInstallment(principal: number, monthlyInterestRate: number, tenureMonths: number): {
-    installmentAmount: number;
-    totalInterest: number;
-    totalRepayable: number;
-    numberOfInstallments: number;
-    healthInsuranceFee: number;
-    processingFee: number;
-    totalSavings: number;
-} {
-    // 1. Principal is the full bike price (0% down payment)
-
-    // 2. Interest: Flat monthly rate
-    // Interest = Principal * (Rate/100) * Months
-    const totalInterest = Math.round(principal * (monthlyInterestRate / 100) * tenureMonths);
-
-    // Health Insurance: Fixed 60,000 NGN
-    const healthInsuranceFee = 60000;
-    // Processing Fee: Fixed 20,000
-    const processingFee = 20000;
-
-    // 4. Compulsory Savings
-    // 1000 Naira per DAY. 
-    // Total Days = Month * 30.
-    const totalDays = tenureMonths * 30;
-    const totalSavings = totalDays * 1000;
-
-    // 5. Total Repayable
-    // Includes Principal + Interest + Health Insurance + Processing + Savings
-    const totalRepayable = principal + totalInterest + healthInsuranceFee + processingFee + totalSavings;
-
-    // 6. Installments
-    // Bi-daily (Every 2 days)
-    const numberOfInstallments = Math.floor(totalDays / 2);
-    const installmentAmount = Math.ceil(totalRepayable / numberOfInstallments);
-
-    return {
-        installmentAmount,
-        totalInterest,
-        totalRepayable,
-        numberOfInstallments,
-        healthInsuranceFee,
-        processingFee,
-        totalSavings
-    };
+export function calculateInstallment(
+    principal: number,
+    monthlyInterestRate: number,
+    tenureMonths: number,
+    terms: Partial<Pick<LoanTerms, 'repaymentIntervalDays' | 'processingFee' | 'healthInsuranceFee' | 'savingsPerDay'>> = {}
+) {
+    return quotePlan(principal, tenureMonths, {
+        ...DEFAULT_LOAN_TERMS,
+        ...terms,
+        interestRatePercent: monthlyInterestRate,
+    });
 }
 
 /**
- * Calculate EMI (Deprecated - wraps calculateInstallment for compatibility)
+ * Amount of each repayment (kept for older callers).
  */
-export function calculateEMI(principal: number, rate: number, months: number): number {
-    return calculateInstallment(principal, rate, months).installmentAmount;
-}
-
-/**
- * Calculate total repayable amount (Deprecated - use calculateInstallment return value)
- */
-export function calculateTotalRepayable(emi: number, tenureMonths: number): number {
-    // Approximation for backward compatibility if needed, 
-    // but better to use the object from calculateInstallment
-    const days = tenureMonths * 30;
-    const installments = Math.floor(days / 2);
-    return emi * installments;
+export function calculateEMI(principal: number, rate: number, months: number, terms?: Parameters<typeof calculateInstallment>[3]): number {
+    return calculateInstallment(principal, rate, months, terms).installmentAmount;
 }
 
 /**

@@ -1,3 +1,4 @@
+import { DEFAULT_LOAN_TERMS } from './loan-terms';
 // ============================================================
 // E-Bike BNPL Platform - App Constants
 // ============================================================
@@ -10,23 +11,24 @@ export const APP_DESCRIPTION = 'Nigeria\'s premier electric bike marketplace wit
 export const CURRENCY = 'NGN';
 export const CURRENCY_SYMBOL = '₦';
 
-// BNPL Configuration
+// BNPL Configuration — DEFAULTS ONLY. The live terms are set in Admin → Loan Settings
+// (read them with useLoanTerms() on pages, getLoanTerms() on the server).
 export const BNPL_CONFIG = {
     minDownPaymentPercent: 0,
     maxDownPaymentPercent: 0,
     defaultDownPaymentPercent: 0,
-    interestRate: 4, // Monthly percentage
-    processingFee: 20000, // Fixed NGN
-    healthInsuranceFee: 60000, // Fixed NGN
-    dailySavings: 1000, // NGN per day
-    tenureOptions: [6, 12, 18], // months
-    defaultTenure: 12,
-    repaymentFrequencyDays: 2, // Every 2 days
-    lateFeePercent: 2,
-    gracePeriodDays: 3,
-    maxLoanAmount: 5000000, // NGN
-    minLoanAmount: 100000,  // NGN
-    minMonthlyIncome: 50000,
+    interestRate: DEFAULT_LOAN_TERMS.interestRatePercent,
+    processingFee: DEFAULT_LOAN_TERMS.processingFee,
+    healthInsuranceFee: DEFAULT_LOAN_TERMS.healthInsuranceFee,
+    dailySavings: DEFAULT_LOAN_TERMS.savingsPerDay,
+    tenureOptions: DEFAULT_LOAN_TERMS.tenureOptions,
+    defaultTenure: DEFAULT_LOAN_TERMS.defaultTenure,
+    repaymentFrequencyDays: DEFAULT_LOAN_TERMS.repaymentIntervalDays,
+    lateFeePercent: DEFAULT_LOAN_TERMS.lateFeePercent,
+    gracePeriodDays: DEFAULT_LOAN_TERMS.gracePeriodDays,
+    maxLoanAmount: DEFAULT_LOAN_TERMS.maxLoanAmount,
+    minLoanAmount: DEFAULT_LOAN_TERMS.minLoanAmount,
+    minMonthlyIncome: DEFAULT_LOAN_TERMS.minMonthlyIncome,
 };
 
 // Payment Methods

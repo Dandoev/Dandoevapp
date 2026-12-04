@@ -1,0 +1,170 @@
+import { NextRequest, NextResponse } from 'next/server';
+import { withAuth, getClientIp, type ApiContext } from '@/lib/api-handler';
+import { uploadPrivateFile, deletePrivateFiles, UploadRejectedError } from '@/lib/storage';
+import { checkRateLimit, rateLimitResponse } from '@/lib/rate-limiter';
+import prisma from '@/lib/prisma';
+import logger from '@/lib/logger';
+
+const IMAGE_MAX = 8 * 1024 * 1024; // 8 MB per screenshot
+const VIDEO_MAX = 40 * 1024 * 1024; // 40 MB recording
+
+/**
+ * GET /api/rider-verification
+ * The rider's verifications (latest first), without file paths.
+ */
+export const GET = withAuth(async (req: NextRequest, ctx: ApiContext) => {
+  const items = await prisma.riderVerification.findMany({
+    where: { userId: ctx.user.sub },
+    orderBy: { createdAt: 'desc' },
+    select: {
+      id: true,
+      status: true,
+      riderIdOnPlatform: true,
+      rejectionReason: true,
+      createdAt: true,
+      verifiedAt: true,
+      expiresAt: true,
+      recordingPath: true,
+      platform: { select: { id: true, name: true } },
+    },
+  });
+  return NextResponse.json({
+    success: true,
+    data: items.map(({ recordingPath, ...v }) => ({ ...v, hasRecording: !!recordingPath })),
+  });
+});
+
+/**
+ * POST /api/rider-verification  (multipart/form-data)
+ *   platformId          required
+ *   riderId             required when the platform uses rider IDs
+ *   platformPhone       phone number registered on the platform (optional)
+ *   profileScreenshot   required — platform profile showing name and photo
+ *   activityScreenshot  required — trips or earnings for the last 30 days
+ *   recording           optional — short screen recording of the rider app
+ */
+export const POST = withAuth(async (req: NextRequest, ctx: ApiContext) => {
+  const userId = ctx.user.sub;
+  const log = logger.child({ requestId: ctx.requestId, route: 'rider-verification', userId });
+
+  const rl = await checkRateLimit(`rider-verify:${userId}`, { maxRequests: 10, windowSeconds: 3600 });
+  if (!rl.allowed) return rateLimitResponse(rl);
+
+  let form: FormData;
+  try {
+    form = await req.formData();
+  } catch {
+    return NextResponse.json({ error: 'Please send the form with your screenshots.' }, { status: 400 });
+  }
+
+  const text = (key: string) => {
+    const v = form.get(key);
+    return typeof v === 'string' ? v.trim() : '';
+  };
+  const file = (key: string) => {
+    const v = form.get(key);
+    return v && typeof v !== 'string' && v.size > 0 ? (v as File) : null;
+  };
+
+  const platformId = text('platformId');
+  const riderId = text('riderId').slice(0, 100) || null;
+  const platformPhone = text('platformPhone').replace(/[^\d+]/g, '').slice(0, 15) || null;
+  const profileScreenshot = file('profileScreenshot');
+  const activityScreenshot = file('activityScreenshot');
+  const recording = file('recording');
+
+  const platform = platformId ? await prisma.riderPlatform.findUnique({ where: { id: platformId } }) : null;
+  if (!platform || !platform.active) {
+    return NextResponse.json({ error: 'Please choose the platform you ride for.' }, { status: 400 });
+  }
+  if (platform.requiresRiderId && !riderId) {
+    return NextResponse.json({ error: `Please enter your ${platform.riderIdLabel || 'rider ID'}.` }, { status: 400 });
+  }
+  if (!profileScreenshot || !activityScreenshot) {
+    return NextResponse.json({ error: 'Both screenshots are required: your profile and your recent activity.' }, { status: 400 });
+  }
+
+  const open = await prisma.riderVerification.findFirst({
+    where: { userId, platformId, status: { in: ['pending', 'verified'] } },
+    select: { status: true, expiresAt: true },
+  });
+  if (open && (open.status === 'pending' || !open.expiresAt || open.expiresAt > new Date())) {
+    return NextResponse.json(
+      { error: open.status === 'pending' ? `Your ${platform.name} verification is already being reviewed.` : `You're already verified as a ${platform.name} rider.` },
+      { status: 409 }
+    );
+  }
+
+  // ---- Upload evidence to private storage ----
+  const folder = `rider-verification/${userId}`;
+  const uploaded: string[] = [];
+  try {
+    const profile = await uploadPrivateFile(Buffer.from(await profileScreenshot.arrayBuffer()), folder, {
+      allowed: ['image'], maxBytes: IMAGE_MAX, label: 'Profile screenshot',
+    });
+    uploaded.push(profile.stored);
+    const activity = await uploadPrivateFile(Buffer.from(await activityScreenshot.arrayBuffer()), folder, {
+      allowed: ['image'], maxBytes: IMAGE_MAX, label: 'Activity screenshot',
+    });
+    uploaded.push(activity.stored);
+    const video = recording
+      ? await uploadPrivateFile(Buffer.from(await recording.arrayBuffer()), folder, {
+          allowed: ['video'], maxBytes: VIDEO_MAX, label: 'Screen recording',
+        })
+      : null;
+    if (video) uploaded.push(video.stored);
+
+    // ---- Automatic fraud flags for the reviewer ----
+    const flags: string[] = [];
+    if (riderId || platformPhone) {
+      const others = await prisma.riderVerification.findMany({
+        where: {
+          platformId,
+          userId: { not: userId },
+          status: { in: ['pending', 'verified', 'needs_info'] },
+          OR: [...(riderId ? [{ riderIdOnPlatform: riderId }] : []), ...(platformPhone ? [{ platformPhone }] : [])],
+        },
+        select: { userId: true },
+      });
+      if (others.length > 0) flags.push(`Rider ID or phone already used by ${new Set(others.map((o) => o.userId)).size} other customer(s)`);
+    }
+
+    const verification = await prisma.riderVerification.create({
+      data: {
+        userId,
+        platformId,
+        riderIdOnPlatform: riderId,
+        platformPhone,
+        profileScreenshotPath: profile.stored,
+        activityScreenshotPath: activity.stored,
+        recordingPath: video?.stored ?? null,
+        flags,
+      },
+      select: { id: true, status: true },
+    });
+
+    await prisma.auditLog.create({
+      data: {
+        userId,
+        action: 'rider_verification_submitted',
+        resource: 'rider_verification',
+        resourceId: verification.id,
+        details: `Submitted ${platform.name} rider verification${video ? ' with recording' : ''}.${flags.length ? ` Flags: ${flags.join('; ')}` : ''}`,
+        ipAddress: getClientIp(req),
+      },
+    });
+
+    log.info({ verificationId: verification.id, platform: platform.slug, flags }, 'Rider verification submitted');
+    return NextResponse.json(
+      { success: true, message: 'Thanks! Our team will review your rider verification.', data: verification },
+      { status: 201 }
+    );
+  } catch (error: any) {
+    await deletePrivateFiles(uploaded); // don't leave orphaned evidence behind
+    if (error instanceof UploadRejectedError) {
+      return NextResponse.json({ error: error.message }, { status: 400 });
+    }
+    log.error({ error: error.message }, 'Rider verification upload failed');
+    return NextResponse.json({ error: 'We could not upload your files. Please try again.' }, { status: 500 });
+  }
+});

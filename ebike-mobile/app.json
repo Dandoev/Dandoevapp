@@ -1,30 +1,71 @@
 {
   "expo": {
-    "name": "ebike-mobile",
+    "name": "DandoEV",
     "slug": "ebike-mobile",
-    "version": "1.0.0",
+    "version": "1.0.2",
     "orientation": "portrait",
     "icon": "./assets/icon.png",
-    "userInterfaceStyle": "light",
+    "userInterfaceStyle": "automatic",
     "splash": {
       "image": "./assets/splash-icon.png",
       "resizeMode": "contain",
-      "backgroundColor": "#ffffff"
+      "backgroundColor": "#0E0F2A"
     },
     "ios": {
-      "supportsTablet": true
+      "supportsTablet": true,
+      "infoPlist": {
+        "NSFaceIDUsageDescription": "Use Face ID to open DandoEV quickly and securely."
+      },
+      "bundleIdentifier": "com.dandoev.mobile",
+      "buildNumber": "1"
     },
     "android": {
       "adaptiveIcon": {
-        "backgroundColor": "#E6F4FE",
+        "backgroundColor": "#FFFFFF",
         "foregroundImage": "./assets/android-icon-foreground.png",
         "backgroundImage": "./assets/android-icon-background.png",
         "monochromeImage": "./assets/android-icon-monochrome.png"
       },
-      "predictiveBackGestureEnabled": false
+      "predictiveBackGestureEnabled": false,
+      "package": "com.dandoev.app",
+      "versionCode": 1
     },
     "web": {
       "favicon": "./assets/favicon.png"
-    }
+    },
+    "plugins": [
+      "expo-sharing",
+      [
+        "expo-local-authentication",
+        {
+          "faceIDPermission": "Use Face ID to open DandoEV quickly and securely."
+        }
+      ],
+      [
+        "expo-location",
+        {
+          "locationWhenInUsePermission": "DandoEV records your location once, with your permission, when you apply for a plan or confirm a delivery."
+        }
+      ],
+      [
+        "expo-image-picker",
+        {
+          "cameraPermission": "DandoEV uses the camera to photograph your ID, proof of address and a selfie for verification.",
+          "photosPermission": "DandoEV lets you choose a photo of your ID or proof of address for verification."
+        }
+      ],
+      "expo-secure-store",
+      "expo-font",
+      [
+        "expo-notifications",
+        {
+          "icon": "./assets/notification-icon.png",
+          "color": "#2E3192",
+          "defaultChannel": "default",
+          "mode": "production"
+        }
+      ]
+    ],
+    "scheme": "dandoev"
   }
 }

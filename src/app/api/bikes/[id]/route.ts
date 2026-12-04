@@ -1,0 +1,30 @@
+import { NextRequest, NextResponse } from 'next/server';
+import prisma from '@/lib/prisma';
+import logger from '@/lib/logger';
+
+/**
+ * GET /api/bikes/[id] — one bike for the product page, checkout and BNPL application.
+ * Out-of-stock bikes are returned too, so their page can say so.
+ */
+export async function GET(req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
+  const { id } = await params;
+  if (!/^[0-9a-f-]{36}$/i.test(id)) return NextResponse.json({ error: 'Bike not found' }, { status: 404 });
+
+  try {
+    const bike = await prisma.bike.findUnique({
+      where: { id },
+      select: {
+        id: true, name: true, brand: true, model: true, description: true, price: true, images: true,
+        category: true, motorPower: true, batteryCapacity: true, rangeKm: true, topSpeed: true, weight: true,
+        chargingTime: true, warranty: true, colors: true, availability: true, bnplEligible: true,
+        bnplMinDownPayment: true, stockQuantity: true, rating: true, reviewCount: true, features: true,
+        createdAt: true, updatedAt: true,
+      },
+    });
+    if (!bike) return NextResponse.json({ error: 'Bike not found' }, { status: 404 });
+    return NextResponse.json({ success: true, data: bike });
+  } catch (error) {
+    logger.error({ error, bikeId: id }, 'Failed to load bike');
+    return NextResponse.json({ error: 'Failed to load bike' }, { status: 500 });
+  }
+}

@@ -12,7 +12,7 @@ export const GET = withAuth(async (req: NextRequest, ctx: ApiContext) => {
   const log = logger.child({ route: 'user/dashboard', userId });
 
   try {
-    const [user, activeLoan, notifications] = await Promise.all([
+    const [user, activeLoan, notifications, unreadCount] = await Promise.all([
       // 1. User profile and wallet
       prisma.user.findUnique({
         where: { id: userId },
@@ -45,6 +45,9 @@ export const GET = withAuth(async (req: NextRequest, ctx: ApiContext) => {
         orderBy: { createdAt: 'desc' },
         take: 5,
       }),
+
+      // 4. Unread count, for the dot on the bell (not just the 5 shown)
+      prisma.notification.count({ where: { userId, isRead: false } }),
     ]);
 
     if (!user) {
@@ -79,6 +82,7 @@ export const GET = withAuth(async (req: NextRequest, ctx: ApiContext) => {
       },
       loan: loanSummary,
       notifications,
+      unreadCount,
     });
 
   } catch (error: any) {

@@ -3,17 +3,25 @@
 import { useState } from 'react';
 import Link from 'next/link';
 import { useParams } from 'next/navigation';
-import { mockBikes } from '@/lib/mock-data';
-import { formatNaira, calculateInstallment, calculateDownPayment } from '@/lib/utils';
-import { BNPL_CONFIG, APP_NAME } from '@/lib/constants';
+import { useCatalogueBike, rememberSelectedBike } from '@/lib/catalogue';
+import { formatNaira, calculateDownPayment } from '@/lib/utils';
+import { APP_NAME } from '@/lib/constants';
+import { quotePlan, perPaymentLabel, frequencyOf } from '@/lib/loan-terms';
+import { useLoanTerms } from '@/lib/use-loan-terms';
 import { Zap, Battery, Activity, Gauge, Clock, Scale, ShieldCheck, Truck } from 'lucide-react';
 
 export default function BikeDetailPage() {
     const params = useParams();
-    const bike = mockBikes.find(b => b.id === params.id);
+    const { data: bike, loading: bikeLoading } = useCatalogueBike(typeof params.id === 'string' ? params.id : null);
     const [selectedColor, setSelectedColor] = useState(0);
-    const [selectedTenure, setSelectedTenure] = useState(BNPL_CONFIG.defaultTenure);
+    const { terms } = useLoanTerms();
+    const [chosenTenure, setSelectedTenure] = useState<number | null>(null);
+    const selectedTenure = chosenTenure && terms.tenureOptions.includes(chosenTenure) ? chosenTenure : terms.defaultTenure;
     const [paymentChoice, setPaymentChoice] = useState<'buy' | 'bnpl'>('bnpl');
+
+    if (bikeLoading) {
+        return <div style={{ minHeight: '100vh', display: 'flex', alignItems: 'center', justifyContent: 'center', color: 'var(--gray-500)' }}>Loading bike…</div>;
+    }
 
     if (!bike) {
         return (
@@ -27,7 +35,7 @@ export default function BikeDetailPage() {
 
     const downPayment = 0;
     const loanAmount = bike.price;
-    const { installmentAmount, numberOfInstallments, totalInterest, totalRepayable, healthInsuranceFee, processingFee, totalSavings } = calculateInstallment(loanAmount, BNPL_CONFIG.interestRate, selectedTenure);
+    const { installmentAmount, numberOfInstallments, totalInterest, totalRepayable, healthInsuranceFee, processingFee, totalSavings } = quotePlan(loanAmount, selectedTenure, terms);
 
     return (
         <div style={{ minHeight: '100vh', background: 'var(--white)' }}>
@@ -139,23 +147,23 @@ export default function BikeDetailPage() {
                                 <div>
                                     <div style={{ fontSize: 'var(--text-3xl)', fontWeight: 800, color: 'var(--primary)', marginBottom: '0.5rem' }}>{formatNaira(bike.price)}</div>
                                     <p style={{ fontSize: 'var(--text-sm)', color: 'var(--gray-500)' }}>One-time payment. Free delivery included.</p>
-                                    <Link href="/checkout" className="btn btn-primary btn-full" style={{ marginTop: '1rem' }}>Buy Now →</Link>
+                                    <Link href={`/checkout?bike=${bike.id}`} onClick={() => rememberSelectedBike(bike.id)} className="btn btn-primary btn-full" style={{ marginTop: '1rem' }}>Buy Now →</Link>
                                 </div>
                             ) : (
                                 <div>
                                     <div className="flex items-baseline gap-2" style={{ marginBottom: '0.5rem' }}>
                                         <span style={{ fontSize: 'var(--text-3xl)', fontWeight: 800, color: 'var(--primary)' }}>{formatNaira(installmentAmount)}</span>
-                                        <span style={{ color: 'var(--gray-500)', fontSize: 'var(--text-sm)' }}>/ every 2 days</span>
+                                        <span style={{ color: 'var(--gray-500)', fontSize: 'var(--text-sm)' }}>{perPaymentLabel(terms.repaymentIntervalDays)}</span>
                                     </div>
                                     <div style={{ fontSize: 'var(--text-xs)', color: 'var(--gray-500)', marginBottom: '1rem' }}>
-                                        Total {numberOfInstallments} installments over {selectedTenure} months
+                                        {numberOfInstallments} {frequencyOf(terms.repaymentIntervalDays).noun} payments over {selectedTenure} months
                                     </div>
 
                                     {/* Tenure selector */}
                                     <div style={{ marginBottom: '1rem' }}>
                                         <p style={{ fontSize: 'var(--text-xs)', fontWeight: 500, marginBottom: '0.375rem', color: 'var(--gray-600)' }}>Select Tenure:</p>
                                         <div className="flex gap-2 flex-wrap">
-                                            {BNPL_CONFIG.tenureOptions.map(t => (
+                                            {terms.tenureOptions.map(t => (
                                                 <button key={t} onClick={() => setSelectedTenure(t)}
                                                     style={{
                                                         padding: '0.375rem 0.75rem', borderRadius: 'var(--radius-full)',
@@ -182,7 +190,7 @@ export default function BikeDetailPage() {
                                             <span style={{ fontWeight: 700 }}>Total Repayable</span><span style={{ fontWeight: 700, color: 'var(--primary)' }}>{formatNaira(totalRepayable)}</span>
                                         </div>
                                     </div>
-                                    <Link href="/bnpl/personal-info" className="btn btn-accent btn-full" style={{ marginTop: '1rem' }}>Apply for BNPL →</Link>
+                                    <Link href={`/bnpl/rider?bike=${bike.id}`} onClick={() => rememberSelectedBike(bike.id)} className="btn btn-accent btn-full" style={{ marginTop: '1rem' }}>Apply for BNPL →</Link>
                                 </div>
                             )}
                         </div>

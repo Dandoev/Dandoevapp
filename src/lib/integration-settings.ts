@@ -30,27 +30,10 @@ export interface IntegrationDef {
 export const INTEGRATIONS: IntegrationDef[] = [
   {
     provider: 'Mono',
-    purpose: 'Level 1 BVN verification and bank statements',
+    purpose: 'All KYC verification (BVN, NIN lookup, live selfie via Mono Prove, house address lookup), bank linking, statements and direct debits',
     keys: [
-      { key: 'MONO_SECRET_KEY', label: 'Secret key', secret: true, description: 'From the Mono dashboard (use the Lookup app key for BVN checks).' },
+      { key: 'MONO_SECRET_KEY', label: 'Secret key', secret: true, description: 'From the Mono dashboard (ensure Lookup & Prove are enabled on your app).' },
       { key: 'MONO_WEBHOOK_SECRET', label: 'Webhook secret', secret: true },
-    ],
-  },
-  {
-    provider: 'Smile ID',
-    purpose: 'Level 2 NIN check and selfie face match',
-    keys: [
-      { key: 'SMILE_ID_PARTNER_ID', label: 'Partner ID', secret: false, pattern: /^\d+$/ },
-      { key: 'SMILE_ID_API_KEY', label: 'API key', secret: true, description: 'Several keys can be separated by commas while rotating.' },
-      { key: 'SMILE_ID_ENVIRONMENT', label: 'Environment', secret: false, options: ['sandbox', 'production'] },
-    ],
-  },
-  {
-    provider: 'Bytid',
-    purpose: 'Level 2 live selfie + NIN face match (while Smile ID is not set up) and Level 3 address check from the phone',
-    keys: [
-      { key: 'BYTID_API_KEY', label: 'API key', secret: true, pattern: /^uvk_(test|live)_/, description: 'uvk_test_… is the sandbox, uvk_live_… is live (billed). The key alone decides which.' },
-      { key: 'BYTID_WEBHOOK_SECRET', label: 'Webhook signing secret', secret: true, pattern: /^whsec_/, description: 'From the Bytid dashboard webhook endpoint for /api/webhooks/bytid. Finishes checks if a customer closes the page.' },
     ],
   },
   {

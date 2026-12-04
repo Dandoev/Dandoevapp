@@ -308,3 +308,223 @@ export async function getMonthlyInflowKobo(accountId: string, from?: Date | null
   const months = Math.max(1, (end.getTime() - start.getTime()) / (30 * 86_400_000));
   return Math.round(credits.reduce((s, t) => s + t.amount, 0) / months);
 }
+
+// ============================================================
+// Mono Lookup — NIN & House Address Verification
+// Docs: https://docs.mono.co/api/lookup/nin
+//       https://docs.mono.co/api/lookup/house-address
+// ============================================================
+
+const MONO_V3_LOOKUP = 'https://api.withmono.com/v3/lookup';
+const MONO_PROVE_BASE = 'https://api.withmono.com/v1/prove';
+
+export const MONO_DISCO_CODES = [
+  'IKEJA',
+  'EKO',
+  'ABUJA',
+  'IBADAN',
+  'ENUGU',
+  'PH',
+  'JOS',
+  'KADUNA',
+  'KANO',
+  'YOLA',
+  'BENIN',
+  'ABA',
+] as const;
+
+export type MonoDiscoCode = (typeof MONO_DISCO_CODES)[number];
+
+export async function monoEnabled(): Promise<boolean> {
+  return Boolean(await getSetting('MONO_SECRET_KEY'));
+}
+
+async function monoV1V3Fetch<T>(url: string, options: RequestInit = {}): Promise<T> {
+  const monoSecret = await getSetting('MONO_SECRET_KEY');
+  if (!monoSecret) {
+    throw new MonoLookupError('MONO_SECRET_KEY is not configured', 503);
+  }
+  const res = await fetch(url, {
+    ...options,
+    headers: {
+      accept: 'application/json',
+      'Content-Type': 'application/json',
+      'mono-sec-key': monoSecret,
+      ...(options.headers || {}),
+    },
+    signal: options.signal ?? AbortSignal.timeout(20_000),
+  });
+  const json = (await res.json().catch(() => ({}))) as { status?: string; message?: string; data?: T };
+  if (!res.ok || json.status === 'failed') {
+    throw new MonoLookupError(json.message || `Mono request failed with HTTP ${res.status}`, res.status);
+  }
+  return (json.data ?? json) as T;
+}
+
+export interface MonoNinIdentity {
+  first_name?: string;
+  firstname?: string;
+  middle_name?: string;
+  middlename?: string;
+  last_name?: string;
+  surname?: string;
+  full_name?: string;
+  dob?: string;
+  birthdate?: string;
+  date_of_birth?: string;
+  gender?: string;
+  phone_number?: string;
+  telephoneno?: string;
+  email?: string;
+  nin?: string;
+  residence_address?: string;
+  residence_state?: string;
+  residence_town?: string;
+  photo?: string | null;
+}
+
+/** Look up a customer's 11-digit NIN directly via Mono Lookup v3. */
+export async function lookupNin(nin: string, dateOfBirth?: string): Promise<MonoNinIdentity | null> {
+  logger.info({ ninLast4: nin.slice(-4) }, 'Looking up NIN via Mono');
+  try {
+    return await monoV1V3Fetch<MonoNinIdentity>(`${MONO_V3_LOOKUP}/nin`, {
+      method: 'POST',
+      body: JSON.stringify({
+        nin,
+        ...(dateOfBirth ? { date_of_birth: dateOfBirth } : {}),
+      }),
+    });
+  } catch (err) {
+    if (err instanceof MonoLookupError && err.status === 404) return null;
+    throw err;
+  }
+}
+
+export function ninFullName(r: MonoNinIdentity | null | undefined): string {
+  if (!r) return '';
+  if (r.full_name?.trim()) return r.full_name.trim();
+  const first = r.first_name ?? r.firstname;
+  const middle = r.middle_name ?? r.middlename;
+  const last = r.last_name ?? r.surname;
+  return [first, middle, last].filter(Boolean).join(' ').trim();
+}
+
+export function parseMonoRecordDate(value: string | null | undefined): Date | null {
+  if (!value) return null;
+  const v = value.trim();
+  if (/^\d{4}-\d{2}-\d{2}/.test(v)) {
+    const d = new Date(`${v.slice(0, 10)}T00:00:00Z`);
+    return Number.isNaN(d.getTime()) ? null : d;
+  }
+  const dmy = v.match(/^(\d{1,2})[/-](\d{1,2})[/-](\d{4})$/);
+  if (dmy) {
+    const d = new Date(`${dmy[3]}-${dmy[2].padStart(2, '0')}-${dmy[1].padStart(2, '0')}T00:00:00Z`);
+    return Number.isNaN(d.getTime()) ? null : d;
+  }
+  const parsed = new Date(v);
+  return Number.isNaN(parsed.getTime()) ? null : parsed;
+}
+
+export interface MonoAddressResult {
+  verified: boolean;
+  house_address?: string;
+  house_owner?: string;
+  confidence_level?: number;
+  disco_code?: string;
+}
+
+/** Verify a physical Nigerian house address via Mono House Address Lookup. */
+export async function verifyHouseAddress(input: {
+  meterNumber: string;
+  address: string;
+  discoCode: string;
+}): Promise<MonoAddressResult> {
+  logger.info({ discoCode: input.discoCode, meterLast4: input.meterNumber.slice(-4) }, 'Verifying house address via Mono');
+  return monoV1V3Fetch<MonoAddressResult>(`${MONO_V3_LOOKUP}/address`, {
+    method: 'POST',
+    body: JSON.stringify({
+      meter_number: input.meterNumber.trim(),
+      address: input.address.trim(),
+      disco_code: input.discoCode.trim().toUpperCase(),
+    }),
+  });
+}
+
+// ============================================================
+// Mono Prove — End-to-End KYC & Live Selfie Liveness Check
+// Docs: https://docs.mono.co/api/prove/initiate
+// ============================================================
+
+export interface MonoProveInitiateInput {
+  customer: {
+    name: string;
+    phone?: string;
+    address?: string;
+    email?: string;
+    identity?: {
+      type: 'nin' | 'bvn';
+      number: string;
+    };
+  };
+  reference: string;
+  redirectUrl: string;
+  kycLevel?: 'tier_1' | 'tier_2' | 'tier_3' | 'custom';
+  identities?: Array<'bvn' | 'nin' | 'address' | 'passport' | 'drivers_license'>;
+  bankAccounts?: boolean;
+}
+
+export interface MonoProveSession {
+  id?: string;
+  mono_url: string;
+  reference?: string;
+  status?: string;
+}
+
+export interface MonoProveCustomer {
+  id?: string;
+  reference?: string;
+  status?: string;
+  kyc_level?: string;
+  reason?: string;
+  is_blacklisted?: boolean;
+  liveness_passed?: boolean;
+  face_match?: boolean;
+  customer?: {
+    name?: string;
+    first_name?: string;
+    last_name?: string;
+    email?: string;
+    phone?: string;
+    dob?: string;
+    date_of_birth?: string;
+    address?: string;
+  };
+  identities?: {
+    nin?: MonoNinIdentity & { verified?: boolean; number?: string };
+    bvn?: BvnIdentity & { verified?: boolean };
+  };
+}
+
+export async function initiateMonoProve(input: MonoProveInitiateInput): Promise<MonoProveSession> {
+  logger.info({ ref: input.reference, kycLevel: input.kycLevel ?? 'custom' }, 'Initiating Mono Prove session');
+  const payload: Record<string, unknown> = {
+    customer: input.customer,
+    reference: input.reference,
+    redirect_url: input.redirectUrl,
+    kyc_level: input.kycLevel ?? 'custom',
+    bank_accounts: input.bankAccounts ?? false,
+  };
+  if ((input.kycLevel ?? 'custom') === 'custom') {
+    payload.identities = input.identities ?? ['nin'];
+  }
+  return monoV1V3Fetch<MonoProveSession>(`${MONO_PROVE_BASE}/initiate`, {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  });
+}
+
+export async function fetchMonoProveCustomer(reference: string): Promise<MonoProveCustomer> {
+  return monoV1V3Fetch<MonoProveCustomer>(`${MONO_PROVE_BASE}/customers/${encodeURIComponent(reference)}`, {
+    method: 'GET',
+  });
+}

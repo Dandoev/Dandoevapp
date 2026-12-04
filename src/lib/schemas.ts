@@ -29,12 +29,12 @@ export const signinSchema = z.object({
 // ---- Orders ----
 
 export const orderItemSchema = z.object({
-  bikeId: z.string().uuid('Invalid bike ID'),
+  bikeId: z.string().trim().min(1, 'Invalid bike ID').max(100),
   quantity: z.number().int().min(1).max(10).default(1),
 });
 
 export const createOrderSchema = z.object({
-  bikeId: z.string().uuid('Invalid bike ID').optional(),
+  bikeId: z.string().trim().min(1, 'Invalid bike ID').max(100).optional(),
   quantity: z.number().int().min(1).max(10).default(1),
   items: z.array(orderItemSchema).min(1).max(20).optional(),
   paymentMethod: z.enum(['card', 'bank_transfer', 'wallet', 'bnpl']),
@@ -59,7 +59,7 @@ export const createOrderSchema = z.object({
 // ---- Loans / BNPL Application ----
 
 export const createLoanSchema = z.object({
-  bikeId: z.string().uuid('Invalid bike ID'),
+  bikeId: z.string().trim().min(1, 'Invalid bike ID').max(100),
   bikeName: z.string().min(1).max(200).trim(),
   bikePrice: z.number().positive(),
   downPayment: z.number().min(0).default(0),

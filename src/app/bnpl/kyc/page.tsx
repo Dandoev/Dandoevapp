@@ -7,8 +7,7 @@ import { KYC_DOCUMENT_TYPES, NIGERIAN_STATES } from '@/lib/constants';
 import { CheckCircle2 } from 'lucide-react';
 import BvnVerification, { type BvnStatus } from '@/components/bnpl/BvnVerification';
 import DocumentUpload, { type DocState } from '@/components/bnpl/DocumentUpload';
-import SmileIdVerification from '@/components/bnpl/SmileIdVerification';
-import BytidLiveCheck from '@/components/bnpl/BytidLiveCheck';
+import MonoLiveCheck from '@/components/bnpl/MonoLiveCheck';
 import AddressVisit from '@/components/bnpl/AddressVisit';
 
 const BNPL_STEPS = ['KYC Verification', 'Financial', 'Guarantor', 'Loan Terms', 'Submit'];
@@ -41,7 +40,7 @@ type Progress = {
     details: { state: DocState; missing: string[] };
     rider: { state: DocState };
     level1: { state: DocState; bvn: DocState; nin: DocState };
-    level2: { state: DocState; nin: DocState; idDocument: DocState; selfie: DocState; method: 'smile_id' | 'bytid' | 'manual' | null };
+    level2: { state: DocState; nin: DocState; idDocument: DocState; selfie: DocState; method: 'mono' | 'manual' | null };
     level3: { state: DocState; method: 'visit' | 'document' | null };
     kycCompleted?: boolean;
 };
@@ -83,8 +82,7 @@ export default function KYCPage() {
     const [nin, setNin] = useState('');
     const [idType, setIdType] = useState<string>('national_id');
     const [addressType, setAddressType] = useState<string>('utility_bill');
-    const [smileAvailable, setSmileAvailable] = useState(true);
-    const [bytidAvailable, setBytidAvailable] = useState(true);
+    const [monoFaceAvailable, setMonoFaceAvailable] = useState(true);
     const [showManual, setShowManual] = useState(false);
     const [visitAvailable, setVisitAvailable] = useState(true);
     const [showBillUpload, setShowBillUpload] = useState(false);
@@ -217,7 +215,7 @@ export default function KYCPage() {
         router.push('/bnpl/financial');
     };
 
-    const faceCheckAvailable = smileAvailable || bytidAvailable;
+    const faceCheckAvailable = monoFaceAvailable;
     const selectedPlatform = platforms.find(p => p.id === platformId);
     const currentStepMeta = currentIdx < KYC_STEPS.length ? KYC_STEPS[currentIdx] : null;
 
@@ -416,21 +414,12 @@ export default function KYCPage() {
                                     </div>
                                     {faceCheckAvailable && !showManual && (
                                         <>
-                                            {smileAvailable ? (
-                                                <SmileIdVerification
-                                                    nin={nin}
-                                                    state={progress?.level2.method === 'manual' ? 'not_started' : (progress?.level2.state ?? 'not_started')}
-                                                    refresh={() => loadProgress(true)}
-                                                    onUnavailable={() => setSmileAvailable(false)}
-                                                />
-                                            ) : (
-                                                <BytidLiveCheck
-                                                    nin={nin}
-                                                    state={progress?.level2.method === 'manual' ? 'not_started' : (progress?.level2.state ?? 'not_started')}
-                                                    refresh={() => loadProgress(true)}
-                                                    onUnavailable={() => setBytidAvailable(false)}
-                                                />
-                                            )}
+                                            <MonoLiveCheck
+                                                nin={nin}
+                                                state={progress?.level2.method === 'manual' ? 'not_started' : (progress?.level2.state ?? 'not_started')}
+                                                refresh={() => loadProgress(true)}
+                                                onUnavailable={() => setMonoFaceAvailable(false)}
+                                            />
                                             {progress?.level2.state !== 'verified' && (
                                                 <button className="btn btn-ghost btn-sm" style={{ marginTop: '0.75rem' }} onClick={() => setShowManual(true)}>
                                                     Can&apos;t do a selfie check? Upload your ID instead
@@ -518,7 +507,7 @@ export default function KYCPage() {
                                     {(!visitAvailable || showBillUpload) && (
                                         <div className="flex flex-col gap-3">
                                             {visitAvailable && (
-                                                <button className="btn btn-ghost btn-sm" style={{ alignSelf: 'flex-start' }} onClick={() => setShowBillUpload(false)}>← Confirm from home with my phone instead</button>
+                                                <button className="btn btn-ghost btn-sm" style={{ alignSelf: 'flex-start' }} onClick={() => setShowBillUpload(false)}>← Verify with Mono meter lookup instead</button>
                                             )}
                                             <div className="flex flex-col gap-2">
                                                 {ADDRESS_TYPES.map(t => (

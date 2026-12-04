@@ -42,10 +42,10 @@ export const PATCH = withRoles(
         await tx.auditLog.create({
           data: {
             userId: ctx.user.sub,
-            action: action === 'approve' ? 'smile_id_review_approved' : 'smile_id_review_rejected',
+            action: action === 'approve' ? 'mono_prove_review_approved' : 'mono_prove_review_rejected',
             resource: 'smile_id_job',
             resourceId: id,
-            details: `${job.provider === 'bytid' ? 'Bytid' : 'Smile ID'} result for user ${job.userId} ${action === 'approve' ? 'approved' : 'rejected'} after review. ${notes || ''}`.trim(),
+            details: `Mono face check result for user ${job.userId} ${action === 'approve' ? 'approved' : 'rejected'} after review. ${notes || ''}`.trim(),
           },
         });
       });

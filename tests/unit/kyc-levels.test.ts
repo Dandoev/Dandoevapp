@@ -29,7 +29,7 @@ const rider = (status: string, expiresAt: Date | null = future) => ({ platformId
 
 const DETAILS = { firstName: 'Ada', lastName: 'Obi', phone: '+2348031234567', isPhoneVerified: true, dateOfBirth: new Date('1995-01-01'), address: '12 Adeola Street', city: 'Yaba', state: 'Lagos' };
 const setUser = (u: Record<string, any>) => { db.user = { ...DETAILS, bvnVerified: false, ninNumber: null, ninVerified: false, ...u }; };
-const selfieMatched = (provider = 'bytid') => ({ status: 'clear', submittedAt: new Date(), reviewOutcome: null, provider });
+const selfieMatched = (provider = 'mono') => ({ status: 'clear', submittedAt: new Date(), reviewOutcome: null, provider });
 
 beforeEach(() => {
   setUser({});
@@ -96,7 +96,7 @@ describe('Unified KYC: selfie, NIN, and BVN', () => {
     setUser({ ninNumber: 'enc:v1:x', ninVerified: true });
     db.smile = selfieMatched();
     const p = await getKycProgress('u1');
-    expect(p.level2).toMatchObject({ state: 'verified', selfie: 'verified', method: 'bytid' });
+    expect(p.level2).toMatchObject({ state: 'verified', selfie: 'verified', method: 'mono' });
     expect(p.nextStep).toBe('level1');
     expect(p.kycCompleted).toBe(false);
     expect(stageBlockedReason(p, 'level1')).toBeNull();
@@ -119,16 +119,16 @@ describe('Unified KYC: selfie, NIN, and BVN', () => {
     expect(p.kycCompleted).toBe(false);
   });
 
-  it('Smile ID "clear" also counts as the selfie + NIN match', async () => {
+  it('Mono Prove "clear" also counts as the selfie + NIN match', async () => {
     setUser({ bvnVerified: true, ninNumber: 'enc:v1:x', ninVerified: true });
-    db.smile = selfieMatched('smile_id');
+    db.smile = selfieMatched('mono');
     const p = await getKycProgress('u1');
-    expect(p.level2).toMatchObject({ state: 'verified', method: 'smile_id' });
+    expect(p.level2).toMatchObject({ state: 'verified', method: 'mono' });
   });
 
   it('a pending face match counts as submitted (kycCompleted) once address is submitted, but not kycVerified', async () => {
     setUser({ bvnVerified: true, ninVerified: true });
-    db.smile = { status: 'attention', submittedAt: new Date(), reviewOutcome: null, provider: 'bytid' };
+    db.smile = { status: 'attention', submittedAt: new Date(), reviewOutcome: null, provider: 'mono' };
     db.docs = [{ type: 'utility_bill', verificationStatus: 'verified' }];
     const p = await getKycProgress('u1');
     expect(p.level2.state).toBe('pending');
@@ -137,14 +137,14 @@ describe('Unified KYC: selfie, NIN, and BVN', () => {
   });
 
   it('a started-but-unfinished selfie does not count', async () => {
-    db.smile = { status: 'initiated', submittedAt: null, reviewOutcome: null, provider: 'bytid' };
+    db.smile = { status: 'initiated', submittedAt: null, reviewOutcome: null, provider: 'mono' };
     const p = await getKycProgress('u1');
     expect(p.level2.state).toBe('not_started');
   });
 
   it('a failed face match shows as rejected; a plain selfie photo then waits', async () => {
     setUser({ ninNumber: 'enc:v1:x', ninVerified: true });
-    db.smile = { status: 'block', submittedAt: new Date(), reviewOutcome: null, provider: 'bytid' };
+    db.smile = { status: 'block', submittedAt: new Date(), reviewOutcome: null, provider: 'mono' };
     expect((await getKycProgress('u1')).level2.state).toBe('rejected');
 
     db.docs = [{ type: 'selfie', verificationStatus: 'pending' }];
@@ -168,7 +168,7 @@ describe('Unified KYC: proof of address completes KYC', () => {
     expect(p.nextStep).toBe('complete');
   });
 
-  it('a clean Bytid address check also completes full KYC', async () => {
+  it('a clean Mono address check also completes full KYC', async () => {
     db.address = { status: 'verified', isFlagged: false, reviewOutcome: null };
     const p = await getKycProgress('u1');
     expect(p.kycCompleted).toBe(true);

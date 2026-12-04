@@ -6,8 +6,8 @@ import { useEffect } from 'react';
 const ALLOWED = ['kyc-selfie-done', 'bank-linked', 'kyc-address-done', 'direct-debit-done'];
 
 /**
- * A provider (e.g. Bytid's live selfie page) sends the customer here when they finish.
- * In the app, the in-app browser closes as soon as we hand over to dandoev://.
+ * Mono Prove or Mono Connect sends the customer here when they finish in the app.
+ * The in-app browser closes as soon as we hand over to dandoev://.
  */
 export default function AppReturnPage() {
   useEffect(() => {

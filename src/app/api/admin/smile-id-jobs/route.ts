@@ -9,8 +9,8 @@ const STATUSES: SmileIdJobStatus[] = ['attention', 'block', 'clear', 'error', 'i
 
 /**
  * GET /api/admin/smile-id-jobs?status=attention
- * Automatic face check results (Smile ID or Bytid) that need a person:
- * medium risk, a borderline face match, or a name / date of birth mismatch.
+ * Automatic Mono Prove face + NIN check results that need a person:
+ * borderline face match, or a name / date of birth mismatch.
  */
 export const GET = withRoles(['super_admin', 'compliance_officer'], async (req: NextRequest, ctx: ApiContext) => {
   const param = new URL(req.url).searchParams.get('status') || 'attention';

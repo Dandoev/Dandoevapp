@@ -2,9 +2,8 @@ import { NextRequest, NextResponse } from 'next/server';
 import { z } from 'zod';
 import { withAuth, withValidation, type ApiContext } from '@/lib/api-handler';
 import { checkRateLimit, rateLimitResponse } from '@/lib/rate-limiter';
-import { getKycProgress, stageBlockedReason } from '@/lib/kyc-levels';
-import { bytidConfig, bytidReference, createAddressLink, BytidError } from '@/lib/bytid';
-import { syncAddressLink } from '@/lib/bytid-address';
+import { MONO_DISCO_CODES, monoEnabled, MonoLookupError, verifyHouseAddress } from '@/lib/mono';
+import { geocodeAddress } from '@/lib/address-check';
 import prisma from '@/lib/prisma';
 import logger from '@/lib/logger';
 
@@ -18,161 +17,187 @@ const addressSchema = z.object({
   city: text(80),
   lga: z.string().trim().max(80).optional(),
   state: text(40),
-  consent: z.literal(true, { message: 'Please agree to the address check' }),
+  meterNumber: z.string().trim().min(6, 'Enter a valid electricity meter number').max(30),
+  discoCode: z.enum(MONO_DISCO_CODES),
+  consent: z.literal(true, { message: 'Please agree to verify your address with Mono' }),
 });
 
 type Context = ApiContext & { validatedBody: z.infer<typeof addressSchema> };
 
 type Row = {
-  id: string; status: string; buildingNumber: string; street: string; city: string; state: string;
-  createdAt: Date; completedAt: Date | null; reviewOutcome: string | null; linkUrl: string | null; linkExpiresAt: Date | null;
+  id: string;
+  status: string;
+  buildingNumber: string;
+  street: string;
+  city: string;
+  state: string;
+  providerId: string | null;
+  referenceId: string | null;
+  isFlagged: boolean;
+  agentNotes: string[];
+  createdAt: Date;
+  completedAt: Date | null;
+  reviewOutcome: string | null;
 };
 
 function publicView(v: Row) {
-  const linkOpen = v.status === 'requested' && !!v.linkUrl && (!v.linkExpiresAt || v.linkExpiresAt > new Date());
   return {
     id: v.id,
     status: v.status,
     reviewOutcome: v.reviewOutcome,
+    isFlagged: v.isFlagged,
+    discoCode: v.providerId,
+    meterLast4: v.referenceId,
+    notes: v.agentNotes,
     address: `${v.buildingNumber} ${v.street}, ${v.city}, ${v.state}`,
     requestedAt: v.createdAt.toISOString(),
     completedAt: v.completedAt?.toISOString() ?? null,
-    // The link is only for the customer, and only while it can still be used.
-    linkUrl: linkOpen ? v.linkUrl : null,
-    linkExpiresAt: linkOpen ? v.linkExpiresAt?.toISOString() ?? null : null,
   };
 }
 
 /**
- * GET /api/kyc/address — is the address check available, and the customer's latest request.
- * An open request is refreshed from Bytid, in case its webhook hasn't arrived yet.
+ * GET /api/kyc/address — whether Mono address verification is available, DisCo list, and latest check.
  */
-export const GET = withAuth(async (req: NextRequest, ctx: ApiContext) => {
-  const log = logger.child({ requestId: ctx.requestId, route: 'kyc/address', userId: ctx.user.sub });
-  const cfg = await bytidConfig();
-  let latest = await prisma.addressVerification.findFirst({ where: { userId: ctx.user.sub }, orderBy: { createdAt: 'desc' } });
-
-  if (cfg.enabled && latest?.status === 'requested' && latest.provider === 'bytid' && latest.providerId) {
-    try {
-      const { changed } = await syncAddressLink(latest.id, log);
-      if (changed) latest = await prisma.addressVerification.findUnique({ where: { id: latest.id } });
-    } catch (error: any) {
-      log.warn({ error: error.message }, 'Could not refresh address link');
-    }
-  }
-  return NextResponse.json({ success: true, data: { enabled: cfg.enabled, latest: latest ? publicView(latest) : null } });
+export const GET = withAuth(async (_req: NextRequest, ctx: ApiContext) => {
+  const [enabled, latest] = await Promise.all([
+    monoEnabled(),
+    prisma.addressVerification.findFirst({ where: { userId: ctx.user.sub }, orderBy: { createdAt: 'desc' } }),
+  ]);
+  return NextResponse.json({
+    success: true,
+    data: {
+      enabled,
+      discoCodes: MONO_DISCO_CODES,
+      latest: latest ? publicView(latest) : null,
+    },
+  });
 });
 
 /**
- * POST /api/kyc/address — create a Bytid address link. The customer opens it on their phone
- * while at home; it checks the address exists and records where the phone is.
+ * POST /api/kyc/address — verify customer's physical house address with Mono House Address Lookup.
  */
 export const POST = withAuth(
-  withValidation(addressSchema, async (req: NextRequest, ctx: Context) => {
+  withValidation(addressSchema, async (_req: NextRequest, ctx: Context) => {
     const userId = ctx.user.sub;
-    const address = ctx.validatedBody;
+    const input = ctx.validatedBody;
     const log = logger.child({ requestId: ctx.requestId, route: 'kyc/address', userId });
 
-    const cfg = await bytidConfig();
-    if (!cfg.enabled) {
-      return NextResponse.json({ error: 'The address check is not available right now. Please upload a utility bill instead.' }, { status: 503 });
-    }
-
-    const blocked = stageBlockedReason(await getKycProgress(userId), 'level3');
-    if (blocked) return NextResponse.json({ error: blocked, code: 'STAGE_LOCKED' }, { status: 412 });
-
-    const open = await prisma.addressVerification.findFirst({
-      where: {
-        userId,
-        OR: [
-          { status: 'requested', linkExpiresAt: { gt: new Date() } },
-          { status: 'verified', reviewOutcome: { not: 'rejected' } },
-        ],
-      },
-      select: { status: true },
-    });
-    if (open) {
+    if (!(await monoEnabled())) {
       return NextResponse.json(
-        { error: open.status === 'requested' ? 'You already have an address link. Open it from home to finish.' : 'Your address is already verified.' },
-        { status: 409 }
+        { error: 'Mono address verification is not available right now. Please upload a utility bill instead.' },
+        { status: 503 }
       );
     }
-    // An expired open link no longer counts.
-    await prisma.addressVerification.updateMany({
-      where: { userId, status: 'requested' },
-      data: { status: 'unable_to_verify', linkUrl: null, completedAt: new Date() },
-    });
 
-    // Each link is billed by Bytid.
-    const rl = await checkRateLimit(`address-check:${userId}`, { maxRequests: 3, windowSeconds: 7 * 86_400 });
+    const alreadyVerified = await prisma.addressVerification.findFirst({
+      where: { userId, status: 'verified', reviewOutcome: { not: 'rejected' } },
+      select: { id: true },
+    });
+    if (alreadyVerified) {
+      return NextResponse.json({ error: 'Your home address is already verified.' }, { status: 409 });
+    }
+
+    const rl = await checkRateLimit(`address-check:${userId}`, { maxRequests: 5, windowSeconds: 7 * 86_400 });
     if (!rl.allowed) return rateLimitResponse(rl);
 
-    const user = await prisma.user.findUnique({ where: { id: userId }, select: { firstName: true, lastName: true } });
-    if (!user) return NextResponse.json({ error: 'Account profile not found' }, { status: 404 });
+    const fullLine = [
+      input.flatNumber ? `Flat ${input.flatNumber}` : null,
+      `${input.buildingNumber} ${input.street}`,
+      input.city,
+      input.state,
+    ]
+      .filter(Boolean)
+      .join(', ');
 
     const record = await prisma.addressVerification.create({
       data: {
         userId,
-        provider: 'bytid',
-        flatNumber: address.flatNumber || null,
-        buildingNumber: address.buildingNumber,
-        street: address.street,
-        landmark: address.landmark || null,
-        city: address.city,
-        lga: address.lga || null,
-        state: address.state,
+        provider: 'mono',
+        providerId: input.discoCode,
+        referenceId: input.meterNumber.slice(-4),
+        flatNumber: input.flatNumber || null,
+        buildingNumber: input.buildingNumber,
+        street: input.street,
+        landmark: input.landmark || null,
+        city: input.city,
+        lga: input.lga || null,
+        state: input.state,
       },
     });
 
     try {
-      const appUrl = (process.env.NEXT_PUBLIC_APP_URL || '').replace(/\/+$/, '');
-      const line = [address.flatNumber && `Flat ${address.flatNumber}`, `${address.buildingNumber} ${address.street}`, address.city]
-        .filter(Boolean)
-        .join(', ');
-      const link = await createAddressLink({
-        address: line,
-        state: address.state,
-        lga: address.lga,
-        customerName: `${user.firstName} ${user.lastName}`.trim(),
-        reference: bytidReference('l3', record.id),
-        redirectUrl: `${appUrl}/bnpl/kyc?address=done`,
+      const res = await verifyHouseAddress({
+        meterNumber: input.meterNumber,
+        address: fullLine,
+        discoCode: input.discoCode,
       });
-      if (!link.url) throw new BytidError('Bytid did not return an address link', 502);
+
+      const verified = Boolean(res.verified);
+      const flagged = verified && res.confidence_level === 0;
+      const status = verified ? 'verified' : 'not_verified';
+      const notes = [
+        res.house_address ? `Matched address: ${res.house_address}` : null,
+        res.house_owner ? `Meter owner: ${res.house_owner}` : null,
+        res.disco_code ? `DisCo: ${res.disco_code}` : null,
+        res.confidence_level !== undefined ? `Confidence: ${res.confidence_level}` : null,
+      ].filter((x): x is string => Boolean(x));
+
+      let coords: { lat: number; lng: number } | null = null;
+      if (verified) {
+        const geo = await geocodeAddress(`${fullLine}, Nigeria`).catch(() => null);
+        if (geo) coords = { lat: geo.latitude, lng: geo.longitude };
+      }
 
       const updated = await prisma.$transaction(async (tx) => {
         const v = await tx.addressVerification.update({
           where: { id: record.id },
           data: {
-            providerId: link.id,
-            taskStatus: link.status ?? null,
-            linkUrl: link.url,
-            linkExpiresAt: link.expires_at ? new Date(link.expires_at) : new Date(Date.now() + 72 * 3600_000),
+            status,
+            taskStatus: verified ? 'verified' : 'not_verified',
+            isFlagged: flagged,
+            agentNotes: notes,
+            ...(coords ? { agentLatitude: coords.lat, agentLongitude: coords.lng } : {}),
+            completedAt: new Date(),
           },
         });
-        // Keep the profile address in step with the one being verified.
         await tx.user.update({
           where: { id: userId },
           data: {
-            address: [address.flatNumber, address.buildingNumber, address.street].filter(Boolean).join(' '),
-            city: address.city,
-            state: address.state,
+            address: [input.flatNumber, input.buildingNumber, input.street].filter(Boolean).join(' '),
+            city: input.city,
+            state: input.state,
           },
         });
+        if (verified && !flagged && coords) {
+          await tx.locationCheckpoint.create({
+            data: { userId, source: 'home_address', latitude: coords.lat, longitude: coords.lng },
+          });
+        }
         await tx.auditLog.create({
           data: {
             userId,
-            action: 'address_check_requested',
+            action: `address_check_${status}`,
             resource: 'address_verification',
             resourceId: record.id,
-            details: `Bytid address link created for ${address.city}, ${address.state}.`,
+            details: `Mono address check (${input.discoCode}, meter ending ${input.meterNumber.slice(-4)}): ${status}.`,
           },
         });
         return v;
       });
 
-      log.info({ verificationId: record.id, providerId: link.id }, 'Address link created');
+      if (!verified) {
+        return NextResponse.json(
+          {
+            error: 'Mono could not confirm this meter number and address. Check your details or upload a utility bill.',
+            data: publicView(updated),
+          },
+          { status: 422 }
+        );
+      }
+
+      log.info({ verificationId: record.id, status, flagged }, 'Mono address verified');
       return NextResponse.json(
-        { success: true, message: 'Open the link on your phone while you are at home to confirm your address.', data: publicView(updated) },
+        { success: true, message: 'Home address verified with Mono.', data: publicView(updated) },
         { status: 201 }
       );
     } catch (error: any) {
@@ -180,11 +205,12 @@ export const POST = withAuth(
         where: { id: record.id },
         data: { status: 'error', failureReason: String(error.message).slice(0, 500), completedAt: new Date() },
       });
-      log.error({ error: error.message, code: error instanceof BytidError ? error.code : undefined }, 'Address link failed');
-      if (error instanceof BytidError && error.status === 400) {
-        return NextResponse.json({ error: 'Please check the address details and try again.' }, { status: 400 });
-      }
-      return NextResponse.json({ error: 'We could not start the address check. Please try again, or upload a utility bill instead.' }, { status: 502 });
+      log.error({ error: error.message }, 'Mono address verification failed');
+      const status = error instanceof MonoLookupError && error.status >= 400 && error.status < 500 ? 400 : 502;
+      return NextResponse.json(
+        { error: error.message || 'We could not verify your address right now. Please try again or upload a utility bill.' },
+        { status }
+      );
     }
   })
 );

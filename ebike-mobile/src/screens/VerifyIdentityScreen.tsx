@@ -116,7 +116,7 @@ export default function VerifyIdentityScreen() {
                 number="Step 5"
                 icon={Home}
                 title="Proof of address"
-                subtitle={started(k.level3.state) ? 'Address proof submitted' : 'Verify your address with a utility bill or bank statement'}
+                subtitle={started(k.level3.state) ? 'Address proof submitted' : 'Verify your address via Mono meter lookup or a utility bill'}
                 state={k.level3.state}
                 onPress={() => nav.push('KycLevel3', bike ? { bike } : undefined)}
               />

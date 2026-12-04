@@ -1,35 +1,29 @@
 import { describe, expect, it } from 'vitest';
-import { lookupNameMatches, lookupFullName, parseRecordDate, type BytidLookupResult } from '@/lib/bytid';
+import { namesMatch } from '@/lib/bvn-matching';
+import { ninFullName, parseMonoRecordDate, type MonoNinIdentity } from '@/lib/mono';
 import { isPlaceholderEmail, maskEmail, placeholderEmail, signupTarget } from '@/lib/signup-verification';
 
-const rec = (data: BytidLookupResult['data'], field_matches: BytidLookupResult['field_matches'] = null, status: BytidLookupResult['status'] = 'verified'): BytidLookupResult =>
-  ({ id: 'x', status, data, field_matches });
+describe('Mono NIN lookup helpers', () => {
+  it('builds full name from Mono NIN fields', () => {
+    const rec: MonoNinIdentity = { first_name: 'ADAEZE', middle_name: 'TEST', last_name: 'OKAFOR' };
+    expect(ninFullName(rec)).toBe('ADAEZE TEST OKAFOR');
+  });
 
-describe('lookupNameMatches', () => {
-  it("trusts Bytid's own first and last name match", () => {
-    expect(lookupNameMatches(rec({}, { first_name: true, last_name: true }), 'Ada', 'Okafor')).toBe(true);
+  it('supports surname/firstname aliases from NIMC/Mono', () => {
+    const rec: MonoNinIdentity = { firstname: 'Adaeze', middlename: 'Chioma', surname: 'Okafor' };
+    expect(ninFullName(rec)).toBe('Adaeze Chioma Okafor');
+    expect(namesMatch({ firstName: 'Adaeze', lastName: 'Okafor' }, { first_name: rec.firstname, middle_name: rec.middlename, last_name: rec.surname })).toBe(true);
   });
-  it('accepts names in a different order on the record', () => {
-    expect(lookupNameMatches(rec({ full_name: 'OKAFOR ADAEZE CHIOMA' }), 'Adaeze', 'Okafor')).toBe(true);
-  });
-  it('rejects someone else', () => {
-    expect(lookupNameMatches(rec({ full_name: 'JOHN ADEBAYO' }), 'Adaeze', 'Okafor')).toBe(false);
-  });
-  it('needs both names, not just a shared surname', () => {
-    expect(lookupNameMatches(rec({ full_name: 'EMEKA OKAFOR' }), 'Adaeze', 'Okafor')).toBe(false);
-  });
-  it('never matches a record that was not found', () => {
-    expect(lookupNameMatches(rec({ full_name: 'ADAEZE OKAFOR' }, null, 'not_found'), 'Adaeze', 'Okafor')).toBe(false);
-  });
-  it('builds the full name from parts', () => {
-    expect(lookupFullName(rec({ first_name: 'ADAEZE', middle_name: 'TEST', last_name: 'OKAFOR' }))).toBe('ADAEZE TEST OKAFOR');
+
+  it('rejects mismatched person', () => {
+    expect(namesMatch({ firstName: 'Adaeze', lastName: 'Okafor' }, { first_name: 'John', last_name: 'Adebayo' })).toBe(false);
   });
 });
 
-describe('parseRecordDate', () => {
-  it('reads "15-Jan-1990"', () => expect(parseRecordDate('15-Jan-1990')?.toISOString().slice(0, 10)).toBe('1990-01-15'));
-  it('reads ISO dates', () => expect(parseRecordDate('1990-01-15')?.toISOString().slice(0, 10)).toBe('1990-01-15'));
-  it('returns null for junk', () => expect(parseRecordDate('soon')).toBeNull());
+describe('parseMonoRecordDate', () => {
+  it('reads ISO dates', () => expect(parseMonoRecordDate('1990-01-15')?.toISOString().slice(0, 10)).toBe('1990-01-15'));
+  it('reads DD-MM-YYYY', () => expect(parseMonoRecordDate('15-01-1990')?.toISOString().slice(0, 10)).toBe('1990-01-15'));
+  it('returns null for junk', () => expect(parseMonoRecordDate('soon')).toBeNull());
 });
 
 describe('sign-up helpers', () => {

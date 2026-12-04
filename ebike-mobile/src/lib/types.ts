@@ -182,7 +182,7 @@ export type KycProgress = {
   details: { state: StepState; missing: string[] };
   rider: { state: StepState; platforms: { platform: string; state: StepState; expiresAt: string | null; rejectionReason: string | null }[] };
   level1: { state: StepState; bvn: StepState; nin: StepState };
-  level2: { state: StepState; nin: StepState; idDocument: StepState; selfie: StepState; method: 'smile_id' | 'bytid' | 'manual' | null };
+  level2: { state: StepState; nin: StepState; idDocument: StepState; selfie: StepState; method: 'mono' | 'manual' | null };
   level3: { state: StepState; method: 'visit' | 'document' | null };
   verifiedLevel: 0 | 1 | 2 | 3;
   kycCompleted?: boolean;

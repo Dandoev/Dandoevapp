@@ -2,11 +2,8 @@ import { NextResponse } from 'next/server';
 
 /**
  * POST /api/kyc/initiate — DISABLED.
- *
- * This created sessions with a fictional "MockIdentity" provider and saved fake
- * document links. KYC now runs through /api/kyc/status and the real providers
- * (Mono for BVN, Smile ID for NIN and selfie, Bytid for the live selfie fallback and proof of address).
+ * KYC now runs exclusively through Mono (/api/kyc/bvn/*, /api/kyc/level1, /api/kyc/mono/liveness, /api/kyc/address).
  */
 export async function POST() {
-  return NextResponse.json({ error: 'This endpoint has been retired. Use the identity verification steps instead.' }, { status: 410 });
+  return NextResponse.json({ error: 'This endpoint has been retired. Use the Mono verification steps instead.' }, { status: 410 });
 }

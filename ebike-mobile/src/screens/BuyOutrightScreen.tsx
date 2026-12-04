@@ -152,7 +152,7 @@ export default function BuyOutrightScreen() {
     <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
       <Screen
         scroll
-        topBar={<TopBar title="Pay in full" onBack={nav.back} />}
+        topBar={<TopBar title="Outright payment" onBack={nav.back} />}
         footer={stage === 'waiting'
           ? <><Button title="I've paid" onPress={verify} loading={busy} /><Button variant="text" icon={ExternalLink} title="Open checkout again" onPress={() => url && Linking.openURL(url)} /></>
           : <Button title={delivery === 'home' && !form.state ? 'Continue' : `Pay ${naira(total)}`} onPress={pay} loading={busy} />}
@@ -198,9 +198,9 @@ export default function BuyOutrightScreen() {
           </Card>
 
           {stage === 'waiting' ? (
-            <T v="body" style={{ marginTop: 20, textAlign: 'center' }}>Finish paying in the Paystack page that opened, then come back and tap “I’ve paid”.</T>
+            <T v="body" style={{ marginTop: 20, textAlign: 'center' }}>Finish paying in the Paystack page that opened, then come back and tap “I’ve paid” to verify.</T>
           ) : (
-            <Note icon={ShieldCheck} iconColor={c.pos}>You'll pay on Paystack's secure page by card, bank transfer or USSD. DandoEV never sees your card details.</Note>
+            <Note icon={ShieldCheck} iconColor={c.pos}>No KYC needed for outright payment. Pay in full on Paystack by bank transfer, card or USSD, then verify your payment.</Note>
           )}
         </Pad>
       </Screen>

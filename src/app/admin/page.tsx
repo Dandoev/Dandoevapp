@@ -1325,7 +1325,7 @@ export default function AdminDashboard() {
                                     </div>
                                     <div className="flex gap-2" style={{ alignItems: 'flex-start' }}>
                                         <button className="btn btn-success btn-sm" onClick={() => {
-                                            if (confirm(`Approve Level 2 for ${j.customer.name}?`)) reviewSmile(j.id, 'approve');
+                                            if (confirm(`Approve face check for ${j.customer.name}?`)) reviewSmile(j.id, 'approve');
                                         }}>Approve</button>
                                         <button className="btn btn-danger btn-sm" onClick={() => {
                                             const notes = prompt('Reason for rejecting:');

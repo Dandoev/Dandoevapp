@@ -10,7 +10,7 @@ import { useLoanTerms } from '@/lib/use-loan-terms';
 import { useSelectedBike } from '@/lib/catalogue';
 import { Bike, AlertTriangle } from 'lucide-react';
 
-const BNPL_STEPS = ['Rider', 'Personal Info', 'Identity (KYC)', 'Financial', 'Guarantor', 'Loan Terms', 'Submit'];
+const BNPL_STEPS = ['KYC Verification', 'Financial', 'Guarantor', 'Loan Terms', 'Submit'];
 /**
  * Ask the browser for the applicant's location once. Resolves to undefined if
  * they decline, the device can't tell, or it takes too long — never blocks submission.
@@ -46,7 +46,14 @@ export default function LoanTermsPage() {
     const router = useRouter();
     const { data: selectedBike, loading: bikeLoading } = useSelectedBike();
     const { terms } = useLoanTerms();
-    const [chosenTenure, setSelectedTenure] = useState<number | null>(null);
+    const [chosenTenure, setSelectedTenure] = useState<number | null>(() => {
+        try {
+            const saved = JSON.parse(sessionStorage.getItem('bnpl_data') || '{}');
+            return typeof saved.selectedTenure === 'number' ? saved.selectedTenure : null;
+        } catch {
+            return null;
+        }
+    });
     const selectedTenure = chosenTenure && terms.tenureOptions.includes(chosenTenure) ? chosenTenure : terms.defaultTenure;
     const frequency = frequencyOf(terms.repaymentIntervalDays);
     const [accepted, setAccepted] = useState(false);
@@ -86,13 +93,13 @@ export default function LoanTermsPage() {
                     <Link href="/bnpl/guarantor" style={{ color: 'var(--gray-600)', fontSize: '1.25rem' }}>←</Link>
                     <div>
                         <div style={{ fontFamily: 'var(--font-display)', fontWeight: 700, fontSize: 'var(--text-lg)' }}>Loan Terms</div>
-                        <div style={{ fontSize: 'var(--text-xs)', color: 'var(--gray-500)' }}>Step 6 of 7</div>
+                        <div style={{ fontSize: 'var(--text-xs)', color: 'var(--gray-500)' }}>Step 4 of 5</div>
                     </div>
                 </div>
             </nav>
 
             <div className="container-sm" style={{ padding: '1.5rem 1rem' }}>
-                <Stepper current={5} />
+                <Stepper current={3} />
                 <h1 style={{ fontSize: 'var(--text-2xl)', fontWeight: 800, marginBottom: '1.5rem' }}>Review Loan Terms</h1>
 
                 {/* Bike Summary */}

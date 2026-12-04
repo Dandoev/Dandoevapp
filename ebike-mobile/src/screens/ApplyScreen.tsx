@@ -10,7 +10,7 @@ import { font, useTheme } from '../theme';
 import { useFocusEffect, useNav, useParams } from '../navigation';
 import { api } from '../lib/api';
 import { missingDetails } from '../lib/profileCheck';
-import { allowanceText, levelNeeded } from '../lib/kycLimits';
+import { isKycDone, nextScreenFor } from '../lib/kycLimits';
 import type { KycProgress, Me } from '../lib/types';
 import { captureLocationOnce } from '../lib/location';
 import { BNPL, everyLabel, quotePlan } from '../lib/bnpl';
@@ -39,7 +39,7 @@ type Guarantor = { fullName: string; phone: string; email: string; relationship:
 type Finance = { method: '' | 'mono' | 'manual'; bankName: string; bankCode: string; bankAccountNumber: string; bankAccountName: string };
 const STEP_TITLES = ['Bank account', 'Guarantors', 'Review & submit'];
 
-type Gate = 'loading' | 'ok' | 'level' | 'profile';
+type Gate = 'loading' | 'ok' | 'kyc' | 'profile';
 
 /**
  * 3.21–3.23 Loan application. Steps 2–4 of the purchase flow (step 1 is Choose a plan).
@@ -77,12 +77,11 @@ export default function ApplyScreen() {
       setMe(u);
       setKyc(k);
       if (missingDetails(u).length) setGate('profile');
-      // Each verification level allows a certain amount and number of bikes: does this plan fit?
-      else if (k && k.limits && (() => { const need = levelNeeded(k.limits, Number(bike.price)); return need === null || k.verifiedLevel < need; })()) setGate('level');
+      else if (k && !isKycDone(k)) setGate('kyc');
       else setGate('ok'); // the server checks again on submit
     });
-  // Coming back from "About you" or "Verify your account": check again.
-  useFocusEffect(() => { if (gate === 'profile' || gate === 'level') check(); });
+  // Coming back from "About you" or "KYC Verification": check again.
+  useFocusEffect(() => { if (gate === 'profile' || gate === 'kyc') check(); });
   useEffect(() => {
     check();
     // Back after the app was closed: the account number wasn't kept, so pick up on the bank step.
@@ -172,25 +171,15 @@ export default function ApplyScreen() {
       </Screen>
     );
   }
-  if (gate === 'level' && kyc) {
-    const need = levelNeeded(kyc.limits, Number(bike.price));
-    const needed = kyc.limits.limits.find(l => l.level === need);
+  if (gate === 'kyc' && kyc) {
+    const next = nextScreenFor(kyc, bike);
     return (
       <Screen topBar={<TopBar onBack={nav.back} />}
-        footer={need ? <Button title={`Verify to Level ${need}`} onPress={() => nav.push('VerifyIdentity')} /> : <Button title="Choose another bike" onPress={nav.back} />}>
+        footer={<Button title="Complete KYC" onPress={() => next ? (nav.push as any)(next.name, next.params) : nav.push('VerifyIdentity', { bike })} />}>
         <Pad style={{ paddingTop: 32 }}>
-          <StatusHeader icon={Fingerprint} title={need ? `This plan needs Level ${need}` : "We can't lend this much yet"}>
-            {need
-              ? `${bike.name} on this plan is ${naira(Number(bike.price))}. ${kyc.verifiedLevel ? `You're on Level ${kyc.verifiedLevel}.` : "You haven't verified yet."} Finish Level ${need} and come back: your plan is kept.`
-              : kyc.limits.open.bikes ? 'You have the most bikes on plans we allow. Finish a plan first.' : 'This bike costs more than the highest level allows. Choose a cheaper bike.'}
+          <StatusHeader icon={Fingerprint} title="Complete your KYC first">
+            {`To apply for ${bike.name} on Buy Now, Pay Later, please complete your KYC verification first. Your plan choice is kept.`}
           </StatusHeader>
-          {needed ? (
-            <Group style={{ marginTop: 24 }}>
-              {kyc.verifiedLevel ? <Cell icon={CircleCheck} tone="pos" title={`Level ${kyc.verifiedLevel} (you)`} subtitle={allowanceText(kyc.limits.current)} /> : null}
-              <Cell icon={ShieldCheck} tone="neu" title={`Level ${needed.level}`} subtitle={`${allowanceText(needed)}
-Needs: ${needed.needs.toLowerCase()}`} />
-            </Group>
-          ) : null}
         </Pad>
       </Screen>
     );

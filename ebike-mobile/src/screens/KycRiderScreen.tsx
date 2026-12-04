@@ -4,23 +4,20 @@ import { Lightbulb } from 'lucide-react-native';
 import { Button, ErrorState, Field, Note, Pad, Screen, Skeleton, T, TopBar } from '../components/ui';
 import { Select } from '../components/Select';
 import { ChoiceTile, PhotoSlot, StepDots } from '../components/kyc';
-import { useNav } from '../navigation';
+import { useNav, useParams } from '../navigation';
 import { api, apiForm } from '../lib/api';
 import { useAsync } from '../lib/useAsync';
+import { advanceKyc } from '../lib/kycLimits';
 import { choosePhoto, Photo } from '../lib/photo';
 import type { RiderPlatform } from '../lib/types';
 
-/**
- * Level 1 · Your work (steps 2–3 of 3; step 1 is your details). Very simple on purpose:
- *   2. Tap the company you ride for.
- *   3. Choose the month you started, and add a screenshot of your dashboard work activity.
- * Then: "Level 1 done" with what the rider can do now.
- */
 const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
 const YEARS = Array.from({ length: 12 }, (_, i) => String(new Date().getFullYear() - i));
 
 export default function KycRiderScreen() {
   const nav = useNav();
+  const params = useParams<'KycRider'>();
+  const bike = params?.bike;
   const q = useAsync(() => api<{ data: RiderPlatform[] }>('/api/rider-platforms').then(r => r.data));
   const [step, setStep] = useState<0 | 1>(0);
   const [month, setMonth] = useState('');
@@ -49,7 +46,7 @@ export default function KycRiderScreen() {
       form.append('startedAt', startedAt);
       form.append('activityScreenshot', { uri: activity.uri, name: activity.name, type: activity.type } as any);
       await apiForm('/api/rider-verification', form);
-      nav.replace('KycLevelDone', { level: 1 });
+      await advanceKyc(nav.replace, bike);
     } catch (e: any) {
       Alert.alert("Couldn't send", e.message);
     } finally {
@@ -59,10 +56,10 @@ export default function KycRiderScreen() {
 
   if (step === 0) {
     return (
-      <Screen topBar={<TopBar title="Level 1 · Your work" onBack={nav.back} />}
+      <Screen topBar={<TopBar title="KYC · Your work" onBack={nav.back} />}
         footer={<Button title="Continue" disabled={!platform} onPress={() => setStep(1)} />}>
         <Pad>
-          <StepDots total={3} current={1} />
+          <StepDots total={5} current={1} />
           <T v="title1">Which company do you ride for?</T>
           <T v="body" style={{ marginTop: 8, marginBottom: 20 }}>Tap one. If you ride for more than one, pick the one you use most.</T>
           {q.loading && !q.data ? (
@@ -84,10 +81,10 @@ export default function KycRiderScreen() {
 
   return (
     <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
-      <Screen topBar={<TopBar title="Level 1 · Your work" onBack={() => setStep(0)} />}
+      <Screen topBar={<TopBar title="KYC · Your work" onBack={() => setStep(0)} />}
         footer={<Button title="Send" loading={sending} disabled={!activity || !month || !year} onPress={submit} />}>
         <Pad>
-          <StepDots total={3} current={2} />
+          <StepDots total={5} current={1} />
           <T v="title1">Your work with {platform?.name}</T>
           <T v="body" style={{ marginTop: 8, marginBottom: 20 }}>When did you start, and what does your dashboard show?</T>
           <T v="callout" style={{ marginBottom: 8 }}>When did you start?</T>

@@ -6,17 +6,20 @@ import { font, useTheme } from '../theme';
 import { useFocusEffect } from '../navigation';
 import { PhotoSlot, StepDots } from '../components/kyc';
 import { Select, STATES } from '../components/Select';
-import { useNav } from '../navigation';
+import { useNav, useParams } from '../navigation';
 import { api } from '../lib/api';
+import { advanceKyc } from '../lib/kycLimits';
 import { choosePhoto } from '../lib/photo';
 import type { KycOverview } from '../lib/types';
 
 /**
- * Level 3: where you live. Type the address, then add a photo of a bill that shows it.
+ * Proof of address: type the address, then add a photo of a bill that shows it.
  * The bill is read automatically: name, address and date (last 3 months).
  */
 export default function KycLevel3Screen() {
   const nav = useNav();
+  const params = useParams<'KycLevel3'>();
+  const bike = params?.bike;
   const c = useTheme();
   // 0 = only when sign-up didn't save an address (older accounts); normally straight to the bill.
   const [step, setStep] = useState<'loading' | 0 | 1 | 2>('loading');
@@ -60,7 +63,7 @@ export default function KycLevel3Screen() {
         method: 'POST', body: { base64: p.base64, type: 'utility_bill', address: address.trim(), state },
       });
       if (r.data.verificationStatus === 'rejected') setMessage(r.data.rejectionReason || "We couldn't accept this photo. Take it again.");
-      else if (r.data.verificationStatus === 'verified') nav.replace('KycLevelDone', { level: 3 });
+      else if (r.data.verificationStatus === 'verified') await advanceKyc(nav.replace, bike);
       else setStep(2);
     } catch (e: any) {
       setMessage(e.message);
@@ -75,10 +78,10 @@ export default function KycLevel3Screen() {
 
   if (step === 2) {
     return (
-      <Screen topBar={<TopBar />} footer={<Button title="Back to my account" onPress={nav.back} />}>
+      <Screen topBar={<TopBar />} footer={<Button title="Continue" onPress={() => advanceKyc(nav.replace, bike)} />}>
         <Pad style={{ paddingTop: 40 }}>
           <StatusHeader icon={CircleCheck} tone="pos" title="Bill sent">
-            Thank you. We're checking it now. Level 3 opens as soon as it's done.
+            Thank you. We&apos;re checking it now.
           </StatusHeader>
         </Pad>
       </Screen>
@@ -88,9 +91,9 @@ export default function KycLevel3Screen() {
   if (step === 0) {
     return (
       <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
-        <Screen topBar={<TopBar title="Level 3 · Proof of address" onBack={nav.back} />} footer={<Button title="Continue" onPress={next} />}>
+        <Screen topBar={<TopBar title="KYC · Proof of address" onBack={nav.back} />} footer={<Button title="Continue" onPress={next} />}>
           <Pad>
-            <StepDots total={2} current={0} />
+            <StepDots total={5} current={4} />
             <T v="title1">Where do you live?</T>
             <T v="body" style={{ marginTop: 8, marginBottom: 20 }}>Type it the way it is written on your electricity bill.</T>
             <Field label="Home address" value={address} onChangeText={setAddress} placeholder="e.g. 12 Adeola Street, Yaba" autoComplete="street-address" error={errors.address} />
@@ -102,10 +105,10 @@ export default function KycLevel3Screen() {
   }
 
   return (
-    <Screen topBar={<TopBar title="Level 3 · Proof of address" onBack={saved ? nav.back : () => setStep(0)} />}
+    <Screen topBar={<TopBar title="KYC · Proof of address" onBack={saved ? nav.back : () => setStep(0)} />}
       footer={<Button icon={Camera} title={photo && message ? 'Take the photo again' : 'Take a photo of the bill'} loading={busy} onPress={addBill} />}>
       <Pad>
-        {saved ? null : <StepDots total={2} current={1} />}
+        <StepDots total={5} current={4} />
         <T v="title1">Photo of a bill</T>
         <T v="body" style={{ marginTop: 8, marginBottom: 18 }}>
           Use an electricity, water or waste bill, or a bank statement from the last 3 months. It must show your name and this address:

@@ -112,7 +112,7 @@ export default function PersonalInfoPage() {
                     <Link href="/bnpl/rider" style={{ color: 'var(--gray-600)', fontSize: '1.25rem' }}>←</Link>
                     <div>
                         <div style={{ fontFamily: 'var(--font-display)', fontWeight: 700, fontSize: 'var(--text-lg)' }}>Your details</div>
-                        <div style={{ fontSize: 'var(--text-xs)', color: 'var(--gray-500)' }}>Level 1</div>
+                        <div style={{ fontSize: 'var(--text-xs)', color: 'var(--gray-500)' }}>KYC Verification</div>
                     </div>
                 </div>
             </nav>

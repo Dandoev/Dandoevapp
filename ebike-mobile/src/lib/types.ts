@@ -167,8 +167,7 @@ export type StepState = 'not_started' | 'pending' | 'needs_info' | 'verified' | 
 export type LevelLimit = { level: 1 | 2 | 3; maxLoan: number; maxBikes: number; needs: string };
 
 /**
- * GET /api/kyc/status. Server keys → what the rider sees:
- *   details + rider = Level 1 · level2 (selfie + NIN) + level1 (BVN) = Level 2 · level3 = Level 3
+ * GET /api/kyc/status — single flat KYC checklist (no levels).
  */
 export type KycProgress = {
   details: { state: StepState; missing: string[] };
@@ -177,9 +176,11 @@ export type KycProgress = {
   level2: { state: StepState; nin: StepState; idDocument: StepState; selfie: StepState; method: 'smile_id' | 'bytid' | 'manual' | null };
   level3: { state: StepState; method: 'visit' | 'document' | null };
   verifiedLevel: 0 | 1 | 2 | 3;
+  kycCompleted?: boolean;
+  kycVerified?: boolean;
   riderVerified: boolean;
   nextStep: 'details' | 'rider' | 'level1' | 'level2' | 'level3' | 'complete';
-  limits: {
+  limits?: {
     level: 0 | 1 | 2 | 3;
     limits: LevelLimit[];
     current: { maxLoan: number; maxBikes: number };

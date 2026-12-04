@@ -25,18 +25,18 @@ export type Routes = {
   // Setup after signing up / in (each takes `setup: true` when part of the sequence)
   VerifyPhone: { setup?: boolean } | undefined;
   AboutYou: { setup?: boolean; changeAddress?: boolean } | undefined;
-  EditProfile: { thenPlan?: Bike; kyc?: boolean } | undefined;
-  KycLevelDone: { level: 1 | 2 | 3 };
+  EditProfile: { thenPlan?: Bike; kyc?: boolean; bike?: Bike } | undefined;
+  KycLevelDone: { bike?: Bike } | undefined;
   EnableBiometrics: { setup?: boolean } | undefined;
   NotificationPermission: { setup?: boolean } | undefined;
   SetNewPassword: { email?: string } | undefined;
   // Account
-  VerifyIdentity: undefined;
-  KycRider: undefined;
-  KycLevel1: { kind?: 'bvn' | 'nin'; withSelfie?: boolean } | undefined;
-  KycLevel2: undefined;
-  KycLevel3: undefined;
-  VerifyBvn: undefined;
+  VerifyIdentity: { bike?: Bike } | undefined;
+  KycRider: { bike?: Bike } | undefined;
+  KycLevel1: { kind?: 'bvn' | 'nin'; withSelfie?: boolean; bike?: Bike } | undefined;
+  KycLevel2: { bike?: Bike } | undefined;
+  KycLevel3: { bike?: Bike } | undefined;
+  VerifyBvn: { bike?: Bike } | undefined;
   TopUp: { amount?: number } | undefined;
   Transactions: undefined;
   SignInActivity: undefined;

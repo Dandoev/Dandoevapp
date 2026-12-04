@@ -1,89 +1,128 @@
 import React from 'react';
 import { RefreshControl, View } from 'react-native';
-import { Bike, Home, Lock, PartyPopper, ScanFace } from 'lucide-react-native';
-import { Banner, Button, Card, ErrorState, Note, Pad, Screen, Skeleton, T, TopBar } from '../components/ui';
+import { Bike, Fingerprint, Home, Lock, PartyPopper, ScanFace, UserPen } from 'lucide-react-native';
+import { Banner, Button, Card, ErrorState, Note, Pad, ProgressBar, Screen, Skeleton, T, TopBar } from '../components/ui';
 import { LevelCard } from '../components/kyc';
 import { useTheme } from '../theme';
-import { useFocusEffect, useNav } from '../navigation';
+import { useFocusEffect, useNav, useParams } from '../navigation';
 import { api } from '../lib/api';
 import { useAsync } from '../lib/useAsync';
-import { allowanceText, nextScreenFor } from '../lib/kycLimits';
+import { isKycDone, kycStepCounts, nextScreenFor } from '../lib/kycLimits';
 import type { KycProgress, StepState } from '../lib/types';
 
 const started = (s: StepState) => s === 'pending' || s === 'verified';
 
 /**
- * Verify your account: three levels, like account tiers. Each one lets the rider borrow
- * more and have more bikes. They only need the level their chosen plan needs.
- *   Level 1  Your details and your work — name, phone, address, date of birth (email optional);
- *            delivery company, month started, dashboard work activity screenshot
- *   Level 2  Selfie, NIN and BVN — live selfie, NIN matched to it, BVN checked with Mono
- *   Level 3  Proof of address — a utility bill for their address
+ * Unified KYC verification (no levels). Required for Buy Now, Pay Later;
+ * outright buyers do not need KYC. All parts are unlocked and completed together.
  */
 export default function VerifyIdentityScreen() {
   const c = useTheme();
   const nav = useNav();
+  const params = useParams<'VerifyIdentity'>();
+  const bike = params?.bike;
   const q = useAsync(() => api<{ data: KycProgress }>('/api/kyc/status').then(r => r.data));
   useFocusEffect(() => { if (q.data) q.reload(); });
   const k = q.data;
 
-  const level = k?.verifiedLevel ?? 0;
-  const go = k ? nextScreenFor(k) : null;
+  const done = isKycDone(k);
+  const go = k ? nextScreenFor(k, bike) : null;
   const open = () => { if (go) (nav.push as any)(go.name, go.params); };
-  const limit = (n: 1 | 2 | 3) => k?.limits.limits.find(l => l.level === n);
+  const counts = k ? kycStepCounts(k) : { done: 0, total: 5 };
 
-  // Each card: its state, a short line of what's left, and what it unlocks.
   const detailsDone = !!k && k.details.state === 'verified';
   const workDone = !!k && started(k.rider.state);
-  const selfieDone = !!k && k.level2.state === 'verified';
+  const selfieDone = !!k && started(k.level2.state);
   const bvnDone = !!k && k.level1.bvn === 'verified';
-  const l1State: StepState | undefined = !k ? undefined : level >= 1 ? 'verified' : detailsDone ? 'pending' : 'not_started';
-  const l2State: StepState | undefined = !k ? undefined : level >= 2 ? 'verified' : k.level2.state === 'rejected' ? 'rejected' : selfieDone ? 'pending' : 'not_started';
-  const l1Line = !k ? '' : level >= 1 ? 'Details ✓  Work ✓' : detailsDone ? 'Details ✓  Next: your work' : 'Your details, then your work';
-  const l2Line = !k ? '' : level >= 2 ? 'Selfie ✓  NIN ✓  BVN ✓' : selfieDone && !bvnDone ? 'Selfie ✓  NIN ✓  Next: BVN' : 'A selfie, then your NIN and BVN';
-  const unlocks = (n: 1 | 2 | 3) => { const l = limit(n); return l ? `Unlocks: ${allowanceText(l).toLowerCase()}` : ''; };
-  const line = (main: string, n: 1 | 2 | 3) => (level >= n ? main : `${main}\n${unlocks(n)}`);
+
+  const footer = !k ? undefined : done
+    ? bike
+      ? <Button title="Select Loan Plan" onPress={() => nav.replace('PlanPicker', { bike })} />
+      : undefined
+    : go
+      ? <Button title={counts.done === 0 ? 'Start KYC' : 'Continue KYC'} onPress={open} />
+      : undefined;
 
   return (
     <Screen
       topBar={<TopBar onBack={nav.canGoBack ? nav.back : undefined} />}
       refresh={<RefreshControl refreshing={q.refreshing} onRefresh={q.refresh} />}
-      footer={go ? <Button title={level === 0 && !detailsDone && !workDone ? 'Start' : `Continue to Level ${Math.min(3, level + 1)}`} onPress={open} /> : undefined}
+      footer={footer}
     >
       <Pad>
-        <T v="title1">Verify your account</T>
-        <T v="body" style={{ marginTop: 8 }}>Each level lets you take more bikes and borrow more. Do only what your plan needs, and come back for more later.</T>
+        <T v="title1">KYC Verification</T>
+        <T v="body" style={{ marginTop: 8 }}>
+          Complete all details below once to apply for Buy Now, Pay Later. Outright buyers don&apos;t need KYC.
+        </T>
 
         {q.loading && !k ? (
-          <View style={{ marginTop: 24, gap: 12 }}>{[0, 1, 2].map(i => <Skeleton key={i} w="100%" h={96} r={20} />)}</View>
+          <View style={{ marginTop: 24, gap: 12 }}>{[0, 1, 2, 3, 4].map(i => <Skeleton key={i} w="100%" h={88} r={20} />)}</View>
         ) : !k ? (
           <View style={{ marginTop: 20 }}><ErrorState title="Couldn't load this page" message={q.error?.message ?? ''} onRetry={q.refresh} /></View>
         ) : (
           <>
             <Card style={{ padding: 16, marginTop: 20, backgroundColor: c.tint }}>
-              <T v="caption">{level ? `You're on Level ${level}` : 'Not verified yet'}</T>
-              <T v="headline" style={{ marginTop: 4 }}>{level ? allowanceText(k.limits.current) : 'Finish Level 1 to apply for a bike'}</T>
-              {k.limits.open.bikes ? <T v="caption" style={{ marginTop: 4 }}>{`You have ${k.limits.open.bikes} bike${k.limits.open.bikes === 1 ? '' : 's'} on a plan now.`}</T> : null}
+              <T v="caption">KYC progress</T>
+              <T v="headline" style={{ marginTop: 4 }}>
+                {done ? 'All KYC sections submitted' : `${counts.done} of ${counts.total} completed`}
+              </T>
+              <View style={{ marginTop: 12 }}>
+                <ProgressBar value={(counts.done / counts.total) * 100} />
+              </View>
             </Card>
 
-            {!go ? (
+            {done ? (
               <View style={{ marginTop: 14 }}>
-                <Banner tone="pos" icon={PartyPopper} title="All done">Your account is fully verified.</Banner>
+                <Banner tone="pos" icon={PartyPopper} title="KYC complete">
+                  {bike ? 'You can now choose your loan plan and complete your application.' : 'Your KYC is complete. You can now apply for Buy Now, Pay Later on any bike.'}
+                </Banner>
               </View>
             ) : null}
 
             <View style={{ marginTop: 18 }}>
-              <LevelCard number="Level 1" icon={Bike} title="Your details and work" subtitle={line(l1Line, 1)}
-                state={l1State} partly={detailsDone && level < 1}
-                onPress={() => (detailsDone ? nav.push('KycRider') : nav.push('EditProfile', { kyc: true }))} />
-              <LevelCard number="Level 2" icon={ScanFace} title="Selfie, NIN and BVN" subtitle={line(l2Line, 2)}
-                state={l2State} partly={selfieDone && level < 2} locked={level < 1}
-                onPress={() => nav.push(selfieDone ? 'VerifyBvn' : 'KycLevel2')} />
-              <LevelCard number="Level 3" icon={Home} title="Proof of address" subtitle={line('A photo of a recent utility bill', 3)}
-                state={k.level3.state} locked={level < 2} onPress={() => nav.push('KycLevel3')} />
+              <LevelCard
+                number="Step 1"
+                icon={UserPen}
+                title="Personal details"
+                subtitle={detailsDone ? 'Name, phone, address and date of birth saved' : `Add your ${k.details.missing.join(', ') || 'date of birth and address'}`}
+                state={k.details.state}
+                onPress={() => nav.push('EditProfile', { kyc: true, ...(bike ? { bike } : {}) })}
+              />
+              <LevelCard
+                number="Step 2"
+                icon={Bike}
+                title="Work details"
+                subtitle={workDone ? 'Delivery company and activity submitted' : 'Company you ride for, start month and dashboard screenshot'}
+                state={k.rider.state}
+                onPress={() => nav.push('KycRider', bike ? { bike } : undefined)}
+              />
+              <LevelCard
+                number="Step 3"
+                icon={ScanFace}
+                title="Selfie & NIN"
+                subtitle={selfieDone ? 'Selfie and NIN submitted' : 'Take a live selfie matched to your 11-digit NIN'}
+                state={k.level2.state}
+                onPress={() => nav.push('KycLevel2', bike ? { bike } : undefined)}
+              />
+              <LevelCard
+                number="Step 4"
+                icon={Fingerprint}
+                title="BVN verification"
+                subtitle={bvnDone ? 'BVN verified with your bank' : 'Verify your 11-digit BVN with Mono'}
+                state={k.level1.bvn}
+                onPress={() => nav.push('VerifyBvn', bike ? { bike } : undefined)}
+              />
+              <LevelCard
+                number="Step 5"
+                icon={Home}
+                title="Proof of address"
+                subtitle={started(k.level3.state) ? 'Address proof submitted' : 'Verify your address with a utility bill or bank statement'}
+                state={k.level3.state}
+                onPress={() => nav.push('KycLevel3', bike ? { bike } : undefined)}
+              />
             </View>
 
-            <Note icon={Lock}>Your details are encrypted. Every check is automatic, so you get the answer straight away.</Note>
+            <Note icon={Lock}>Your details are encrypted and used only to verify your identity for Buy Now, Pay Later.</Note>
           </>
         )}
       </Pad>

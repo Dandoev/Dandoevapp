@@ -2,7 +2,7 @@
 
 import { useState } from 'react';
 import Link from 'next/link';
-import { useParams } from 'next/navigation';
+import { useParams, useRouter } from 'next/navigation';
 import { useCatalogueBike, rememberSelectedBike } from '@/lib/catalogue';
 import { formatNaira, calculateDownPayment } from '@/lib/utils';
 import { APP_NAME } from '@/lib/constants';
@@ -12,12 +12,43 @@ import { Zap, Battery, Activity, Gauge, Clock, Scale, ShieldCheck, Truck } from 
 
 export default function BikeDetailPage() {
     const params = useParams();
+    const router = useRouter();
     const { data: bike, loading: bikeLoading } = useCatalogueBike(typeof params.id === 'string' ? params.id : null);
     const [selectedColor, setSelectedColor] = useState(0);
     const { terms } = useLoanTerms();
     const [chosenTenure, setSelectedTenure] = useState<number | null>(null);
     const selectedTenure = chosenTenure && terms.tenureOptions.includes(chosenTenure) ? chosenTenure : terms.defaultTenure;
     const [paymentChoice, setPaymentChoice] = useState<'buy' | 'bnpl'>('bnpl');
+    const [checkingKyc, setCheckingKyc] = useState(false);
+
+    const startBnpl = async () => {
+        if (!bike || checkingKyc) return;
+        rememberSelectedBike(bike.id);
+        try {
+            const saved = JSON.parse(sessionStorage.getItem('bnpl_data') || '{}');
+            sessionStorage.setItem('bnpl_data', JSON.stringify({ ...saved, selectedTenure }));
+        } catch {}
+        setCheckingKyc(true);
+        try {
+            const res = await fetch('/api/kyc/status', { credentials: 'same-origin' });
+            if (res.status === 401) {
+                router.push(`/auth/signin?redirect=${encodeURIComponent(`/bikes/${bike.id}`)}`);
+                return;
+            }
+            if (res.ok) {
+                const json = await res.json();
+                if (json?.data?.kycCompleted) {
+                    router.push('/bnpl/financial');
+                    return;
+                }
+            }
+            router.push('/bnpl/kyc');
+        } catch {
+            router.push('/bnpl/kyc');
+        } finally {
+            setCheckingKyc(false);
+        }
+    };
 
     if (bikeLoading) {
         return <div style={{ minHeight: '100vh', display: 'flex', alignItems: 'center', justifyContent: 'center', color: 'var(--gray-500)' }}>Loading bike…</div>;
@@ -135,19 +166,19 @@ export default function BikeDetailPage() {
                             <div className="flex gap-2" style={{ marginBottom: '1rem' }}>
                                 <button onClick={() => setPaymentChoice('buy')}
                                     style={{ flex: 1, padding: '0.75rem', borderRadius: 'var(--radius-xl)', fontWeight: 700, border: paymentChoice === 'buy' ? '2px solid var(--primary)' : '2px solid var(--gray-300)', background: paymentChoice === 'buy' ? 'var(--white)' : 'transparent', color: paymentChoice === 'buy' ? 'var(--primary)' : 'var(--gray-600)', cursor: 'pointer', transition: 'all 0.2s' }}>
-                                    💳 Buy Now
+                                    💳 Outright Payment
                                 </button>
                                 <button onClick={() => setPaymentChoice('bnpl')}
                                     style={{ flex: 1, padding: '0.75rem', borderRadius: 'var(--radius-xl)', fontWeight: 700, border: paymentChoice === 'bnpl' ? '2px solid var(--primary)' : '2px solid var(--gray-300)', background: paymentChoice === 'bnpl' ? 'var(--white)' : 'transparent', color: paymentChoice === 'bnpl' ? 'var(--primary)' : 'var(--gray-600)', cursor: 'pointer', transition: 'all 0.2s' }}>
-                                    📅 BNPL
+                                    📅 Buy Now, Pay Later
                                 </button>
                             </div>
 
                             {paymentChoice === 'buy' ? (
                                 <div>
                                     <div style={{ fontSize: 'var(--text-3xl)', fontWeight: 800, color: 'var(--primary)', marginBottom: '0.5rem' }}>{formatNaira(bike.price)}</div>
-                                    <p style={{ fontSize: 'var(--text-sm)', color: 'var(--gray-500)' }}>One-time payment. Free delivery included.</p>
-                                    <Link href={`/checkout?bike=${bike.id}`} onClick={() => rememberSelectedBike(bike.id)} className="btn btn-primary btn-full" style={{ marginTop: '1rem' }}>Buy Now →</Link>
+                                    <p style={{ fontSize: 'var(--text-sm)', color: 'var(--gray-500)' }}>One-time outright payment. No KYC required.</p>
+                                    <Link href={`/checkout?bike=${bike.id}`} onClick={() => rememberSelectedBike(bike.id)} className="btn btn-primary btn-full" style={{ marginTop: '1rem' }}>Pay Outright →</Link>
                                 </div>
                             ) : (
                                 <div>
@@ -190,7 +221,9 @@ export default function BikeDetailPage() {
                                             <span style={{ fontWeight: 700 }}>Total Repayable</span><span style={{ fontWeight: 700, color: 'var(--primary)' }}>{formatNaira(totalRepayable)}</span>
                                         </div>
                                     </div>
-                                    <Link href={`/bnpl/rider?bike=${bike.id}`} onClick={() => rememberSelectedBike(bike.id)} className="btn btn-accent btn-full" style={{ marginTop: '1rem' }}>Apply for BNPL →</Link>
+                                    <button type="button" onClick={startBnpl} disabled={checkingKyc} className="btn btn-accent btn-full" style={{ marginTop: '1rem' }}>
+                                        {checkingKyc ? 'Checking KYC…' : 'Apply for Buy Now, Pay Later →'}
+                                    </button>
                                 </div>
                             )}
                         </div>

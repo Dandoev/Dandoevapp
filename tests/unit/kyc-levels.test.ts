@@ -40,28 +40,30 @@ beforeEach(() => {
   db.address = null;
 });
 
-describe('Level 1: your details and your work', () => {
-  it('starts with the details: missing ones are named', async () => {
+describe('Unified KYC (no levels): details and work', () => {
+  it('starts with the details: missing ones are named, and no stages are level-locked', async () => {
     setUser({ address: null, dateOfBirth: null });
     const p = await getKycProgress('u1');
     expect(p.details).toEqual({ state: 'not_started', missing: ['home address', 'date of birth'] });
     expect(p.nextStep).toBe('details');
-    expect(p.verifiedLevel).toBe(0);
-    expect(stageBlockedReason(p, 'level2')).toMatch(/home address, date of birth/);
+    expect(p.kycCompleted).toBe(false);
+    expect(stageBlockedReason(p, 'level2')).toBeNull();
+    expect(stageBlockedReason(p, 'level1')).toBeNull();
+    expect(stageBlockedReason(p, 'level3')).toBeNull();
   });
 
   it('with details done, the work step is next', async () => {
     const p = await getKycProgress('u1');
     expect(p.details.state).toBe('verified');
     expect(p.nextStep).toBe('rider');
-    expect(stageBlockedReason(p, 'level2')).toMatch(/work details/i);
+    expect(p.kycCompleted).toBe(false);
   });
 
-  it('details + submitted work = Level 1; the selfie is next', async () => {
+  it('details + submitted work still needs selfie, NIN, BVN, and address', async () => {
     db.riders = [rider('pending')];
     const p = await getKycProgress('u1');
-    expect(p.verifiedLevel).toBe(1);
     expect(p.nextStep).toBe('level2');
+    expect(p.kycCompleted).toBe(false);
     expect(stageBlockedReason(p, 'level2')).toBeNull();
   });
 
@@ -69,17 +71,17 @@ describe('Level 1: your details and your work', () => {
     db.riders = [rider('verified', past)];
     const p = await getKycProgress('u1');
     expect(p.rider.state).toBe('expired');
-    expect(p.verifiedLevel).toBe(0);
+    expect(p.kycCompleted).toBe(false);
     expect(p.nextStep).toBe('rider');
   });
 });
 
-describe('Level 2: selfie, then NIN, then BVN', () => {
+describe('Unified KYC: selfie, NIN, and BVN', () => {
   beforeEach(() => { db.riders = [rider('verified')]; });
 
-  it('the BVN waits for the selfie and NIN', async () => {
+  it('BVN is never level-blocked before selfie and NIN', async () => {
     const p = await getKycProgress('u1');
-    expect(stageBlockedReason(p, 'level1')).toMatch(/selfie and add your NIN/);
+    expect(stageBlockedReason(p, 'level1')).toBeNull();
   });
 
   it('a NIN on its own does not count: the selfie is needed', async () => {
@@ -87,33 +89,34 @@ describe('Level 2: selfie, then NIN, then BVN', () => {
     const p = await getKycProgress('u1');
     expect(p.level2.state).toBe('not_started');
     expect(p.nextStep).toBe('level2');
+    expect(p.kycCompleted).toBe(false);
   });
 
-  it('selfie matched to the NIN: the BVN is next, still Level 1', async () => {
+  it('selfie matched to the NIN: the BVN is next', async () => {
     setUser({ ninNumber: 'enc:v1:x', ninVerified: true });
     db.smile = selfieMatched();
     const p = await getKycProgress('u1');
     expect(p.level2).toMatchObject({ state: 'verified', selfie: 'verified', method: 'bytid' });
-    expect(p.verifiedLevel).toBe(1);
     expect(p.nextStep).toBe('level1');
+    expect(p.kycCompleted).toBe(false);
     expect(stageBlockedReason(p, 'level1')).toBeNull();
-    expect(stageBlockedReason(p, 'level3')).toMatch(/finish Level 2/);
-  });
-
-  it('selfie + NIN + BVN = Level 2; proof of address is next', async () => {
-    setUser({ bvnVerified: true, ninNumber: 'enc:v1:x', ninVerified: true });
-    db.smile = selfieMatched();
-    const p = await getKycProgress('u1');
-    expect(p.verifiedLevel).toBe(2);
-    expect(p.nextStep).toBe('level3');
     expect(stageBlockedReason(p, 'level3')).toBeNull();
   });
 
-  it('a BVN without the selfie is still Level 1', async () => {
+  it('selfie + NIN + BVN: proof of address is still needed to complete KYC', async () => {
+    setUser({ bvnVerified: true, ninNumber: 'enc:v1:x', ninVerified: true });
+    db.smile = selfieMatched();
+    const p = await getKycProgress('u1');
+    expect(p.nextStep).toBe('level3');
+    expect(p.kycCompleted).toBe(false);
+    expect(p.kycVerified).toBe(false);
+  });
+
+  it('a BVN without the selfie does not complete KYC', async () => {
     setUser({ bvnVerified: true });
     const p = await getKycProgress('u1');
     expect(p.level1.state).toBe('verified');
-    expect(p.verifiedLevel).toBe(1);
+    expect(p.kycCompleted).toBe(false);
   });
 
   it('Smile ID "clear" also counts as the selfie + NIN match', async () => {
@@ -121,15 +124,16 @@ describe('Level 2: selfie, then NIN, then BVN', () => {
     db.smile = selfieMatched('smile_id');
     const p = await getKycProgress('u1');
     expect(p.level2).toMatchObject({ state: 'verified', method: 'smile_id' });
-    expect(p.verifiedLevel).toBe(2);
   });
 
-  it('a result still being checked is not Level 2 yet', async () => {
+  it('a pending face match counts as submitted (kycCompleted) once address is submitted, but not kycVerified', async () => {
     setUser({ bvnVerified: true, ninVerified: true });
     db.smile = { status: 'attention', submittedAt: new Date(), reviewOutcome: null, provider: 'bytid' };
+    db.docs = [{ type: 'utility_bill', verificationStatus: 'verified' }];
     const p = await getKycProgress('u1');
     expect(p.level2.state).toBe('pending');
-    expect(p.verifiedLevel).toBe(1);
+    expect(p.kycCompleted).toBe(true);
+    expect(p.kycVerified).toBe(false);
   });
 
   it('a started-but-unfinished selfie does not count', async () => {
@@ -148,35 +152,42 @@ describe('Level 2: selfie, then NIN, then BVN', () => {
   });
 });
 
-describe('Level 3: proof of address', () => {
+describe('Unified KYC: proof of address completes KYC', () => {
   beforeEach(() => {
     db.riders = [rider('verified')];
     setUser({ bvnVerified: true, ninNumber: 'enc:v1:x', ninVerified: true });
     db.smile = selfieMatched();
   });
 
-  it('a verified bill completes Level 3', async () => {
+  it('a verified bill completes full KYC', async () => {
     db.docs = [{ type: 'utility_bill', verificationStatus: 'verified' }];
     const p = await getKycProgress('u1');
     expect(p.level3).toMatchObject({ state: 'verified', method: 'document' });
-    expect(p.verifiedLevel).toBe(3);
+    expect(p.kycCompleted).toBe(true);
+    expect(p.kycVerified).toBe(true);
     expect(p.nextStep).toBe('complete');
   });
 
-  it('a clean Bytid address check also counts', async () => {
+  it('a clean Bytid address check also completes full KYC', async () => {
     db.address = { status: 'verified', isFlagged: false, reviewOutcome: null };
-    expect((await getKycProgress('u1')).verifiedLevel).toBe(3);
+    const p = await getKycProgress('u1');
+    expect(p.kycCompleted).toBe(true);
+    expect(p.kycVerified).toBe(true);
   });
 
-  it('"unable to verify" asks for a bill', async () => {
+  it('"unable to verify" asks for a bill and does not complete KYC', async () => {
     db.address = { status: 'unable_to_verify', isFlagged: false, reviewOutcome: null };
-    expect((await getKycProgress('u1')).level3.state).toBe('needs_info');
+    const p = await getKycProgress('u1');
+    expect(p.level3.state).toBe('needs_info');
+    expect(p.kycCompleted).toBe(false);
   });
 
-  it('levels count only in order: an address without Level 2 is still Level 1', async () => {
+  it('proof of address without selfie/BVN does not complete KYC', async () => {
     setUser({});
     db.smile = null;
     db.docs = [{ type: 'utility_bill', verificationStatus: 'verified' }];
-    expect((await getKycProgress('u1')).verifiedLevel).toBe(1);
+    const p = await getKycProgress('u1');
+    expect(p.kycCompleted).toBe(false);
+    expect(p.kycVerified).toBe(false);
   });
 });

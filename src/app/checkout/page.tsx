@@ -128,7 +128,7 @@ export default function CheckoutPage() {
                             <div className="card card-elevated animate-fade-in" style={{ padding: 'var(--space-6)', borderRadius: 'var(--radius-2xl)' }}>
                                 <h2 style={{ fontWeight: 700, marginBottom: '1.5rem' }}>💳 Payment Method</h2>
                                 <div className="flex flex-col gap-3" style={{ marginBottom: '1.5rem' }}>
-                                    {PAYMENT_METHODS.map(pm => (
+                                    {PAYMENT_METHODS.filter(pm => pm.id === 'card' || pm.id === 'bank_transfer').map(pm => (
                                         <button key={pm.id} onClick={() => setPaymentMethod(pm.id)}
                                             style={{
                                                 display: 'flex', alignItems: 'center', gap: '1rem',
@@ -177,8 +177,8 @@ export default function CheckoutPage() {
                                                 const newOrderId = data.orderId;
                                                 setOrderId(newOrderId);
                                                 
-                                                if (paymentMethod === 'card') {
-                                                    // Initialize Paystack Payment sequence
+                                                if (paymentMethod === 'card' || paymentMethod === 'bank_transfer' || paymentMethod === 'bank') {
+                                                    // Initialize Paystack Payment sequence (card or bank transfer deposit)
                                                     const payRes = await fetch('/api/payments/initialize', {
                                                         method: 'POST',
                                                         headers: { 
@@ -188,18 +188,22 @@ export default function CheckoutPage() {
                                                         body: JSON.stringify({
                                                             amount: data.totalAmount ?? total, // the server charges the order's own total
                                                             orderId: newOrderId,
-                                                            callbackUrl: `${window.location.origin}/checkout/callback`
+                                                            callbackUrl: `${window.location.origin}/checkout/callback`,
+                                                            metadata: { paymentMethod, purpose: 'outright_purchase' },
                                                         })
                                                     });
                                                     if (payRes.ok) {
                                                         const payData = await payRes.json();
                                                         if (payData.data?.authorizationUrl) {
                                                             window.location.href = payData.data.authorizationUrl;
-                                                            return; // Skip step 3 temporarily
+                                                            return;
                                                         }
                                                     }
+                                                    const payErr = await payRes.json().catch(() => ({}));
+                                                    alert(`Could not start payment verification. ${payErr.error || 'Please try again.'}`);
+                                                    return;
                                                 }
-                                                setStep(3); // Go to success manually if not card or payload failed
+                                                setStep(3);
                                             } else {
                                                 const err = await res.json();
                                                 alert(`Failed to process order. ${err.error || ''}`);

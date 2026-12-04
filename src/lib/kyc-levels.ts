@@ -1,15 +1,12 @@
 // ============================================================
-// Verification journey
-// What the customer sees, in order. Each level allows more (see kyc-limits.ts): riders verify
-// only as far as the bike and plan they want needs.
-//   Level 1  1. Your details  — name, phone (verified), home address, date of birth; email optional  (key 'details')
-//            2. Your work     — delivery company, month started, dashboard work activity screenshot (key 'rider')
-//   Level 2  3. Live selfie   — Bytid liveness (facial recognition)
-//            4. NIN           — looked up with NIMC through Bytid and matched to the selfie          (key 'level2')
-//            5. BVN           — checked with Mono (code from the bank)                               (key 'level1')
-//   Level 3  6. Proof of address — a utility bill, checked by Bytid against the address in step 1   (key 'level3')
-// (The keys 'level1' / 'level2' are older names kept for the API; the comments above are what counts.)
-// Each step opens only after the one before it, so customers can't skip ahead.
+// Unified KYC Verification (no levels)
+// Required only for Buy Now, Pay Later (BNPL). Outright buyers do not do KYC.
+// All KYC parts are completed together:
+//   1. Personal details  — name, verified phone, home address, date of birth (key 'details')
+//   2. Work details      — delivery company, month started, activity screenshot (key 'rider')
+//   3. Selfie & NIN      — live selfie matched to NIMC NIN (or manual ID + selfie) (key 'level2')
+//   4. BVN               — checked with Mono (key 'level1')
+//   5. Proof of address  — Bytid address check or utility bill / bank statement (key 'level3')
 // ============================================================
 import prisma from './prisma';
 import type { DocumentType } from '@prisma/client';
@@ -41,10 +38,14 @@ export interface KycProgress {
   level1: { state: StepState; bvn: StepState; nin: StepState };
   level2: { state: StepState; nin: StepState; idDocument: StepState; selfie: StepState; method: 'smile_id' | 'bytid' | 'manual' | null };
   level3: { state: StepState; method: 'visit' | 'document' | null };
-  /** Highest level fully verified, in order (0 = none). */
+  /** Highest level verified (legacy compatibility; 3 = all KYC verified). */
   verifiedLevel: 0 | 1 | 2 | 3;
+  /** True once all KYC parts are submitted or verified (ready to apply for BNPL). */
+  kycCompleted: boolean;
+  /** True once all KYC parts are fully verified (ready for BNPL bike handover). */
+  kycVerified: boolean;
   riderVerified: boolean;
-  /** The stage the customer should do next. */
+  /** The next incomplete KYC part, or 'complete' when all are submitted/verified. */
   nextStep: 'details' | 'rider' | 'level1' | 'level2' | 'level3' | 'complete';
 }
 
@@ -211,8 +212,6 @@ export async function getKycProgress(userId: string): Promise<KycProgress> {
         ? 'document'
         : null;
 
-  // Level 1: details + work (screenshots aren't checked, so a submitted one counts).
-  // Level 2: selfie matched to the NIN, and the BVN. Level 3: proof of address.
   const l1 = detailsState === 'verified' && isSubmitted(riderState);
   const l2 = l1 && level2 === 'verified' && bvnState === 'verified';
   const l3 = l2 && level3 === 'verified';
@@ -230,6 +229,14 @@ export async function getKycProgress(userId: string): Promise<KycProgress> {
             ? 'level3'
             : 'complete';
 
+  const kycCompleted = nextStep === 'complete';
+  const kycVerified =
+    detailsState === 'verified' &&
+    isSubmitted(riderState) &&
+    level2 === 'verified' &&
+    bvnState === 'verified' &&
+    level3 === 'verified';
+
   return {
     details: { state: detailsState, missing },
     rider: { state: riderState, platforms },
@@ -246,28 +253,16 @@ export async function getKycProgress(userId: string): Promise<KycProgress> {
     },
     level3: { state: level3, method: level3Method },
     verifiedLevel,
+    kycCompleted,
+    kycVerified,
     riderVerified: riderState === 'verified',
     nextStep,
   };
 }
 
 /**
- * Check a customer may start a stage. Returns a message explaining what to do first, or null if allowed.
+ * KYC has no levels anymore — all stages can be completed in any order at once.
  */
-export function stageBlockedReason(progress: KycProgress, stage: 'level1' | 'level2' | 'level3'): string | null {
-  // stage 'level2' = selfie + NIN, 'level1' = BVN (both shown as Level 2), 'level3' = proof of address.
-  if (progress.details.state !== 'verified') {
-    return `Please add your ${progress.details.missing.join(', ')} first (Level 1).`;
-  }
-  if (!isSubmitted(progress.rider.state)) {
-    return 'Please add your work details first (Level 1).';
-  }
-  if (stage === 'level2') return null;
-  // The BVN comes after the selfie and NIN.
-  if (progress.level1.nin !== 'verified' && !isSubmitted(progress.level2.state)) {
-    return 'Please take your selfie and add your NIN first (Level 2).';
-  }
-  if (stage === 'level1') return null;
-  if (progress.verifiedLevel < 2) return 'Please finish Level 2 first: selfie, NIN and BVN.';
+export function stageBlockedReason(_progress: KycProgress, _stage: 'level1' | 'level2' | 'level3'): string | null {
   return null;
 }

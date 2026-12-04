@@ -6,6 +6,7 @@ import { StepDots } from '../components/kyc';
 import { font, radius, useTheme } from '../theme';
 import { useNav, useParams } from '../navigation';
 import { api } from '../lib/api';
+import { advanceKyc } from '../lib/kycLimits';
 import type { KycProgress } from '../lib/types';
 
 type Kind = 'bvn' | 'nin';
@@ -38,6 +39,7 @@ export default function KycLevel1Screen() {
   const params = useParams<'KycLevel1'>();
   const asked = params?.kind;
   const withSelfie = params?.withSelfie ?? true;
+  const bike = params?.bike;
   const [kind, setKind] = useState<Kind | 'done' | null>(null);
   const [number, setNumber] = useState('');
   const [busy, setBusy] = useState(false);
@@ -51,7 +53,7 @@ export default function KycLevel1Screen() {
       .then(r => {
         const done = want === 'bvn' ? r.data.level1.bvn === 'verified' : r.data.level1.nin === 'verified';
         if (!done) setKind(want);
-        else if (want === 'nin') nav.replace('VerifyBvn');
+        else if (want === 'nin') advanceKyc(nav.replace, bike);
         else setKind('done');
       })
       .catch(() => setKind(want));
@@ -65,17 +67,17 @@ export default function KycLevel1Screen() {
     try {
       if (kind === 'nin' && withSelfie) {
         const r = await api<{ data: { state: string; status?: string; message?: string } }>('/api/kyc/bytid/liveness/nin', { method: 'POST', body: { nin: number } });
-        if (r.data.status === 'clear' || r.data.status === 'attention') { nav.replace('VerifyBvn'); return; }
+        if (r.data.status === 'clear' || r.data.status === 'attention') { await advanceKyc(nav.replace, bike); return; }
         setError(r.data.message || "Your face didn't match the photo on this NIN. Check the number, or take the selfie again.");
         return;
       }
       const r = await api<{ data: { nameOnRecord?: string | null } }>('/api/kyc/level1', { method: 'POST', body: { kind, number } });
       setNameFound(r.data.nameOnRecord ?? null);
       setNumber('');
-      if (kind === 'nin') nav.replace('VerifyBvn');
+      if (kind === 'nin') await advanceKyc(nav.replace, bike);
       else setKind('done');
     } catch (e: any) {
-      if (e?.code === 'SELFIE_EXPIRED') { Alert.alert('Take the selfie again', e.message, [{ text: 'OK', onPress: () => nav.replace('KycLevel2') }]); return; }
+      if (e?.code === 'SELFIE_EXPIRED') { Alert.alert('Take the selfie again', e.message, [{ text: 'OK', onPress: () => nav.replace('KycLevel2', bike ? { bike } : undefined) }]); return; }
       setError(e.message);
     } finally {
       setBusy(false);
@@ -89,12 +91,12 @@ export default function KycLevel1Screen() {
   if (kind === 'done') {
     return (
       <Screen topBar={<TopBar />} footer={<>
-        <Button title="Next: Level 2" onPress={() => nav.replace('KycLevel1', { kind: 'nin' })} />
+        <Button title="Continue KYC" onPress={() => advanceKyc(nav.replace, bike)} />
         <Button variant="text" title="Later" onPress={nav.back} />
       </>}>
         <Pad style={{ paddingTop: 40 }}>
-          <StatusHeader icon={CircleCheck} tone="pos" title="Level 1 done">
-            {nameFound ? `BVN checked for ${nameFound}. ` : 'Your BVN is checked. '}Next, Level 2: type your NIN and take a selfie.
+          <StatusHeader icon={CircleCheck} tone="pos" title="BVN checked">
+            {nameFound ? `BVN checked for ${nameFound}. ` : 'Your BVN is checked. '}Continue to finish the rest of your KYC.
           </StatusHeader>
         </Pad>
       </Screen>
@@ -104,10 +106,10 @@ export default function KycLevel1Screen() {
   const t = COPY[kind];
   return (
     <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
-      <Screen topBar={<TopBar title={kind === 'bvn' ? 'Level 2 · BVN' : 'Level 2 · NIN'} onBack={nav.back} />}
+      <Screen topBar={<TopBar title={kind === 'bvn' ? 'KYC · BVN' : 'KYC · NIN'} onBack={nav.back} />}
         footer={<Button title="Check" onPress={check} loading={busy} disabled={number.length !== 11} />}>
         <Pad>
-          <StepDots total={3} current={kind === 'bvn' ? 2 : 1} />
+          <StepDots total={5} current={kind === 'bvn' ? 3 : 2} />
           <T v="title1">{t.title}</T>
           <T v="body" style={{ marginTop: 8 }}>{t.what}</T>
 

@@ -95,7 +95,7 @@ export default function ProfileScreen() {
           <Cell icon={UserPen} tone={missingDetails(me).length ? 'warn' : 'neu'} title="Personal details"
             subtitle={missingDetails(me).length ? `Not complete: add your ${missingDetails(me).join(' and ')}` : 'Date of birth and home address'}
             chevron onPress={() => nav.push('EditProfile')} />
-          <Cell icon={IdCard} tone="neu" title="Verify your account" subtitle="3 levels: each one lets you take more bikes" chevron onPress={() => nav.push('VerifyIdentity')} />
+          <Cell icon={IdCard} tone="neu" title="KYC verification" subtitle="Required for Buy Now, Pay Later" chevron onPress={() => nav.push('VerifyIdentity')} />
           {q.data?.order ? <Cell icon={Truck} tone="neu" title="My order" subtitle={q.data.order.bike.name} chevron onPress={() => nav.push('Order', { order: q.data!.order! })} /> : null}
         </Group>
 

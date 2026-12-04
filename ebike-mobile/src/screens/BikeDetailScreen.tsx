@@ -1,13 +1,16 @@
-import React from 'react';
+import React, { useState } from 'react';
 import { Share, Text, View } from 'react-native';
 import { Battery, CalendarDays, ChevronLeft, Gauge, Share as ShareIcon, Zap } from 'lucide-react-native';
 import { BikeImage, Button, Card, Chip, IconButton, Pad, SafeTop, Screen, STROKE, T } from '../components/ui';
 import { font, useTheme } from '../theme';
 import { useNav, useParams } from '../navigation';
+import { api } from '../lib/api';
 import { BNPL, everyLabel, fromAmount, perLabel, quotePlan } from '../lib/bnpl';
 import { naira } from '../lib/format';
+import { isKycDone, nextScreenFor } from '../lib/kycLimits';
+import type { KycProgress } from '../lib/types';
 
-/** 3.7 Bike detail — stage, three key specs, the plan in plain words, price pinned to the bottom. */
+/** 3.7 Bike detail — stage, three key specs, and payment selection: Buy Now, Pay Later (with KYC check) or Outright Payment. */
 export default function BikeDetailScreen() {
   const c = useTheme();
   const nav = useNav();
@@ -17,6 +20,25 @@ export default function BikeDetailScreen() {
   const available = bike.availability !== 'out_of_stock' && bike.bnplEligible;
   // Paying in full needs a bike in stock (the order takes one from stock).
   const inStock = bike.availability === 'in_stock';
+  const [checkingKyc, setCheckingKyc] = useState(false);
+
+  const onBnpl = async () => {
+    setCheckingKyc(true);
+    try {
+      const { data: kyc } = await api<{ data: KycProgress }>('/api/kyc/status');
+      if (isKycDone(kyc)) {
+        nav.push('PlanPicker', { bike });
+      } else {
+        const next = nextScreenFor(kyc, bike);
+        if (next) (nav.push as any)(next.name, next.params);
+        else nav.push('VerifyIdentity', { bike });
+      }
+    } catch {
+      nav.push('VerifyIdentity', { bike });
+    } finally {
+      setCheckingKyc(false);
+    }
+  };
 
   const specs = [
     bike.rangeKm ? { icon: Battery, value: `${bike.rangeKm} km`, label: 'Range' } : null,
@@ -37,12 +59,12 @@ export default function BikeDetailScreen() {
           </View>
           <View style={{ flexDirection: 'row', gap: 10 }}>
             {bike.bnplEligible ? (
-              <Button title={available ? 'Choose a plan' : 'Unavailable'} disabled={!available} onPress={() => nav.push('PlanPicker', { bike })} style={{ flex: 1 }} />
+              <Button title={available ? 'Buy Now, Pay Later' : 'Unavailable'} disabled={!available} loading={checkingKyc} onPress={onBnpl} style={{ flex: 1 }} />
             ) : null}
             <Button
               variant={bike.bnplEligible ? 'secondary' : 'primary'}
-              title={inStock ? 'Pay in full' : 'Out of stock'}
-              disabled={!inStock}
+              title={inStock ? 'Outright payment' : 'Out of stock'}
+              disabled={!inStock || checkingKyc}
               onPress={() => nav.push('BuyOutright', { bike })}
               style={{ flex: 1 }}
             />

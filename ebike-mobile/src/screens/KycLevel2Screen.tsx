@@ -5,8 +5,9 @@ import { Camera, CircleCheck, ScanFace } from 'lucide-react-native';
 import { Banner, Button, Checkbox, IconTile, Note, Pad, Screen, StatusHeader, T, TopBar } from '../components/ui';
 import { StepDots } from '../components/kyc';
 import { font, useTheme } from '../theme';
-import { useNav } from '../navigation';
+import { useNav, useParams } from '../navigation';
 import { api } from '../lib/api';
+import { advanceKyc } from '../lib/kycLimits';
 import { getPhoto } from '../lib/photo';
 import type { KycProgress } from '../lib/types';
 
@@ -15,12 +16,14 @@ const RETURN_URL = 'dandoev://kyc-selfie-done';
 type Stage = 'loading' | 'selfie' | 'done';
 
 /**
- * Level 2 · step 1 of 3: a live selfie (facial recognition). Next the rider types their NIN and
- * it is matched to this selfie (Bytid keeps it for 30 minutes), then the BVN (Mono).
+ * KYC step: a live selfie (facial recognition). Next the rider types their NIN and
+ * it is matched to this selfie, then continues to the remaining KYC steps.
  */
 export default function KycLevel2Screen() {
   const c = useTheme();
   const nav = useNav();
+  const params = useParams<'KycLevel2'>();
+  const bike = params?.bike;
   const [stage, setStage] = useState<Stage>('loading');
   const [liveAvailable, setLiveAvailable] = useState(true);
   const [consent, setConsent] = useState(false);
@@ -33,8 +36,8 @@ export default function KycLevel2Screen() {
       api<{ data: { enabled: boolean } }>('/api/kyc/bytid/liveness').then(r => r.data.enabled).catch(() => false),
     ]);
     setLiveAvailable(live);
-    // Selfie already matched to the NIN: on to the BVN.
-    if (s.level2.state === 'verified') { nav.replace('VerifyBvn'); return; }
+    // Selfie already matched to the NIN: continue to next incomplete KYC step.
+    if (s.level2.state === 'verified') { await advanceKyc(nav.replace, bike); return; }
     setStage('selfie');
   };
   useEffect(() => { load().catch(() => setStage('selfie')); }, []);
@@ -47,11 +50,11 @@ export default function KycLevel2Screen() {
       await WebBrowser.openAuthSessionAsync(data.url, RETURN_URL);
       const r = await api<{ data: { state: 'pending' | 'need_nin' | 'done'; status?: string; message?: string } }>('/api/kyc/bytid/liveness', { method: 'PATCH' });
       if (r.data.state === 'need_nin') {
-        nav.replace('KycLevel1', { kind: 'nin', withSelfie: true }); // straight on: the selfie is kept for 30 minutes
+        nav.replace('KycLevel1', { kind: 'nin', withSelfie: true, ...(bike ? { bike } : {}) }); // straight on: the selfie is kept for 30 minutes
       } else if (r.data.state === 'pending') {
         setMessage({ tone: 'warn', text: "You didn't finish the selfie. Tap the button to try again." });
       } else if (r.data.status === 'clear' || r.data.status === 'attention') {
-        nav.replace('VerifyBvn'); // the NIN on file was matched to the selfie
+        await advanceKyc(nav.replace, bike);
       } else {
         setMessage({ tone: 'crit', text: r.data.message || "Your face didn't match your NIN photo. Try again in good light, with nothing covering your face." });
       }
@@ -69,7 +72,7 @@ export default function KycLevel2Screen() {
     setBusy(true);
     try {
       await api('/api/kyc/upload-base64', { method: 'POST', body: { base64: p.base64, type: 'selfie' } });
-      nav.replace('KycLevel1', { kind: 'nin', withSelfie: false });
+      nav.replace('KycLevel1', { kind: 'nin', withSelfie: false, ...(bike ? { bike } : {}) });
     } catch (e: any) {
       Alert.alert("Couldn't send", e.message);
     } finally {
@@ -84,11 +87,11 @@ export default function KycLevel2Screen() {
   if (stage === 'done') {
     return (
       <Screen topBar={<TopBar />} footer={<>
-        <Button title="Next: your BVN" onPress={() => nav.replace('VerifyBvn')} />
+        <Button title="Continue" onPress={() => advanceKyc(nav.replace, bike)} />
         <Button variant="text" title="Later" onPress={nav.back} />
       </>}>
         <Pad style={{ paddingTop: 40 }}>
-          <StatusHeader icon={CircleCheck} tone="pos" title="Selfie and NIN done">Your face matches your NIN. Last step of Level 2: your BVN.</StatusHeader>
+          <StatusHeader icon={CircleCheck} tone="pos" title="Selfie and NIN done">Your face matches your NIN. Let&apos;s finish the rest of your KYC.</StatusHeader>
         </Pad>
       </Screen>
     );
@@ -97,11 +100,11 @@ export default function KycLevel2Screen() {
   const banner = message ? <View style={{ marginTop: 16 }}><Banner tone={message.tone}>{message.text}</Banner></View> : null;
 
   return (
-    <Screen topBar={<TopBar title="Level 2 · Selfie" onBack={nav.back} />}
+    <Screen topBar={<TopBar title="KYC · Selfie" onBack={nav.back} />}
       footer={<Button icon={Camera} title={liveAvailable ? 'Start selfie' : 'Take a selfie'} loading={busy}
         disabled={liveAvailable && !consent} onPress={liveAvailable ? liveSelfie : photoSelfie} />}>
       <Pad>
-        <StepDots total={3} current={0} />
+        <StepDots total={5} current={2} />
         <IconTile icon={ScanFace} size={56} />
         <T v="title1" style={{ marginTop: 18 }}>Take a selfie</T>
         <T v="body" style={{ marginTop: 8 }}>

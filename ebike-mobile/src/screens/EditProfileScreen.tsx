@@ -6,6 +6,7 @@ import { Select, STATES } from '../components/Select';
 import { useNav, useParams } from '../navigation';
 import { api } from '../lib/api';
 import { missingDetails } from '../lib/profileCheck';
+import { advanceKyc } from '../lib/kycLimits';
 import { StepDots } from '../components/kyc';
 import type { Me } from '../lib/types';
 
@@ -30,7 +31,8 @@ export default function EditProfileScreen() {
   const nav = useNav();
   const params = useParams<'EditProfile'>();
   const thenPlan = params?.thenPlan;
-  const kyc = !!params?.kyc; // Level 1, step 1 of verification
+  const kyc = !!params?.kyc;
+  const bike = params?.bike;
   const [me, setMe] = useState<Me | null>(null);
   const [dob, setDob] = useState('');
   const [address, setAddress] = useState('');
@@ -59,7 +61,7 @@ export default function EditProfileScreen() {
   const askAddress = !kyc || !me?.address || !me?.city || !me?.state;
   useEffect(() => {
     if (kyc && me && !me.isPhoneVerified) { nav.replace('VerifyPhone'); return; } // confirm the phone, nothing to retype
-    if (kyc && me && !missing.length) nav.replace('KycRider'); // nothing to add: straight on to your work
+    if (kyc && me && !missing.length) advanceKyc(nav.replace, bike); // nothing to add: straight on to next KYC step
   }, [kyc, me]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const save = async () => {
@@ -82,7 +84,7 @@ export default function EditProfileScreen() {
           ...(askAddress ? { address: address.trim(), city: city.trim(), state } : {}),
         },
       });
-      if (kyc) nav.replace('KycRider');
+      if (kyc) await advanceKyc(nav.replace, bike);
       else if (thenPlan) nav.replace('PlanPicker', { bike: thenPlan });
       else nav.back();
     } catch (err: any) {
@@ -104,10 +106,10 @@ export default function EditProfileScreen() {
 
   return (
     <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
-      <Screen topBar={<TopBar title={kyc ? 'Level 1 · Your details' : 'Personal details'} onBack={nav.back} />}
+      <Screen topBar={<TopBar title={kyc ? 'KYC · Your details' : 'Personal details'} onBack={nav.back} />}
         footer={<Button title={kyc ? 'Continue' : thenPlan ? 'Save and choose a plan' : 'Save'} onPress={save} loading={busy} />}>
         <Pad>
-          {kyc ? <StepDots total={3} current={0} /> : null}
+          {kyc ? <StepDots total={5} current={0} /> : null}
           {kyc ? (
             <>
               <T v="title1">{`Add your ${missing.join(' and ')}`}</T>

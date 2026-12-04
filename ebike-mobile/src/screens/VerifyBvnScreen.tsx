@@ -5,8 +5,9 @@ import { Button, Cell, Field, Group, IconTile, Note, Pad, Screen, StatusHeader, 
 import { CodeBoxes, Keypad } from '../components/inputs';
 import { StepDots } from '../components/kyc';
 import { font, useTheme } from '../theme';
-import { useNav } from '../navigation';
+import { useNav, useParams } from '../navigation';
 import { api } from '../lib/api';
+import { advanceKyc } from '../lib/kycLimits';
 
 type Method = { method: 'phone' | 'phone_1' | 'alternate_phone' | 'email'; hint: string };
 type Status = { verificationId: string; status: string; bvnLast4: string };
@@ -20,6 +21,8 @@ type Stage = 'bvn' | 'method' | 'code' | 'verified';
 export default function VerifyBvnScreen() {
   const c = useTheme();
   const nav = useNav();
+  const params = useParams<'VerifyBvn'>();
+  const bike = params?.bike;
   const [stage, setStage] = useState<Stage>('bvn');
   const [bvn, setBvn] = useState('');
   const [status, setStatus] = useState<Status | null>(null);
@@ -68,7 +71,7 @@ export default function VerifyBvnScreen() {
     setError(null);
     try {
       const res = await api<{ message?: string; data: Status }>('/api/kyc/bvn/confirm', { method: 'POST', body: { verificationId: status.verificationId, otp } });
-      if (res.data.status === 'verified') { nav.replace('KycLevelDone', { level: 2 }); return; }
+      if (res.data.status === 'verified') { await advanceKyc(nav.replace, bike); return; }
       else { setStage('bvn'); setBvn(''); setError(res.message || "We couldn't accept this BVN. Check the number and try again."); }
     } catch (e: any) {
       setError(e.message);
@@ -90,7 +93,7 @@ export default function VerifyBvnScreen() {
   if (stage === 'verified') {
     return (
       <Screen footer={<>
-        <Button title="Continue" onPress={() => nav.replace('KycLevelDone', { level: 2 })} />
+        <Button title="Continue" onPress={() => advanceKyc(nav.replace, bike)} />
         <Button variant="text" title="Later" onPress={nav.back} />
       </>}>
         <Pad style={{ paddingTop: 84 }}>
@@ -151,9 +154,9 @@ export default function VerifyBvnScreen() {
 
   return (
     <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
-      <Screen topBar={<TopBar title="Level 2 · BVN" onBack={nav.back} />} footer={<Button title="Continue" onPress={start} loading={busy === 'start'} disabled={bvn.length !== 11} />}>
+      <Screen topBar={<TopBar title="KYC · BVN" onBack={nav.back} />} footer={<Button title="Continue" onPress={start} loading={busy === 'start'} disabled={bvn.length !== 11} />}>
         <Pad style={{ paddingTop: 8 }}>
-          <StepDots total={3} current={2} />
+          <StepDots total={5} current={3} />
           <IconTile icon={Fingerprint} size={52} />
           <T v="title1" style={{ marginTop: 20 }}>Type your BVN</T>
           <T v="body" style={{ marginTop: 8, marginBottom: 26 }}>We check it with your bank to confirm it's you. It doesn't give anyone access to your account.</T>

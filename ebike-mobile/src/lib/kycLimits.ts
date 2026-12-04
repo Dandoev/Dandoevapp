@@ -1,24 +1,55 @@
-import { naira } from './format';
-import type { KycProgress, LevelLimit } from './types';
+import { api } from './api';
+import type { Nav } from '../navigation';
+import type { Bike, KycProgress, StepState } from './types';
 
-/** "Up to 1 bike · ₦1,500,000" */
-export const allowanceText = (l: { maxLoan: number; maxBikes: number }) =>
-  l.maxBikes <= 0 ? 'Not able to apply yet' : `Up to ${l.maxBikes} bike${l.maxBikes === 1 ? '' : 's'} · ${naira(l.maxLoan)}`;
+const started = (s: StepState | undefined) => s === 'pending' || s === 'verified';
 
-/** The lowest level that allows a plan of this amount, given what's already open (same rule as the server). */
-export function levelNeeded(k: KycProgress['limits'], principal: number): LevelLimit['level'] | null {
-  const fit = k.limits.find(l => k.open.bikes + 1 <= l.maxBikes && k.open.amount + principal <= l.maxLoan);
-  return fit ? fit.level : null;
+export const isKycDone = (k: KycProgress | null | undefined): boolean =>
+  !!k && (k.kycCompleted ?? k.nextStep === 'complete');
+
+export function kycStepCounts(k: KycProgress): { done: number; total: number } {
+  const parts = [
+    k.details.state === 'verified',
+    started(k.rider.state),
+    started(k.level2.state),
+    k.level1.bvn === 'verified',
+    started(k.level3.state),
+  ];
+  return { done: parts.filter(Boolean).length, total: parts.length };
 }
 
-/** Which screen continues each level, from where the rider is. */
-export function nextScreenFor(k: KycProgress): { name: 'EditProfile' | 'KycRider' | 'KycLevel2' | 'KycLevel1' | 'VerifyBvn' | 'KycLevel3'; params?: any } | null {
+/** Which screen handles the next incomplete KYC step, if any. */
+export function nextScreenFor(
+  k: KycProgress,
+  bike?: Bike
+): { name: 'EditProfile' | 'KycRider' | 'KycLevel2' | 'VerifyBvn' | 'KycLevel3'; params?: any } | null {
   switch (k.nextStep) {
-    case 'details': return { name: 'EditProfile', params: { kyc: true } };
-    case 'rider': return { name: 'KycRider' };
-    case 'level2': return { name: 'KycLevel2' }; // selfie first, then NIN
-    case 'level1': return { name: 'VerifyBvn' };
-    case 'level3': return { name: 'KycLevel3' };
+    case 'details': return { name: 'EditProfile', params: { kyc: true, ...(bike ? { bike } : {}) } };
+    case 'rider': return { name: 'KycRider', params: bike ? { bike } : undefined };
+    case 'level2': return { name: 'KycLevel2', params: bike ? { bike } : undefined };
+    case 'level1': return { name: 'VerifyBvn', params: bike ? { bike } : undefined };
+    case 'level3': return { name: 'KycLevel3', params: bike ? { bike } : undefined };
     default: return null;
   }
+}
+
+/**
+ * After completing any KYC step, fetch the latest KYC status and go straight
+ * to the next incomplete step, or to KycLevelDone when all KYC parts are done.
+ */
+export async function advanceKyc(
+  replace: Nav['replace'],
+  bike?: Bike
+): Promise<void> {
+  try {
+    const { data: k } = await api<{ data: KycProgress }>('/api/kyc/status');
+    const next = nextScreenFor(k, bike);
+    if (next) {
+      (replace as any)(next.name, next.params);
+      return;
+    }
+  } catch {
+    // Fall through to completion screen if status check fails right after submit
+  }
+  (replace as any)('KycLevelDone', bike ? { bike } : undefined);
 }

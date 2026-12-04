@@ -276,9 +276,9 @@ export default function RiderVerificationPage() {
 
                 <div className="flex justify-between" style={{ marginTop: '1.5rem' }}>
                     <Link href="/bikes" className="btn btn-ghost">Cancel</Link>
-                    <button onClick={() => router.push('/bnpl/personal-info')} className={`btn btn-primary ${!canContinue ? 'disabled' : ''}`}
+                    <button onClick={() => router.push('/bnpl/kyc')} className={`btn btn-primary ${!canContinue ? 'disabled' : ''}`}
                         style={{ opacity: canContinue ? 1 : 0.5, pointerEvents: canContinue ? 'auto' : 'none' }}>
-                        Continue →
+                        Continue to KYC →
                     </button>
                 </div>
             </div>

@@ -6,9 +6,8 @@ import logger from '@/lib/logger';
 
 /**
  * GET /api/kyc/status
- * Where the customer is in the verification journey, and what their level allows:
- * Level 1 (details, work) → Level 2 (selfie, NIN, BVN) → Level 3 (proof of address).
- * `limits`: { level, limits: [{ level, maxLoan, maxBikes, needs }], current, open: { bikes, amount } }
+ * Where the customer is in their KYC verification (details, work, selfie & NIN,
+ * BVN, and proof of address — all in one flat checklist, no levels).
  */
 export const GET = withAuth(async (req: NextRequest, ctx: ApiContext) => {
   try {

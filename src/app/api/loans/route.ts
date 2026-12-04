@@ -3,7 +3,6 @@ import { withAuth, withIdempotency, withValidation, type ApiContext } from '@/li
 import { createLoanSchema, type CreateLoanInput } from '@/lib/schemas';
 import prisma from '@/lib/prisma';
 import { getKycProgress } from '@/lib/kyc-levels';
-import { checkLimits, levelLimits, openPlans } from '@/lib/kyc-limits';
 import logger from '@/lib/logger';
 import { type TxClient } from '@/lib/prisma-types';
 import { encryptField } from '@/lib/field-encryption';
@@ -100,18 +99,19 @@ export const POST = withAuth(
           if (principal < terms.minLoanAmount || principal > terms.maxLoanAmount) {
             return NextResponse.json({ error: 'This bike is outside the amounts we can finance right now.' }, { status: 400 });
           }
-          // BVN (Level 1) and NIN (Level 2), both checked with Bytid, are required before anyone can apply.
+          // Complete KYC (no levels) is required before applying for BNPL.
           const kyc = await getKycProgress(ctx.user.sub);
           if (kyc.details.state !== 'verified') {
             return NextResponse.json(
-              { error: `Your details are not complete. Please add your ${kyc.details.missing.join(' and ')} in Profile → Personal details.`, code: 'PROFILE_INCOMPLETE' },
+              { error: `Your details are not complete. Please add your ${kyc.details.missing.join(' and ')} in your profile or KYC screen.`, code: 'PROFILE_INCOMPLETE' },
               { status: 412 }
             );
           }
-          // Each verification level allows a certain amount and number of bikes (Loan Settings).
-          const allowed = checkLimits(kyc.verifiedLevel, levelLimits(terms), await openPlans(ctx.user.sub), principal);
-          if (!allowed.ok) {
-            return NextResponse.json({ error: allowed.message, code: 'KYC_LEVEL_REQUIRED', needLevel: allowed.needLevel }, { status: 412 });
+          if (!kyc.kycCompleted) {
+            return NextResponse.json(
+              { error: 'Please complete your KYC verification (work details, selfie & NIN, BVN, and proof of address) before applying for Buy Now, Pay Later.', code: 'KYC_REQUIRED' },
+              { status: 412 }
+            );
           }
           if (data.monthlyIncome && data.monthlyIncome < terms.minMonthlyIncome) {
             return NextResponse.json({ error: 'Your monthly income is below the minimum for a plan.' }, { status: 400 });

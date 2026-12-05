@@ -8,7 +8,9 @@ function createLazyClient(
   const getInstance = () => {
     if (!instance) {
       const url = process.env.NEXT_PUBLIC_SUPABASE_URL || '';
-      const key = process.env[keyEnv] || '';
+      const key =
+        process.env[keyEnv] ||
+        (keyEnv === 'SUPABASE_SERVICE_ROLE_KEY' ? process.env.SUPABASE_SECRET_KEY || '' : '');
       instance = createClient(url, key, options);
     }
     return instance;

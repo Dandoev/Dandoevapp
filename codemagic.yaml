@@ -10,8 +10,16 @@
 #      certificate and the App Store profile for com.dandoev.mobile
 #      (the bundle ID of the App Store Connect app, Apple ID 6826365270).
 #      Android stays com.dandoev.app.
-#   3. Environment variables, group "prod": EXPO_PUBLIC_API_URL,
-#      EXPO_PUBLIC_SUPABASE_URL, EXPO_PUBLIC_SUPABASE_ANON_KEY, APP_STORE_APPLE_ID.
+#   3. Environment variables, group "prod":
+#      Required (either EXPO_PUBLIC_* or matching backend NEXT_PUBLIC_* names work):
+#        EXPO_PUBLIC_API_URL              (or NEXT_PUBLIC_APP_URL)
+#        EXPO_PUBLIC_SUPABASE_URL         (or NEXT_PUBLIC_SUPABASE_URL)
+#        EXPO_PUBLIC_SUPABASE_ANON_KEY    (or NEXT_PUBLIC_SUPABASE_ANON_KEY)
+#        APP_STORE_APPLE_ID               (iOS TestFlight only)
+#      Optional public provider keys synced with backend env:
+#        EXPO_PUBLIC_PAYSTACK_PUBLIC_KEY  (or NEXT_PUBLIC_PAYSTACK_PUBLIC_KEY / PAYSTACK_PUBLIC_KEY)
+#        EXPO_PUBLIC_MONO_PUBLIC_KEY      (or NEXT_PUBLIC_MONO_PUBLIC_KEY)
+#        EXPO_PUBLIC_MONO_ENVIRONMENT     (or NEXT_PUBLIC_MONO_ENVIRONMENT, default: live)
 #      Push notifications go straight to Apple / Google: their keys are set in the
 #      website under Admin > Integrations > Push notifications, not here.
 #      Optional: LAST_KNOWN_BUILD_NUMBER (defaults to 58).
@@ -43,10 +51,19 @@ workflows:
       java: 17
 
     scripts:
-      - name: Check settings
+      - name: Sync env names & check settings
         script: |
+          export EXPO_PUBLIC_API_URL="${EXPO_PUBLIC_API_URL:-$NEXT_PUBLIC_APP_URL}"
+          export EXPO_PUBLIC_SUPABASE_URL="${EXPO_PUBLIC_SUPABASE_URL:-$NEXT_PUBLIC_SUPABASE_URL}"
+          export EXPO_PUBLIC_SUPABASE_ANON_KEY="${EXPO_PUBLIC_SUPABASE_ANON_KEY:-$NEXT_PUBLIC_SUPABASE_ANON_KEY}"
+          export EXPO_PUBLIC_PAYSTACK_PUBLIC_KEY="${EXPO_PUBLIC_PAYSTACK_PUBLIC_KEY:-${NEXT_PUBLIC_PAYSTACK_PUBLIC_KEY:-$PAYSTACK_PUBLIC_KEY}}"
+          export EXPO_PUBLIC_MONO_PUBLIC_KEY="${EXPO_PUBLIC_MONO_PUBLIC_KEY:-$NEXT_PUBLIC_MONO_PUBLIC_KEY}"
+          export EXPO_PUBLIC_MONO_ENVIRONMENT="${EXPO_PUBLIC_MONO_ENVIRONMENT:-${NEXT_PUBLIC_MONO_ENVIRONMENT:-live}}"
+          for v in EXPO_PUBLIC_API_URL EXPO_PUBLIC_SUPABASE_URL EXPO_PUBLIC_SUPABASE_ANON_KEY EXPO_PUBLIC_PAYSTACK_PUBLIC_KEY EXPO_PUBLIC_MONO_PUBLIC_KEY EXPO_PUBLIC_MONO_ENVIRONMENT; do
+            if [ -n "${!v}" ]; then echo "$v=${!v}" >> "$CM_ENV"; fi
+          done
           for v in EXPO_PUBLIC_API_URL EXPO_PUBLIC_SUPABASE_URL EXPO_PUBLIC_SUPABASE_ANON_KEY; do
-            if [ -z "${!v}" ]; then echo "Missing $v: add it to the prod group in Codemagic."; exit 1; fi
+            if [ -z "${!v}" ]; then echo "Missing $v (or matching NEXT_PUBLIC_*): add it to the prod group in Codemagic."; exit 1; fi
           done
 
       - name: Install packages
@@ -103,8 +120,17 @@ workflows:
     #     - pattern: main
 
     scripts:
-      - name: Check settings
+      - name: Sync env names & check settings
         script: |
+          export EXPO_PUBLIC_API_URL="${EXPO_PUBLIC_API_URL:-$NEXT_PUBLIC_APP_URL}"
+          export EXPO_PUBLIC_SUPABASE_URL="${EXPO_PUBLIC_SUPABASE_URL:-$NEXT_PUBLIC_SUPABASE_URL}"
+          export EXPO_PUBLIC_SUPABASE_ANON_KEY="${EXPO_PUBLIC_SUPABASE_ANON_KEY:-$NEXT_PUBLIC_SUPABASE_ANON_KEY}"
+          export EXPO_PUBLIC_PAYSTACK_PUBLIC_KEY="${EXPO_PUBLIC_PAYSTACK_PUBLIC_KEY:-${NEXT_PUBLIC_PAYSTACK_PUBLIC_KEY:-$PAYSTACK_PUBLIC_KEY}}"
+          export EXPO_PUBLIC_MONO_PUBLIC_KEY="${EXPO_PUBLIC_MONO_PUBLIC_KEY:-$NEXT_PUBLIC_MONO_PUBLIC_KEY}"
+          export EXPO_PUBLIC_MONO_ENVIRONMENT="${EXPO_PUBLIC_MONO_ENVIRONMENT:-${NEXT_PUBLIC_MONO_ENVIRONMENT:-live}}"
+          for v in EXPO_PUBLIC_API_URL EXPO_PUBLIC_SUPABASE_URL EXPO_PUBLIC_SUPABASE_ANON_KEY EXPO_PUBLIC_PAYSTACK_PUBLIC_KEY EXPO_PUBLIC_MONO_PUBLIC_KEY EXPO_PUBLIC_MONO_ENVIRONMENT; do
+            if [ -n "${!v}" ]; then echo "$v=${!v}" >> "$CM_ENV"; fi
+          done
           for v in EXPO_PUBLIC_API_URL EXPO_PUBLIC_SUPABASE_URL EXPO_PUBLIC_SUPABASE_ANON_KEY APP_STORE_APPLE_ID APP_STORE_CONNECT_ISSUER_ID APP_STORE_CONNECT_KEY_IDENTIFIER APP_STORE_CONNECT_PRIVATE_KEY; do
             if [ -z "${!v}" ]; then echo "Missing $v: add it to the prod group in Codemagic."; exit 1; fi
           done

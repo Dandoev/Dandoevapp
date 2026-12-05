@@ -55,4 +55,11 @@ describe('field encryption (BVN, NIN, account numbers)', () => {
     expect(encryptOptional('')).toBeNull();
     expect(isEncrypted(encryptOptional('123'))).toBe(true);
   });
+
+  it('supports 64-char hex-encoded 32-byte keys', () => {
+    process.env.FIELD_ENCRYPTION_KEY = crypto.randomBytes(32).toString('hex');
+    const enc = encryptField('22212345678');
+    expect(isEncrypted(enc)).toBe(true);
+    expect(decryptField(enc)).toBe('22212345678');
+  });
 });

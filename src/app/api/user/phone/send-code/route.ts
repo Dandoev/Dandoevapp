@@ -45,7 +45,7 @@ export const POST = withAuth(
     }
 
     try {
-      await sendSms(phone, `Your DandoEV code is ${result.code}. It expires in ${CODE_TTL_SECONDS / 60} minutes. Never share it with anyone.`);
+      await sendSms(phone, `Your DandoEV code is ${result.code}. It expires in ${CODE_TTL_SECONDS / 60} minutes. Never share it with anyone.`, 'otp');
     } catch (error: any) {
       log.error({ error: error.message }, 'Could not send phone code');
       return NextResponse.json({ error: 'We could not send the text. Please try again.' }, { status: 502 });

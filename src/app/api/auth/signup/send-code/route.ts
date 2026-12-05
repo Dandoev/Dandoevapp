@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { checkRateLimit, rateLimitResponse } from '@/lib/rate-limiter';
 import { getClientIp } from '@/lib/api-handler';
-import { createCode, maskPhone, CODE_TTL_SECONDS, RESEND_AFTER_SECONDS } from '@/lib/phone-verification';
+import { createCode, clearCode, maskPhone, CODE_TTL_SECONDS, RESEND_AFTER_SECONDS } from '@/lib/phone-verification';
 import { codeEmailHtml, maskEmail, sendCodeSchema, signupCodeKey, signupTarget } from '@/lib/signup-verification';
 import { getSetting } from '@/lib/integration-settings';
 import { sendSms } from '@/lib/termii';
@@ -63,12 +63,13 @@ export async function POST(req: NextRequest) {
   try {
     if (channel === 'phone') {
       if (!(await getSetting('TERMII_API_KEY')) && process.env.NODE_ENV === 'production') throw new Error('TERMII_API_KEY is not set');
-      await sendSms(target, `Your DandoEV code is ${result.code}. It expires in ${minutes} minutes. Never share it with anyone.`);
+      await sendSms(target, `Your DandoEV code is ${result.code}. It expires in ${minutes} minutes. Never share it with anyone.`, 'otp');
     } else {
       if (!(await getSetting('RESEND_API_KEY')) && process.env.NODE_ENV === 'production') throw new Error('RESEND_API_KEY is not set');
       await sendEmail(target, `${result.code} is your DandoEV code`, codeEmailHtml(result.code, minutes));
     }
   } catch (error: any) {
+    await clearCode(signupCodeKey(channel, target)).catch(() => {});
     log.error({ error: error.message }, 'Could not send sign-up code');
     return NextResponse.json(
       { error: channel === 'phone' ? 'We could not send the text. Please try again.' : 'We could not send the email. Please try again.' },

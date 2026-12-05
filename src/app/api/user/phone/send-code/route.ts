@@ -3,7 +3,7 @@ import { getSetting } from '@/lib/integration-settings';
 import { z } from 'zod';
 import { withAuth, withValidation, type ApiContext } from '@/lib/api-handler';
 import { checkRateLimit, rateLimitResponse } from '@/lib/rate-limiter';
-import { createCode, maskPhone, normalizeNigerianPhone, CODE_TTL_SECONDS, RESEND_AFTER_SECONDS } from '@/lib/phone-verification';
+import { createCode, clearCode, maskPhone, normalizeNigerianPhone, CODE_TTL_SECONDS, RESEND_AFTER_SECONDS } from '@/lib/phone-verification';
 import { sendSms } from '@/lib/termii';
 import prisma from '@/lib/prisma';
 import logger from '@/lib/logger';
@@ -45,8 +45,18 @@ export const POST = withAuth(
     }
 
     try {
-      await sendSms(phone, `Your DandoEV code is ${result.code}. It expires in ${CODE_TTL_SECONDS / 60} minutes. Never share it with anyone.`, 'otp');
+      if (!(await getSetting('TERMII_API_KEY')) && process.env.NODE_ENV === 'production') {
+        throw new Error('TERMII_API_KEY is not set');
+      }
+      log.info({ phone: maskPhone(phone) }, 'Dispatching phone verification OTP');
+      const smsRes = await sendSms(
+        phone,
+        `Your DandoEV code is ${result.code}. It expires in ${CODE_TTL_SECONDS / 60} minutes. Never share it with anyone.`,
+        'otp'
+      );
+      log.info({ phone: maskPhone(phone), messageId: smsRes?.message_id }, 'Phone verification OTP sent');
     } catch (error: any) {
+      await clearCode(userId).catch(() => {});
       log.error({ error: error.message }, 'Could not send phone code');
       return NextResponse.json({ error: 'We could not send the text. Please try again.' }, { status: 502 });
     }

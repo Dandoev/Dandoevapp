@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { z } from 'zod';
 import { checkRateLimit, rateLimitResponse } from '@/lib/rate-limiter';
 import { getClientIp } from '@/lib/api-handler';
-import { createCode, maskPhone, normalizeNigerianPhone, CODE_TTL_SECONDS, RESEND_AFTER_SECONDS } from '@/lib/phone-verification';
+import { createCode, clearCode, maskPhone, normalizeNigerianPhone, CODE_TTL_SECONDS, RESEND_AFTER_SECONDS } from '@/lib/phone-verification';
 import { sendSms } from '@/lib/termii';
 import { resetCodeKey } from '@/lib/signup-verification';
 import prisma from '@/lib/prisma';
@@ -39,8 +39,11 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: `Please wait ${result.retryAfter}s before asking for another code.`, retryAfter: result.retryAfter }, { status: 429 });
   }
   try {
-    await sendSms(phone, `Your DandoEV password reset code is ${result.code}. It expires in ${CODE_TTL_SECONDS / 60} minutes. Never share it with anyone.`, 'otp');
+    logger.info({ phone: maskPhone(phone), route: 'auth/password-reset/send-code' }, 'Dispatching password reset OTP');
+    const smsRes = await sendSms(phone, `Your DandoEV password reset code is ${result.code}. It expires in ${CODE_TTL_SECONDS / 60} minutes. Never share it with anyone.`, 'otp');
+    logger.info({ phone: maskPhone(phone), messageId: smsRes?.message_id, route: 'auth/password-reset/send-code' }, 'Password reset OTP sent');
   } catch (error: any) {
+    await clearCode(resetCodeKey(phone)).catch(() => {});
     logger.error({ error: error.message, route: 'auth/password-reset/send-code' }, 'Could not send reset code');
     return NextResponse.json({ error: 'We could not send the text. Please try again.' }, { status: 502 });
   }

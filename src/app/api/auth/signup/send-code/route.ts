@@ -63,10 +63,14 @@ export async function POST(req: NextRequest) {
   try {
     if (channel === 'phone') {
       if (!(await getSetting('TERMII_API_KEY')) && process.env.NODE_ENV === 'production') throw new Error('TERMII_API_KEY is not set');
-      await sendSms(target, `Your DandoEV code is ${result.code}. It expires in ${minutes} minutes. Never share it with anyone.`, 'otp');
+      log.info({ target: maskPhone(target) }, 'Dispatching signup OTP via SMS');
+      const smsRes = await sendSms(target, `Your DandoEV code is ${result.code}. It expires in ${minutes} minutes. Never share it with anyone.`, 'otp');
+      log.info({ target: maskPhone(target), messageId: smsRes?.message_id }, 'Signup SMS OTP sent');
     } else {
       if (!(await getSetting('RESEND_API_KEY')) && process.env.NODE_ENV === 'production') throw new Error('RESEND_API_KEY is not set');
+      log.info({ target: maskEmail(target) }, 'Dispatching signup OTP via email');
       await sendEmail(target, `${result.code} is your DandoEV code`, codeEmailHtml(result.code, minutes));
+      log.info({ target: maskEmail(target) }, 'Signup email OTP sent');
     }
   } catch (error: any) {
     await clearCode(signupCodeKey(channel, target)).catch(() => {});

@@ -79,6 +79,7 @@ export async function POST(req: NextRequest) {
           role: 'customer',
           customerStatus: 'registered',
         },
+        select: { id: true },
       }),
       prisma.notification.create({ data: welcomeNotice(created.user.id, d.firstName) }),
       prisma.auditLog.create({

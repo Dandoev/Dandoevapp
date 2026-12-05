@@ -58,10 +58,14 @@ export default function KycLevel2Screen() {
         method: 'POST',
         body: { nin, consent: true, returnTo: 'app' },
       });
-      await WebBrowser.openAuthSessionAsync(data.url, RETURN_URL);
-      const r = await api<{ data: { state: 'pending' | 'done'; status?: string; message?: string } }>('/api/kyc/mono/liveness', {
+      const browserResult = await WebBrowser.openAuthSessionAsync(data.url, RETURN_URL);
+      let r = await api<{ data: { state: 'pending' | 'done'; status?: string; message?: string } }>('/api/kyc/mono/liveness', {
         method: 'PATCH',
       });
+      for (let i = 0; i < 4 && r.data.state === 'pending' && browserResult.type === 'success'; i++) {
+        await new Promise(resolve => setTimeout(resolve, 2500));
+        r = await api('/api/kyc/mono/liveness', { method: 'PATCH' });
+      }
       if (r.data.state === 'pending') {
         setMessage({ tone: 'warn', text: "You didn't finish the Mono selfie check. Tap the button to continue." });
       } else if (r.data.status === 'clear' || r.data.status === 'attention') {

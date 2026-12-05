@@ -50,6 +50,7 @@ export async function ensureUserProfile(user: JwtPayload): Promise<void> {
             role: 'customer', // never trust client-supplied metadata for roles
             customerStatus: 'registered',
           },
+          select: { id: true },
         }),
         // App sign-ups land here on their first request: greet them in Activity.
         prisma.notification.create({ data: welcomeNotice(user.sub, firstName) }),

@@ -27,7 +27,7 @@ export const POST = withAuth(
 
     try {
       await prisma.$transaction([
-        prisma.user.update({ where: { id: userId }, data: { phone: result.phone, isPhoneVerified: true } }),
+        prisma.user.update({ where: { id: userId }, data: { phone: result.phone, isPhoneVerified: true }, select: { id: true } }),
         prisma.auditLog.create({
           data: { userId, action: 'phone_verified', resource: 'user', resourceId: userId, details: `Phone ending ${result.phone.slice(-4)} verified by SMS.` },
         }),

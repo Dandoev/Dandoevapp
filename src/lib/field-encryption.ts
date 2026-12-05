@@ -9,13 +9,13 @@ import crypto from 'crypto';
 const PREFIX = 'enc:v1:';
 
 function getKey(): Buffer {
-  const raw = process.env.FIELD_ENCRYPTION_KEY;
+  const raw = process.env.FIELD_ENCRYPTION_KEY?.trim();
   if (!raw) {
     throw new Error('FIELD_ENCRYPTION_KEY is not set — refusing to store sensitive data unencrypted.');
   }
-  const key = Buffer.from(raw, 'base64');
+  const key = /^[0-9a-fA-F]{64}$/.test(raw) ? Buffer.from(raw, 'hex') : Buffer.from(raw, 'base64');
   if (key.length !== 32) {
-    throw new Error('FIELD_ENCRYPTION_KEY must be 32 bytes, base64-encoded.');
+    throw new Error('FIELD_ENCRYPTION_KEY must be 32 bytes (base64-encoded or 64 hex characters).');
   }
   return key;
 }

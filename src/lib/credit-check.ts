@@ -17,6 +17,7 @@ import { getSetting } from './integration-settings';
 import { enqueueNotification } from './queue';
 import { getLoanTerms } from './loan-settings';
 import {
+  getMonoSecretKey,
   initiateAccountLink,
   requestCreditworthiness,
   getMonthlyInflowKobo,
@@ -107,7 +108,7 @@ export async function startCreditCheck(userId: string, loanId: string): Promise<
     }
   }
 
-  if (!(await getSetting('MONO_SECRET_KEY'))) {
+  if (!(await getMonoSecretKey('connect'))) {
     throw new CreditCheckError('Bank linking is not set up yet.', 503);
   }
   if (!(await bvnFor(userId))) {

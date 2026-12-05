@@ -11,7 +11,7 @@
 //      events.mandates.debit.successful / failed (it may also be immediate).
 // Amounts sent to Mono are in kobo.
 // ============================================================
-import { getSetting } from './integration-settings';
+import { getMonoSecretKey } from './mono';
 
 const BASE = 'https://api.withmono.com';
 
@@ -23,8 +23,8 @@ export class MonoDebitError extends Error {
 }
 
 async function call<T>(method: 'GET' | 'POST' | 'PATCH', path: string, body?: unknown): Promise<T> {
-  const key = await getSetting('MONO_SECRET_KEY');
-  if (!key) throw new MonoDebitError('Mono is not configured (MONO_SECRET_KEY).', 503);
+  const key = await getMonoSecretKey('payments');
+  if (!key) throw new MonoDebitError('Mono Payments secret key is not configured.', 503);
   const res = await fetch(`${BASE}${path}`, {
     method,
     headers: { accept: 'application/json', 'content-type': 'application/json', 'mono-sec-key': key },

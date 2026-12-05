@@ -42,6 +42,17 @@ module.exports = ({ config }) => {
     },
     extra: {
       ...config.extra,
+      apiUrl: (process.env.EXPO_PUBLIC_API_URL || process.env.NEXT_PUBLIC_APP_URL || '').trim() || undefined,
+      supabaseUrl: (process.env.EXPO_PUBLIC_SUPABASE_URL || process.env.NEXT_PUBLIC_SUPABASE_URL || '').trim() || undefined,
+      supabaseAnonKey: (process.env.EXPO_PUBLIC_SUPABASE_ANON_KEY || process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY || '').trim() || undefined,
+      paystackPublicKey: (
+        process.env.EXPO_PUBLIC_PAYSTACK_PUBLIC_KEY ||
+        process.env.NEXT_PUBLIC_PAYSTACK_PUBLIC_KEY ||
+        process.env.PAYSTACK_PUBLIC_KEY ||
+        ''
+      ).trim() || undefined,
+      monoPublicKey: (process.env.EXPO_PUBLIC_MONO_PUBLIC_KEY || process.env.NEXT_PUBLIC_MONO_PUBLIC_KEY || '').trim() || undefined,
+      monoEnvironment: (process.env.EXPO_PUBLIC_MONO_ENVIRONMENT || process.env.NEXT_PUBLIC_MONO_ENVIRONMENT || 'live').trim() || 'live',
       eas: { ...(config.extra?.eas ?? {}), ...(projectId ? { projectId } : {}) },
     },
   };

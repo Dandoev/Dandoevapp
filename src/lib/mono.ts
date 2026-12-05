@@ -7,16 +7,50 @@ import logger from './logger';
 const MONO_API_BASE = 'https://api.withmono.com/v2';
 import { getSetting } from './integration-settings';
 
+export type MonoScope = 'connect' | 'lookup' | 'prove' | 'payments';
+
+/**
+ * Resolves the Mono secret key for a given product scope, respecting
+ * NEXT_PUBLIC_MONO_ENVIRONMENT (`sandbox` vs `live`) and falling back to
+ * legacy MONO_SECRET_KEY if scope-specific keys are not configured.
+ */
+export async function getMonoSecretKey(scope: MonoScope): Promise<string> {
+  const env = (await getSetting('NEXT_PUBLIC_MONO_ENVIRONMENT'))?.toLowerCase();
+  const isSandbox = env === 'sandbox';
+
+  const candidatesByScope: Record<MonoScope, string[]> = {
+    connect: isSandbox
+      ? ['MONO_SANDBOX_CONNECT_SECRET_KEY', 'MONO_CONNECT_SECRET_KEY', 'MONO_SECRET_KEY']
+      : ['MONO_CONNECT_SECRET_KEY', 'MONO_SECRET_KEY', 'MONO_SANDBOX_CONNECT_SECRET_KEY'],
+    lookup: isSandbox
+      ? ['MONO_SANDBOX_LOOKUP_SECRET_KEY', 'MONO_LOOKUP_SECRET_KEY', 'MONO_SECRET_KEY']
+      : ['MONO_LOOKUP_SECRET_KEY', 'MONO_SECRET_KEY', 'MONO_SANDBOX_LOOKUP_SECRET_KEY'],
+    prove: isSandbox
+      ? ['MONO_SANDBOX_PROVE_SECRET_KEY', 'MONO_PROVE_SECRET_KEY', 'MONO_SECRET_KEY']
+      : ['MONO_PROVE_SECRET_KEY', 'MONO_SECRET_KEY', 'MONO_SANDBOX_PROVE_SECRET_KEY'],
+    payments: isSandbox
+      ? ['MONO_SANDBOX_PAYMENTS_SECRET_KEY', 'MONO_PAYMENTS_SECRET_KEY', 'MONO_SECRET_KEY']
+      : ['MONO_PAYMENTS_SECRET_KEY', 'MONO_SECRET_KEY', 'MONO_SANDBOX_PAYMENTS_SECRET_KEY'],
+  };
+
+  for (const keyName of candidatesByScope[scope]) {
+    const val = await getSetting(keyName);
+    if (val) return val;
+  }
+  return '';
+}
+
 // ---- Shared fetch helper ----
 async function monoFetch<T>(
   path: string,
   options: RequestInit = {}
 ): Promise<T> {
+  const monoSecret = await getMonoSecretKey('connect');
   const res = await fetch(`${MONO_API_BASE}${path}`, {
     ...options,
     headers: {
       'Content-Type': 'application/json',
-      'mono-sec-key': (await getSetting('MONO_SECRET_KEY')) ?? '',
+      'mono-sec-key': monoSecret,
       ...(options.headers || {}),
     },
   });
@@ -117,17 +151,28 @@ export async function getMonoStatement(
  */
 export async function verifyMonoSignature(rawBody: string, signatureHeader: string): Promise<boolean> {
   const crypto = require('crypto');
-  const secret = await getSetting('MONO_WEBHOOK_SECRET');
-  if (!secret) return false; // never accept webhooks signed with an empty key
   if (!signatureHeader) return false;
+  const secretKeys = [
+    'MONO_WEBHOOK_SECRET',
+    'MONO_CONNECT_WEBHOOK_SECRET',
+    'MONO_LOOKUP_WEBHOOK_SECRET',
+    'MONO_PAYMENTS_WEBHOOK_SECRET',
+    'MONO_PROVE_WEBHOOK_SECRET',
+  ];
+  const secrets = (await Promise.all(secretKeys.map((k) => getSetting(k)))).filter(
+    (v): v is string => Boolean(v)
+  );
+  if (secrets.length === 0) return false; // never accept webhooks signed with an empty key
   const same = (a: string, b: string) => {
     const x = Buffer.from(a), y = Buffer.from(b);
     return x.length === y.length && crypto.timingSafeEqual(x, y);
   };
   // Mono sends the webhook secret itself in the mono-webhook-secret header. An HMAC-SHA512
   // of the body is also accepted, for older integrations.
-  const hash = crypto.createHmac('sha512', secret).update(rawBody).digest('hex');
-  return same(signatureHeader, secret) || same(signatureHeader, hash);
+  return secrets.some((secret) => {
+    const hash = crypto.createHmac('sha512', secret).update(rawBody).digest('hex');
+    return same(signatureHeader, secret) || same(signatureHeader, hash);
+  });
 }
 
 // ============================================================
@@ -149,9 +194,9 @@ export class MonoLookupError extends Error {
 }
 
 async function monoLookupFetch<T>(path: string, body: object, sessionId?: string): Promise<T> {
-  const monoSecret = await getSetting('MONO_SECRET_KEY');
+  const monoSecret = await getMonoSecretKey('lookup');
   if (!monoSecret) {
-    throw new MonoLookupError('MONO_SECRET_KEY is not configured', 503);
+    throw new MonoLookupError('Mono Lookup secret key is not configured', 503);
   }
 
   const res = await fetch(`${MONO_LOOKUP_BASE}${path}`, {
@@ -336,13 +381,21 @@ export const MONO_DISCO_CODES = [
 export type MonoDiscoCode = (typeof MONO_DISCO_CODES)[number];
 
 export async function monoEnabled(): Promise<boolean> {
-  return Boolean(await getSetting('MONO_SECRET_KEY'));
+  const [lookup, prove] = await Promise.all([
+    getMonoSecretKey('lookup'),
+    getMonoSecretKey('prove'),
+  ]);
+  return Boolean(lookup || prove);
 }
 
-async function monoV1V3Fetch<T>(url: string, options: RequestInit = {}): Promise<T> {
-  const monoSecret = await getSetting('MONO_SECRET_KEY');
+async function monoV1V3Fetch<T>(
+  scope: MonoScope,
+  url: string,
+  options: RequestInit = {}
+): Promise<T> {
+  const monoSecret = await getMonoSecretKey(scope);
   if (!monoSecret) {
-    throw new MonoLookupError('MONO_SECRET_KEY is not configured', 503);
+    throw new MonoLookupError(`Mono ${scope} secret key is not configured`, 503);
   }
   const res = await fetch(url, {
     ...options,
@@ -387,7 +440,7 @@ export interface MonoNinIdentity {
 export async function lookupNin(nin: string, dateOfBirth?: string): Promise<MonoNinIdentity | null> {
   logger.info({ ninLast4: nin.slice(-4) }, 'Looking up NIN via Mono');
   try {
-    return await monoV1V3Fetch<MonoNinIdentity>(`${MONO_V3_LOOKUP}/nin`, {
+    return await monoV1V3Fetch<MonoNinIdentity>('lookup', `${MONO_V3_LOOKUP}/nin`, {
       method: 'POST',
       body: JSON.stringify({
         nin,
@@ -440,7 +493,7 @@ export async function verifyHouseAddress(input: {
   discoCode: string;
 }): Promise<MonoAddressResult> {
   logger.info({ discoCode: input.discoCode, meterLast4: input.meterNumber.slice(-4) }, 'Verifying house address via Mono');
-  return monoV1V3Fetch<MonoAddressResult>(`${MONO_V3_LOOKUP}/address`, {
+  return monoV1V3Fetch<MonoAddressResult>('lookup', `${MONO_V3_LOOKUP}/address`, {
     method: 'POST',
     body: JSON.stringify({
       meter_number: input.meterNumber.trim(),
@@ -517,14 +570,14 @@ export async function initiateMonoProve(input: MonoProveInitiateInput): Promise<
   if ((input.kycLevel ?? 'custom') === 'custom') {
     payload.identities = input.identities ?? ['nin'];
   }
-  return monoV1V3Fetch<MonoProveSession>(`${MONO_PROVE_BASE}/initiate`, {
+  return monoV1V3Fetch<MonoProveSession>('prove', `${MONO_PROVE_BASE}/initiate`, {
     method: 'POST',
     body: JSON.stringify(payload),
   });
 }
 
 export async function fetchMonoProveCustomer(reference: string): Promise<MonoProveCustomer> {
-  return monoV1V3Fetch<MonoProveCustomer>(`${MONO_PROVE_BASE}/customers/${encodeURIComponent(reference)}`, {
+  return monoV1V3Fetch<MonoProveCustomer>('prove', `${MONO_PROVE_BASE}/customers/${encodeURIComponent(reference)}`, {
     method: 'GET',
   });
 }

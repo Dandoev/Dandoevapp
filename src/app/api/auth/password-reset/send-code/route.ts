@@ -39,7 +39,7 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: `Please wait ${result.retryAfter}s before asking for another code.`, retryAfter: result.retryAfter }, { status: 429 });
   }
   try {
-    await sendSms(phone, `Your DandoEV password reset code is ${result.code}. It expires in ${CODE_TTL_SECONDS / 60} minutes. Never share it with anyone.`);
+    await sendSms(phone, `Your DandoEV password reset code is ${result.code}. It expires in ${CODE_TTL_SECONDS / 60} minutes. Never share it with anyone.`, 'otp');
   } catch (error: any) {
     logger.error({ error: error.message, route: 'auth/password-reset/send-code' }, 'Could not send reset code');
     return NextResponse.json({ error: 'We could not send the text. Please try again.' }, { status: 502 });

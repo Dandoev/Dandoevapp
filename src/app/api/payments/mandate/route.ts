@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { withAuth, type ApiContext } from '@/lib/api-handler';
 import { checkRateLimit, rateLimitResponse } from '@/lib/rate-limiter';
-import { getSetting } from '@/lib/integration-settings';
+import { getMonoSecretKey } from '@/lib/mono';
 import { decryptField } from '@/lib/field-encryption';
 import { initiateMandate, monoReference, MonoDebitError } from '@/lib/mono-direct-debit';
 import { mandateView, refreshMandate } from '@/lib/mandate-service';
@@ -17,7 +17,7 @@ async function latest(userId: string) {
 /** GET /api/payments/mandate — the customer's direct-debit status. */
 export const GET = withAuth(async (_req: NextRequest, ctx: ApiContext) => {
   const [enabled, row, loan] = await Promise.all([
-    getSetting('MONO_SECRET_KEY').then(Boolean),
+    getMonoSecretKey('payments').then(Boolean),
     latest(ctx.user.sub),
     prisma.loan.findFirst({ where: { userId: ctx.user.sub, status: { in: [...LIVE_LOAN] } }, select: { id: true } }),
   ]);

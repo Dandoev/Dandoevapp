@@ -32,8 +32,19 @@ export const INTEGRATIONS: IntegrationDef[] = [
     provider: 'Mono',
     purpose: 'All KYC verification (BVN, NIN lookup, live selfie via Mono Prove, house address lookup), bank linking, statements and direct debits',
     keys: [
-      { key: 'MONO_SECRET_KEY', label: 'Secret key', secret: true, description: 'From the Mono dashboard (ensure Lookup & Prove are enabled on your app).' },
-      { key: 'MONO_WEBHOOK_SECRET', label: 'Webhook secret', secret: true },
+      { key: 'NEXT_PUBLIC_MONO_ENVIRONMENT', label: 'Environment (live or sandbox)', secret: false, options: ['live', 'sandbox'], description: 'Matches NEXT_PUBLIC_MONO_ENVIRONMENT.' },
+      { key: 'MONO_CONNECT_SECRET_KEY', label: 'Connect secret key (live)', secret: true },
+      { key: 'MONO_CONNECT_WEBHOOK_SECRET', label: 'Connect webhook secret', secret: true },
+      { key: 'MONO_LOOKUP_SECRET_KEY', label: 'Lookup secret key (live)', secret: true },
+      { key: 'MONO_LOOKUP_WEBHOOK_SECRET', label: 'Lookup webhook secret', secret: true },
+      { key: 'MONO_PROVE_SECRET_KEY', label: 'Prove secret key (live)', secret: true },
+      { key: 'MONO_PROVE_WEBHOOK_SECRET', label: 'Prove webhook secret', secret: true },
+      { key: 'MONO_PAYMENTS_SECRET_KEY', label: 'Payments secret key (live)', secret: true },
+      { key: 'MONO_PAYMENTS_WEBHOOK_SECRET', label: 'Payments webhook secret', secret: true },
+      { key: 'MONO_SANDBOX_CONNECT_SECRET_KEY', label: 'Connect secret key (sandbox)', secret: true },
+      { key: 'MONO_SANDBOX_LOOKUP_SECRET_KEY', label: 'Lookup secret key (sandbox)', secret: true },
+      { key: 'MONO_SANDBOX_PROVE_SECRET_KEY', label: 'Prove secret key (sandbox)', secret: true },
+      { key: 'MONO_SANDBOX_PAYMENTS_SECRET_KEY', label: 'Payments secret key (sandbox)', secret: true },
     ],
   },
   {
@@ -54,10 +65,13 @@ export const INTEGRATIONS: IntegrationDef[] = [
   },
   {
     provider: 'Termii',
-    purpose: 'SMS and WhatsApp messages',
+    purpose: 'SMS and OTP verification codes',
     keys: [
       { key: 'TERMII_API_KEY', label: 'API key', secret: true },
+      { key: 'TERMII_BASE_URL', label: 'Base URL', secret: false, description: 'e.g. https://v4.api.termii.com' },
       { key: 'TERMII_SENDER_ID', label: 'Sender ID', secret: false, pattern: /^[A-Za-z0-9 ]{3,11}$/ },
+      { key: 'TERMII_OTP_CHANNEL', label: 'OTP channel', secret: false, options: ['dnd', 'generic', 'whatsapp'] },
+      { key: 'TERMII_SMS_CHANNEL', label: 'SMS channel', secret: false, options: ['dnd', 'generic', 'whatsapp'] },
     ],
   },
   {

@@ -1,8 +1,48 @@
 import React, { useEffect, useState } from 'react';
-import { ActivityIndicator, Alert, KeyboardAvoidingView, Linking, Platform, Text, TextInput, View } from 'react-native';
+import {
+  ActivityIndicator,
+  Alert,
+  KeyboardAvoidingView,
+  Linking,
+  Platform,
+  Pressable,
+  Text,
+  TextInput,
+  View,
+} from 'react-native';
 import * as WebBrowser from 'expo-web-browser';
-import { Camera, CircleCheck, Phone, ScanFace } from 'lucide-react-native';
-import { Banner, Button, Checkbox, IconTile, Pad, Screen, StatusHeader, T, TopBar } from '../components/ui';
+import Svg, { Circle, Path } from 'react-native-svg';
+import {
+  AlertTriangle,
+  Camera,
+  Check,
+  CircleCheck,
+  Clock,
+  Glasses,
+  Lock,
+  Phone,
+  RefreshCw,
+  ScanFace,
+  ShieldCheck,
+  Sun,
+  UserCheck,
+  X,
+} from 'lucide-react-native';
+import {
+  Banner,
+  Button,
+  Card,
+  Checkbox,
+  Chip,
+  HeroBackground,
+  Note,
+  Pad,
+  Screen,
+  StatusHeader,
+  STROKE,
+  T,
+  TopBar,
+} from '../components/ui';
 import { StepDots } from '../components/kyc';
 import { font, radius, useTheme } from '../theme';
 import { useNav, useParams } from '../navigation';
@@ -13,7 +53,23 @@ import type { KycProgress } from '../lib/types';
 
 const RETURN_URL = 'dandoev://kyc-selfie-done';
 
-type Stage = 'loading' | 'selfie' | 'done';
+type Stage = 'loading' | 'selfie' | 'verifying' | 'pending_review' | 'done';
+
+/** Minimal corner-bracket reticle frame for the biometric hero card. */
+function FaceScanReticle({ color }: { color: string }) {
+  return (
+    <View style={{ width: 88, height: 88, alignItems: 'center', justifyContent: 'center' }}>
+      <Svg width={88} height={88} viewBox="0 0 88 88" style={{ position: 'absolute' }}>
+        <Path d="M18 6 H10 A4 4 0 0 0 6 10 V18" stroke={color} strokeWidth={2.5} strokeLinecap="round" fill="none" />
+        <Path d="M70 6 H78 A4 4 0 0 1 82 10 V18" stroke={color} strokeWidth={2.5} strokeLinecap="round" fill="none" />
+        <Path d="M18 82 H10 A4 4 0 0 1 6 78 V70" stroke={color} strokeWidth={2.5} strokeLinecap="round" fill="none" />
+        <Path d="M70 82 H78 A4 4 0 0 0 82 78 V70" stroke={color} strokeWidth={2.5} strokeLinecap="round" fill="none" />
+        <Circle cx={44} cy={44} r={28} stroke="rgba(255,255,255,0.2)" strokeWidth={1.2} strokeDasharray="4 4" fill="rgba(255,255,255,0.06)" />
+      </Svg>
+      <ScanFace size={34} color="#FFFFFF" strokeWidth={1.6} />
+    </View>
+  );
+}
 
 /**
  * KYC step: Selfie & NIN via Mono Prove.
@@ -28,6 +84,7 @@ export default function KycLevel2Screen() {
   const [stage, setStage] = useState<Stage>('loading');
   const [liveAvailable, setLiveAvailable] = useState(true);
   const [nin, setNin] = useState('');
+  const [ninFocused, setNinFocused] = useState(false);
   const [consent, setConsent] = useState(false);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<{ tone: 'crit' | 'warn'; text: string } | null>(null);
@@ -42,9 +99,24 @@ export default function KycLevel2Screen() {
       await advanceKyc(nav.replace, bike);
       return;
     }
+    if (s.level2.state === 'pending' && s.level2.method === 'mono') {
+      setStage('pending_review');
+      return;
+    }
     setStage('selfie');
   };
   useEffect(() => { load().catch(() => setStage('selfie')); }, []); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const pollStatus = async (retries = 4) => {
+    let r = await api<{ data: { state: 'pending' | 'done'; status?: string; message?: string } }>('/api/kyc/mono/liveness', {
+      method: 'PATCH',
+    });
+    for (let i = 0; i < retries && r.data.state === 'pending'; i++) {
+      await new Promise(resolve => setTimeout(resolve, 2500));
+      r = await api('/api/kyc/mono/liveness', { method: 'PATCH' });
+    }
+    return r.data;
+  };
 
   const liveSelfie = async () => {
     if (!/^\d{11}$/.test(nin)) {
@@ -59,22 +131,45 @@ export default function KycLevel2Screen() {
         body: { nin, consent: true, returnTo: 'app' },
       });
       const browserResult = await WebBrowser.openAuthSessionAsync(data.url, RETURN_URL);
-      let r = await api<{ data: { state: 'pending' | 'done'; status?: string; message?: string } }>('/api/kyc/mono/liveness', {
-        method: 'PATCH',
-      });
-      for (let i = 0; i < 4 && r.data.state === 'pending' && browserResult.type === 'success'; i++) {
-        await new Promise(resolve => setTimeout(resolve, 2500));
-        r = await api('/api/kyc/mono/liveness', { method: 'PATCH' });
-      }
-      if (r.data.state === 'pending') {
-        setMessage({ tone: 'warn', text: "You didn't finish the Mono selfie check. Tap the button to continue." });
-      } else if (r.data.status === 'clear' || r.data.status === 'attention') {
-        await advanceKyc(nav.replace, bike);
+      setStage('verifying');
+      const outcome = await pollStatus(browserResult.type === 'success' ? 4 : 1);
+      if (outcome.state === 'pending') {
+        setStage('selfie');
+        setMessage({ tone: 'warn', text: "You didn't finish the Mono selfie check yet. Tap below to finish or try again." });
+      } else if (outcome.status === 'clear') {
+        setStage('done');
+      } else if (outcome.status === 'attention') {
+        setStage('pending_review');
       } else {
+        setStage('selfie');
         setMessage({
           tone: 'crit',
-          text: r.data.message || "Mono couldn't verify your selfie against your NIN. Try again in good light.",
+          text: outcome.message || "Mono couldn't verify your selfie against your NIN. Try again in good light.",
         });
+      }
+    } catch (e: any) {
+      setStage('selfie');
+      setMessage({ tone: 'crit', text: e.message || 'Could not start the Mono check. Please try again.' });
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const refreshPending = async () => {
+    setBusy(true);
+    setMessage(null);
+    try {
+      const outcome = await pollStatus(1);
+      if (outcome.state === 'done' && outcome.status === 'clear') {
+        setStage('done');
+      } else if (outcome.state === 'done' && outcome.status !== 'attention') {
+        setStage('selfie');
+        setMessage({
+          tone: 'crit',
+          text: outcome.message || "Mono couldn't confirm your selfie. Please try again in good light.",
+        });
+      } else {
+        setMessage({ tone: 'warn', text: 'Still under review. You can continue the rest of your KYC steps while we finish.' });
       }
     } catch (e: any) {
       setMessage({ tone: 'crit', text: e.message });
@@ -83,7 +178,7 @@ export default function KycLevel2Screen() {
     }
   };
 
-  /** Fallback when Mono Prove is not switched on: take a selfie and look up NIN directly with Mono. */
+  /** Fallback when Mono Prove is not switched on or camera upload is preferred. */
   const photoSelfie = async () => {
     const p = await getPhoto('camera', { front: true });
     if (!p?.base64) return;
@@ -98,12 +193,51 @@ export default function KycLevel2Screen() {
     }
   };
 
-  if (stage === 'loading') {
+  if (stage === 'loading' || stage === 'verifying') {
     return (
-      <Screen scroll={false} topBar={<TopBar onBack={nav.back} />}>
-        <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center' }}>
-          <ActivityIndicator color={c.brandOnSurface} />
+      <Screen scroll={false} topBar={<TopBar title="KYC · Selfie & NIN" onBack={stage === 'loading' ? nav.back : undefined} />}>
+        <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 32 }}>
+          <View style={{ width: 76, height: 76, borderRadius: 24, backgroundColor: c.tint, alignItems: 'center', justifyContent: 'center' }}>
+            <ActivityIndicator size="large" color={c.brandOnSurface} />
+          </View>
+          <T v="title2" style={{ marginTop: 22, textAlign: 'center' }}>
+            {stage === 'verifying' ? 'Confirming your selfie with Mono…' : 'Preparing face check…'}
+          </T>
+          <T v="body" style={{ marginTop: 8, textAlign: 'center' }}>
+            {stage === 'verifying'
+              ? 'Matching your live selfie with your NIMC record. This takes just a few seconds.'
+              : 'Checking your verification status.'}
+          </T>
         </View>
+      </Screen>
+    );
+  }
+
+  if (stage === 'pending_review') {
+    return (
+      <Screen
+        topBar={<TopBar title="KYC · Selfie & NIN" onBack={nav.back} />}
+        footer={
+          <>
+            <Button title="Continue KYC" onPress={() => advanceKyc(nav.replace, bike)} />
+            <Button variant="secondary" icon={RefreshCw} title="Check status" loading={busy} onPress={refreshPending} />
+          </>
+        }
+      >
+        <Pad style={{ paddingTop: 24 }}>
+          <StepDots total={5} current={2} />
+          <StatusHeader icon={Clock} tone="warn" title="Face check under review">
+            Your Mono live selfie and NIN were submitted and are being reviewed by our team. This usually takes less than a day.
+          </StatusHeader>
+          {message ? (
+            <View style={{ marginTop: 18 }}>
+              <Banner tone={message.tone}>{message.text}</Banner>
+            </View>
+          ) : null}
+          <Note icon={ShieldCheck} iconColor={c.pos}>
+            You don&apos;t need to wait here — tap Continue KYC to complete the remaining steps right away.
+          </Note>
+        </Pad>
       </Screen>
     );
   }
@@ -114,115 +248,192 @@ export default function KycLevel2Screen() {
         topBar={<TopBar />}
         footer={
           <>
-            <Button title="Continue" onPress={() => advanceKyc(nav.replace, bike)} />
+            <Button title="Continue KYC" onPress={() => advanceKyc(nav.replace, bike)} />
             <Button variant="text" title="Later" onPress={nav.back} />
           </>
         }
       >
         <Pad style={{ paddingTop: 40 }}>
-          <StatusHeader icon={CircleCheck} tone="pos" title="Selfie and NIN done">
-            Your face and NIN were verified via Mono. Let&apos;s finish the rest of your KYC.
+          <StatusHeader icon={CircleCheck} tone="pos" title="Selfie & NIN verified">
+            Your face matched your NIMC record cleanly via Mono. Let&apos;s finish the rest of your KYC.
           </StatusHeader>
         </Pad>
       </Screen>
     );
   }
 
-  const readyLive = /^\d{11}$/.test(nin) && consent;
+  const ninValid = /^\d{11}$/.test(nin);
+  const readyLive = ninValid && consent;
+
+  const tips = [
+    { icon: Sun, title: 'Bright light', sub: 'Face evenly lit' },
+    { icon: Glasses, title: 'Clear face', sub: 'No cap or glasses' },
+    { icon: UserCheck, title: 'Only you', sub: 'Alone in frame' },
+  ];
 
   return (
     <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
       <Screen
         topBar={<TopBar title="KYC · Selfie & NIN" onBack={nav.back} />}
         footer={
-          <Button
-            icon={Camera}
-            title={liveAvailable ? 'Start Mono live selfie' : 'Take a selfie'}
-            loading={busy}
-            disabled={liveAvailable && !readyLive}
-            onPress={liveAvailable ? liveSelfie : photoSelfie}
-          />
+          <>
+            <Button
+              icon={Camera}
+              title={liveAvailable ? 'Start live face check' : 'Take a selfie'}
+              loading={busy}
+              disabled={liveAvailable && !readyLive}
+              onPress={liveAvailable ? liveSelfie : photoSelfie}
+            />
+            {liveAvailable && message ? (
+              <Button variant="text" title="Having trouble? Upload a selfie photo instead" disabled={busy} onPress={photoSelfie} />
+            ) : null}
+          </>
         }
       >
         <Pad>
           <StepDots total={5} current={2} />
-          <IconTile icon={ScanFace} size={56} />
-          <T v="title1" style={{ marginTop: 18 }}>
-            {liveAvailable ? 'NIN & live selfie' : 'Take a selfie'}
-          </T>
-          <T v="body" style={{ marginTop: 8 }}>
-            {liveAvailable
-              ? 'Enter your 11-digit NIN and complete a quick live selfie through Mono Prove.'
-              : 'Your front camera opens. Take a clear photo of your face.'}
-          </T>
 
-          {liveAvailable ? (
-            <>
-              <TextInput
-                value={nin}
-                onChangeText={v => {
-                  setNin(v.replace(/\D/g, '').slice(0, 11));
-                  setMessage(null);
-                }}
-                keyboardType="number-pad"
-                maxLength={11}
-                placeholder="11-digit NIN"
-                placeholderTextColor={c.ink3}
-                accessibilityLabel="NIN number"
-                style={{
-                  marginTop: 18,
-                  height: 58,
-                  borderRadius: radius.tile,
-                  borderWidth: 1.5,
-                  borderColor: c.line,
-                  backgroundColor: c.surface,
-                  paddingHorizontal: 16,
-                  fontFamily: font.semibold,
-                  fontSize: 22,
-                  letterSpacing: 2,
-                  color: c.ink,
-                }}
-              />
-              <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginTop: 8 }}>
-                <Text style={{ fontFamily: font.medium, fontSize: 13, color: nin.length === 11 ? c.pos : c.ink2 }}>
-                  {nin.length} of 11 numbers · Dial *346# if needed
+          {/* Biometric Hero Card */}
+          <View style={{ borderRadius: 24, overflow: 'hidden', padding: 20, marginBottom: 18 }}>
+            <HeroBackground />
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 16 }}>
+              <FaceScanReticle color="#9A9DF7" />
+              <View style={{ flex: 1 }}>
+                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, marginBottom: 6 }}>
+                  <View style={{ paddingHorizontal: 8, paddingVertical: 3, borderRadius: 999, backgroundColor: 'rgba(154,157,247,0.18)', borderWidth: 1, borderColor: 'rgba(154,157,247,0.32)' }}>
+                    <Text style={{ fontFamily: font.semibold, fontSize: 10.5, letterSpacing: 0.7, color: '#C6C8FA' }}>
+                      MONO BIOMETRIC
+                    </Text>
+                  </View>
+                  <Text style={{ fontFamily: font.medium, fontSize: 12, color: 'rgba(255,255,255,0.65)' }}>~20 sec</Text>
+                </View>
+                <Text style={{ fontFamily: font.semibold, fontSize: 21, lineHeight: 26, color: '#FFFFFF', letterSpacing: -0.3 }}>
+                  {liveAvailable ? 'Verify NIN & live face' : 'Take a quick selfie'}
                 </Text>
-                {Platform.OS === 'android' ? (
-                  <Text
-                    onPress={() => Linking.openURL('tel:*346%23').catch(() => null)}
-                    style={{ fontFamily: font.semibold, fontSize: 13, color: c.brandOnSurface }}
-                  >
-                    <Phone size={12} color={c.brandOnSurface} /> Dial *346#
-                  </Text>
-                ) : null}
+                <Text style={{ fontFamily: font.regular, fontSize: 13.5, lineHeight: 19, color: 'rgba(255,255,255,0.75)', marginTop: 4 }}>
+                  {liveAvailable
+                    ? 'Instant NIMC identity & liveness check with Mono Prove.'
+                    : 'Your front camera opens so our team can confirm your face.'}
+                </Text>
               </View>
-            </>
-          ) : null}
-
-          <View style={{ marginTop: 18, gap: 10 }}>
-            {['Stand in a bright place', 'Remove your cap, hat or glasses', 'Only your face, no one else'].map(tip => (
-              <View key={tip} style={{ flexDirection: 'row', gap: 10, alignItems: 'center' }}>
-                <CircleCheck size={20} color={c.pos} />
-                <Text style={{ fontFamily: font.medium, fontSize: 16, color: c.ink }}>{tip}</Text>
-              </View>
-            ))}
+            </View>
           </View>
 
           {message ? (
-            <View style={{ marginTop: 16 }}>
-              <Banner tone={message.tone}>{message.text}</Banner>
+            <View style={{ marginBottom: 16 }}>
+              <Banner tone={message.tone} icon={AlertTriangle}>
+                {message.text}
+              </Banner>
             </View>
           ) : null}
 
           {liveAvailable ? (
-            <View style={{ marginTop: 22 }}>
+            <Card style={{ padding: 16, marginBottom: 16 }}>
+              <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 10 }}>
+                <Text style={{ fontFamily: font.semibold, fontSize: 15, color: c.ink }}>1. National Identity Number (NIN)</Text>
+                <Chip
+                  label={ninValid ? '11 / 11' : `${nin.length} / 11`}
+                  tone={ninValid ? 'pos' : 'info'}
+                  dot={false}
+                />
+              </View>
+
+              <View
+                style={{
+                  height: 58,
+                  borderRadius: radius.tile,
+                  borderWidth: ninFocused || ninValid ? 1.8 : 1.2,
+                  borderColor: ninValid ? c.pos : ninFocused ? c.brandOnSurface : c.line,
+                  backgroundColor: c.paper,
+                  paddingHorizontal: 14,
+                  flexDirection: 'row',
+                  alignItems: 'center',
+                  gap: 8,
+                }}
+              >
+                <TextInput
+                  value={nin}
+                  onChangeText={v => {
+                    setNin(v.replace(/\D/g, '').slice(0, 11));
+                    setMessage(null);
+                  }}
+                  onFocus={() => setNinFocused(true)}
+                  onBlur={() => setNinFocused(false)}
+                  keyboardType="number-pad"
+                  maxLength={11}
+                  placeholder="Enter 11-digit NIN"
+                  placeholderTextColor={c.ink3}
+                  accessibilityLabel="NIN number"
+                  style={{
+                    flex: 1,
+                    fontFamily: font.semibold,
+                    fontSize: 21,
+                    letterSpacing: 2,
+                    color: c.ink,
+                    fontVariant: ['tabular-nums'],
+                  }}
+                />
+                {nin.length > 0 ? (
+                  <Pressable
+                    onPress={() => {
+                      setNin('');
+                      setMessage(null);
+                    }}
+                    hitSlop={8}
+                    accessibilityLabel="Clear NIN"
+                    style={{ width: 28, height: 28, borderRadius: 14, backgroundColor: c.stone, alignItems: 'center', justifyContent: 'center' }}
+                  >
+                    {ninValid ? <Check size={15} color={c.pos} strokeWidth={2.5} /> : <X size={14} color={c.ink2} />}
+                  </Pressable>
+                ) : null}
+              </View>
+
+              <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginTop: 10 }}>
+                <Text style={{ fontFamily: font.regular, fontSize: 13, color: c.ink2 }}>
+                  Forgot your NIN? Dial <Text style={{ fontFamily: font.semibold, color: c.ink }}>*346#</Text>
+                </Text>
+                {Platform.OS === 'android' ? (
+                  <Pressable
+                    onPress={() => Linking.openURL('tel:*346%23').catch(() => null)}
+                    style={{ flexDirection: 'row', alignItems: 'center', gap: 4, paddingVertical: 4, paddingHorizontal: 8, borderRadius: 8, backgroundColor: c.tint }}
+                  >
+                    <Phone size={12} color={c.brandOnSurface} strokeWidth={STROKE} />
+                    <Text style={{ fontFamily: font.semibold, fontSize: 12.5, color: c.brandOnSurface }}>Dial *346#</Text>
+                  </Pressable>
+                ) : null}
+              </View>
+            </Card>
+          ) : null}
+
+          {/* 3-column Readiness Guide */}
+          <Text style={{ fontFamily: font.semibold, fontSize: 14, color: c.ink, marginBottom: 10 }}>
+            {liveAvailable ? '2. Quick camera checklist' : 'Camera checklist'}
+          </Text>
+          <View style={{ flexDirection: 'row', gap: 10, marginBottom: 18 }}>
+            {tips.map(({ icon: Icon, title, sub }) => (
+              <Card key={title} style={{ flex: 1, padding: 12, alignItems: 'center' }}>
+                <View style={{ width: 38, height: 38, borderRadius: 12, backgroundColor: c.tint, alignItems: 'center', justifyContent: 'center', marginBottom: 8 }}>
+                  <Icon size={19} color={c.brandOnSurface} strokeWidth={STROKE} />
+                </View>
+                <Text style={{ fontFamily: font.semibold, fontSize: 13, color: c.ink, textAlign: 'center' }}>{title}</Text>
+                <Text style={{ fontFamily: font.regular, fontSize: 11.5, color: c.ink2, textAlign: 'center', marginTop: 2 }}>{sub}</Text>
+              </Card>
+            ))}
+          </View>
+
+          {liveAvailable ? (
+            <Card style={{ padding: 14, backgroundColor: c.tint, borderColor: 'transparent' }}>
               <Checkbox checked={consent} onChange={setConsent}>
-                <Text style={{ fontFamily: font.regular, fontSize: 14, lineHeight: 20, color: c.ink2 }}>
-                  I agree that DandoEV and Mono verify my NIN and match my live selfie to my official record.
+                <Text style={{ fontFamily: font.regular, fontSize: 13.5, lineHeight: 19, color: c.ink }}>
+                  I agree that DandoEV and Mono verify my NIN and match my live selfie with my official NIMC record.
                 </Text>
               </Checkbox>
-            </View>
+            </Card>
           ) : null}
+
+          <Note icon={Lock}>
+            Your NIN and live selfie are encrypted end-to-end and never shared publicly.
+          </Note>
         </Pad>
       </Screen>
     </KeyboardAvoidingView>

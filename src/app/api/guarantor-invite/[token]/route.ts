@@ -63,7 +63,8 @@ export async function GET(req: NextRequest, { params }: Params) {
 /**
  * POST /api/guarantor-invite/:token  (multipart)
  *   decision=accept: fullName, phone, relationship, nin, address, state, occupation (workplace),
- *                    addressProof (photo), workplaceProof (photo/PDF), idDocument? , consent=true
+ *                    photo (their own face photo), addressProof (photo), workplaceProof (photo/PDF),
+ *                    idDocument? , consent=true
  *   The NIN and proof of address are checked automatically with Bytid.
  *   decision=decline
  */
@@ -103,6 +104,7 @@ export async function POST(req: NextRequest, { params }: Params) {
   const address = text('address', 300);
   const state = text('state', 60);
   const workplace = text('occupation', 200) || text('workplace', 200);
+  const photo = fileOf('photo');
   const idDocument = fileOf('idDocument');
   const addressProof = fileOf('addressProof');
   const workplaceProof = fileOf('workplaceProof');
@@ -115,6 +117,7 @@ export async function POST(req: NextRequest, { params }: Params) {
   if (address.length < 8) errors.address = 'Enter your full home address.';
   if (state.length < 2) errors.state = 'Choose your state.';
   if (workplace.length < 2) errors.occupation = 'Enter where you work and what you do.';
+  if (!photo) errors.photo = 'Add a clear photo of your face.';
   if (!addressProof) errors.addressProof = 'Add a photo of a utility bill or bank statement with your address.';
   if (!workplaceProof) errors.workplaceProof = 'Add a photo of your work ID, staff letter or shop/business document.';
   if (form.get('consent') !== 'true') errors.consent = 'Please agree to the guarantor terms.';
@@ -159,9 +162,11 @@ export async function POST(req: NextRequest, { params }: Params) {
     return { stored, buffer };
   };
   let idStored: string | null = null;
+  let photoStored: string;
   let addressStored: { stored: string; buffer: Buffer };
   let workplaceStored: string;
   try {
+    photoStored = (await save(photo!, 'Your photo', ['image'])).stored;
     addressStored = await save(addressProof!, 'Proof of address', ['image']);
     workplaceStored = (await save(workplaceProof!, 'Proof of workplace', ['image', 'pdf'])).stored;
     if (idDocument) idStored = (await save(idDocument, 'ID document', ['image', 'pdf'])).stored;
@@ -189,6 +194,7 @@ export async function POST(req: NextRequest, { params }: Params) {
       ninNameOnRecord,
       ninCheckedAt: ninVerified ? new Date() : null,
       idDocumentUrl: idStored,
+      photoUrl: photoStored,
       addressProofUrl: addressStored.stored,
       workplaceProofUrl: workplaceStored,
       addressProofStatus,

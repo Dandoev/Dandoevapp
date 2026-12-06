@@ -7,7 +7,7 @@ type G = {
     kind: 'family_friend' | 'professional'; jobType: string | null; occupation: string | null; status: string;
     invitedAt: string | null; respondedAt: string | null; inviteExpired: boolean; inviteLink: string | null; idDocument: string | null;
     address: string | null; ninLast4: string | null; ninVerified: boolean; ninNameOnRecord: string | null; addressProofStatus: string | null;
-    addressProof: string | null; workplaceProof: string | null;
+    addressProof: string | null; workplaceProof: string | null; photo: string | null;
 };
 type Data = { guarantorsVerified: boolean; guarantors: G[]; mandate: { status: string; bankName: string | null; accountLast4: string | null } | null };
 
@@ -47,6 +47,13 @@ export default function GuarantorReview({ loanId, onChange }: { loanId: string; 
                     {data.guarantors.length === 0 && <div style={{ color: 'var(--gray-500)' }}>No guarantors on this application.</div>}
                     {data.guarantors.map(g => (
                         <div key={g.id} style={{ display: 'flex', justifyContent: 'space-between', gap: '0.75rem', flexWrap: 'wrap', padding: '0.5rem 0', borderBottom: '1px solid var(--gray-100)' }}>
+                            <div style={{ display: 'flex', gap: '0.75rem', alignItems: 'flex-start' }}>
+                                {g.photo && (
+                                    <a href={g.photo} target="_blank" rel="noreferrer" title="Open photo" style={{ flexShrink: 0 }}>
+                                        {/* eslint-disable-next-line @next/next/no-img-element */}
+                                        <img src={g.photo} alt={g.fullName} style={{ width: 44, height: 44, borderRadius: '50%', objectFit: 'cover', border: '1px solid var(--gray-200)' }} />
+                                    </a>
+                                )}
                             <div>
                                 <strong>{g.fullName}</strong> <span style={{ color: 'var(--gray-500)' }}>· {g.kind === 'professional' ? `Working person${g.jobType ? ` (${g.jobType})` : ''}` : 'Family / friend'}{g.relationship ? ` · ${g.relationship}` : ''}{g.occupation ? ` · ${g.occupation}` : ''}</span>
                                 <div style={{ color: 'var(--gray-500)', fontSize: 'var(--text-xs)' }}>
@@ -54,6 +61,7 @@ export default function GuarantorReview({ loanId, onChange }: { loanId: string; 
                                     {g.address ? ` · ${g.address}` : ''}
                                     {g.respondedAt ? ` · answered ${new Date(g.respondedAt).toLocaleDateString('en-NG')}` : g.invitedAt ? ` · invited ${new Date(g.invitedAt).toLocaleDateString('en-NG')}` : ' · invite not sent'}
                                 </div>
+                            </div>
                             </div>
                             <div className="flex items-center gap-2" style={{ flexWrap: 'wrap' }}>
                                 <span className={`badge badge-${badge[g.status] ?? 'info'}`}>{g.inviteExpired ? 'Link expired' : g.status}</span>

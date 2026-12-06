@@ -10,6 +10,7 @@ import { dayMonthYear, naira, time } from '../lib/format';
 import type { Bike as BikeT, CreditCheckInfo, Loan } from '../lib/types';
 import { everyLabel } from '../lib/bnpl';
 import { BankCheckCard } from '../components/BankCheckCard';
+import { GuarantorLinks } from '../components/GuarantorLinks';
 
 /** 3.24 Under review · 3.25 Approved · 3.26 Not approved */
 export default function ApplicationStatusScreen() {
@@ -204,6 +205,7 @@ export default function ApplicationStatusScreen() {
             { title: 'Decision', state: 'todo' },
           ]} />
         </Card>
+        <GuarantorLinks loanId={loan.id} />
         {bankCard}
         {info?.affordability === 'exhausted' && suggestions}
         {summary}

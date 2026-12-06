@@ -440,6 +440,7 @@ model Guarantor {
   addressProofUrl   String?       // private storage paths
   workplaceProofUrl String?
   addressProofStatus String?      // Bytid: verified | partial | failed | unreadable
+  photoUrl        String?         // guarantor's own photo, uploaded on the shared invite link (private storage)
   consentText     String?         // the wording they agreed to
 
   // Relations

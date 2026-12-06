@@ -347,7 +347,8 @@ export default function LoanTermsPage() {
                                 
                                 if (res.ok) {
                                     sessionStorage.removeItem('bnpl_data');
-                                    router.push('/bnpl/submit');
+                                    const created = await res.json().catch(() => ({}));
+                                    router.push(created.loanId ? `/bnpl/submit?loanId=${encodeURIComponent(created.loanId)}` : '/bnpl/submit');
                                 } else {
                                     const err = await res.json();
                                     alert(`Failed to submit application: ${err.error || 'Unknown error'}`);

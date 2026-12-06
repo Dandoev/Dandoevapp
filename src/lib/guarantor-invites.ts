@@ -23,6 +23,24 @@ export function inviteUrl(token: string) {
   return `${(process.env.NEXT_PUBLIC_APP_URL || '').replace(/\/+$/, '')}/guarantor-invite/${token}`;
 }
 
+/**
+ * The link the customer can share with a guarantor themselves (WhatsApp, SMS, copy).
+ * An expired link is replaced with a new one. Null once the guarantor has answered.
+ */
+export async function shareableInviteLink(g: { id: string; status: string; inviteToken: string | null; inviteExpiresAt: Date | null }) {
+  if (g.status !== 'invited') return null;
+  let token = g.inviteToken;
+  if (!token || !g.inviteExpiresAt || g.inviteExpiresAt < new Date()) {
+    token = newInviteToken();
+    await prisma.guarantor.update({ where: { id: g.id }, data: { inviteToken: token, inviteExpiresAt: new Date(Date.now() + INVITE_DAYS * 86_400_000) } });
+  }
+  return inviteUrl(token);
+}
+
+/** The message that goes with a shared link. */
+export const inviteShareMessage = (guarantorName: string, applicant: string, link: string) =>
+  `Hello ${guarantorName.split(' ')[0]}, I named you as my guarantor for a DandoEV bike payment plan. Please open this link to fill in your details (name, photo, NIN and documents) and submit: ${link}\n— ${applicant}`;
+
 /** Send (or re-send) invites to every guarantor on a loan who hasn't answered yet. */
 export async function sendGuarantorInvites(loanId: string, onlyGuarantorId?: string) {
   const loan = await prisma.loan.findUnique({

@@ -38,6 +38,7 @@ export const GET = withRoles(['super_admin', 'finance_admin', 'compliance_office
     ninVerified: g.ninVerified,
     ninNameOnRecord: g.ninNameOnRecord,
     addressProofStatus: g.addressProofStatus,
+    photo: await viewableUrl(g.photoUrl).catch(() => null),
     idDocument: await viewableUrl(g.idDocumentUrl).catch(() => null),
     addressProof: await viewableUrl(g.addressProofUrl).catch(() => null),
     workplaceProof: await viewableUrl(g.workplaceProofUrl).catch(() => null),

@@ -1,7 +1,16 @@
 'use client';
 
 import Link from 'next/link';
+import { Suspense } from 'react';
+import { useSearchParams } from 'next/navigation';
 import { CheckCircle2, ClipboardList, UserCheck, Wallet } from 'lucide-react';
+import GuarantorShareLinks from '@/components/GuarantorShareLinks';
+
+// The application just submitted (?loanId=…), so the customer can send their guarantors the form.
+function ShareForApplication() {
+    const loanId = useSearchParams().get('loanId');
+    return loanId ? <div style={{ marginBottom: '2rem' }}><GuarantorShareLinks loanId={loanId} /></div> : null;
+}
 
 export default function SubmitPage() {
     return (
@@ -44,6 +53,8 @@ export default function SubmitPage() {
                         ))}
                     </div>
                 </div>
+
+                <Suspense fallback={null}><ShareForApplication /></Suspense>
 
                 <div className="flex flex-col gap-3" style={{ maxWidth: '300px', margin: '0 auto' }}>
                     <Link href="/dashboard" className="btn btn-primary btn-full">Go to Dashboard</Link>

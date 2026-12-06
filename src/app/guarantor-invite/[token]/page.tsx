@@ -1,10 +1,10 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { useParams } from 'next/navigation';
 import { APP_NAME, NIGERIAN_STATES } from '@/lib/constants';
 import { formatNaira } from '@/lib/utils';
-import { Briefcase, Home, ShieldCheck } from 'lucide-react';
+import { Briefcase, Camera, Home, ShieldCheck } from 'lucide-react';
 
 type Invite = {
     applicant: string;
@@ -50,7 +50,7 @@ function Notice({ icon, title, text }: { icon: string; title: string; text: stri
 const RELATIONSHIPS = ['Parent', 'Sibling', 'Spouse', 'Child', 'Relative', 'Friend', 'Employer / boss', 'Colleague', 'Neighbour', 'Other'];
 const MAX = 8 * 1024 * 1024;
 
-function FileBox({ id, label, hint, file, onChange, accept }: { id: string; label: string; hint: string; file: File | null; onChange: (f: File | null) => void; accept: string }) {
+function FileBox({ id, label, hint, file, onChange, accept, capture = 'environment' }: { id: string; label: string; hint: string; file: File | null; onChange: (f: File | null) => void; accept: string; capture?: 'user' | 'environment' }) {
     return (
         <div className="form-group">
             <label className="form-label" htmlFor={id}>{label}</label>
@@ -58,11 +58,35 @@ function FileBox({ id, label, hint, file, onChange, accept }: { id: string; labe
                 <div style={{ color: file ? 'var(--gray-800)' : 'var(--gray-500)', fontSize: 'var(--text-sm)' }}>
                     {file ? `📎 ${file.name}` : hint}
                 </div>
-                <input id={id} type="file" accept={accept} capture="environment"
+                <input id={id} type="file" accept={accept} capture={capture}
                     style={{ opacity: 0, position: 'absolute', inset: 0, cursor: 'pointer' }}
                     onChange={e => onChange(e.target.files?.[0] ?? null)} />
             </label>
             {file && file.size > MAX && <div style={{ color: 'var(--danger)', fontSize: 'var(--text-xs)', marginTop: 4 }}>That file is larger than 8 MB.</div>}
+        </div>
+    );
+}
+
+/** The guarantor's own photo, with a preview so they can check it before sending. */
+function PhotoBox({ file, onChange }: { file: File | null; onChange: (f: File | null) => void }) {
+    const preview = useMemo(() => (file ? URL.createObjectURL(file) : null), [file]);
+    useEffect(() => () => { if (preview) URL.revokeObjectURL(preview); }, [preview]);
+    return (
+        <div className="form-group">
+            <label className="form-label" htmlFor="g-photo">Your photo</label>
+            <label htmlFor="g-photo" style={{ position: 'relative', display: 'flex', alignItems: 'center', gap: '1rem', border: '2px dashed var(--gray-300)', padding: '1rem', borderRadius: 'var(--radius-lg)', background: 'var(--gray-50)', cursor: 'pointer' }}>
+                <div style={{ width: 72, height: 72, borderRadius: '50%', overflow: 'hidden', flexShrink: 0, background: 'var(--gray-200)', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+                    {/* eslint-disable-next-line @next/next/no-img-element */}
+                    {preview ? <img src={preview} alt="Your photo" style={{ width: '100%', height: '100%', objectFit: 'cover' }} /> : <Camera size={28} color="var(--gray-500)" />}
+                </div>
+                <div style={{ fontSize: 'var(--text-sm)', color: file ? 'var(--gray-800)' : 'var(--gray-500)' }}>
+                    {file ? 'Tap to take a different photo' : 'Take a clear photo of your face: good light, no sunglasses or cap'}
+                </div>
+                <input id="g-photo" type="file" accept="image/jpeg,image/png,image/webp" capture="user"
+                    style={{ opacity: 0, position: 'absolute', inset: 0, cursor: 'pointer' }}
+                    onChange={e => onChange(e.target.files?.[0] ?? null)} />
+            </label>
+            {file && file.size > MAX && <div style={{ color: 'var(--danger)', fontSize: 'var(--text-xs)', marginTop: 4 }}>That photo is larger than 8 MB.</div>}
         </div>
     );
 }
@@ -74,7 +98,7 @@ export default function GuarantorInvitePage() {
     const [loadError, setLoadError] = useState<string | null>(null);
     const [step, setStep] = useState(1);
     const [form, setForm] = useState({ fullName: '', phone: '', relationship: '', nin: '', address: '', state: '', occupation: '' });
-    const [files, setFiles] = useState<{ addressProof: File | null; workplaceProof: File | null; idDocument: File | null }>({ addressProof: null, workplaceProof: null, idDocument: null });
+    const [files, setFiles] = useState<{ photo: File | null; addressProof: File | null; workplaceProof: File | null; idDocument: File | null }>({ photo: null, addressProof: null, workplaceProof: null, idDocument: null });
     const [consent, setConsent] = useState(false);
     const [busy, setBusy] = useState(false);
     const [error, setError] = useState<string | null>(null);
@@ -120,7 +144,7 @@ export default function GuarantorInvitePage() {
                 setError(d.error || 'Something went wrong. Please try again.');
                 const f = d.fields ?? {};
                 if (f.fullName || f.phone || f.relationship || f.nin || f.address || f.state || f.occupation) setStep(1);
-                else if (f.addressProof || f.workplaceProof || f.idDocument) setStep(2);
+                else if (f.photo || f.addressProof || f.workplaceProof || f.idDocument) setStep(2);
                 return;
             }
             setDone(d.data.status);
@@ -137,7 +161,7 @@ export default function GuarantorInvitePage() {
         && /^\d{11}$/.test(form.nin.replace(/\D/g, ''))
         && form.address.trim().length >= 8 && !!form.state
         && form.occupation.trim().length >= 2;
-    const step2Ok = !!files.addressProof && !!files.workplaceProof && Object.values(files).every(f => !f || f.size <= MAX);
+    const step2Ok = !!files.photo && !!files.addressProof && !!files.workplaceProof && Object.values(files).every(f => !f || f.size <= MAX);
 
     return (
         <Shell>
@@ -211,6 +235,7 @@ export default function GuarantorInvitePage() {
                         <h2 style={{ fontWeight: 700 }}>Step 2 of 3: Photos</h2>
                     </div>
                     <div className="flex flex-col gap-4">
+                        <PhotoBox file={files.photo} onChange={setFile('photo')} />
                         <FileBox id="g-addr-proof" label="Proof of address" accept="image/jpeg,image/png,image/webp"
                             hint="A photo of a utility bill (e.g. electricity) or bank statement from the last 3 months, showing your name and address"
                             file={files.addressProof} onChange={setFile('addressProof')} />

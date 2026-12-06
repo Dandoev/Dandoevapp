@@ -2,7 +2,8 @@ import type { NextConfig } from "next";
 import { withSentryConfig } from "@sentry/nextjs";
 
 const nextConfig: NextConfig = {
-  /* config options here */
+  // Small build machines (Render starter): build with one CPU so it doesn't run out of memory.
+  ...(process.env.EBIKE_LOW_RESOURCE_BUILD === '1' ? { experimental: { cpus: 1 } } : {}),
 };
 
 export default withSentryConfig(nextConfig, {

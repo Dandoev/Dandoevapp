@@ -30,5 +30,5 @@
     ".next/dev/types/**/*.ts",
     "**/*.mts"
   ],
-  "exclude": ["node_modules", "ebike-mobile", "ebike-temp"]
+  "exclude": ["node_modules", "ebike-mobile", "ebike-temp", "tests", "**/*.test.ts", "**/*.test.tsx", "vitest.config.*"]
 }

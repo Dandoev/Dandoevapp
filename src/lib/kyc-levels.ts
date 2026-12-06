@@ -84,7 +84,9 @@ export async function getKycProgress(userId: string): Promise<KycProgress> {
       select: { type: true, verificationStatus: true },
     }),
     prisma.smileIdJob.findFirst({
-      where: { userId, NOT: { reason: 'token_request_failed' } },
+      // Skip only sessions that never started. A plain NOT { reason } would also drop every
+      // passed check (reason is NULL there), so the selfie step would never count as done.
+      where: { userId, OR: [{ reason: null }, { reason: { not: 'token_request_failed' } }] },
       orderBy: { createdAt: 'desc' },
       select: { status: true, submittedAt: true, reviewOutcome: true, provider: true },
     }),

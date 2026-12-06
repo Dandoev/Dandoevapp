@@ -102,8 +102,7 @@ export async function deleteStoredFiles(fileUrls: string[]): Promise<number> {
 // Private evidence storage (KYC documents, selfies, rider screenshots)
 // Files go to a PRIVATE bucket and are only viewable through short-lived
 // signed links generated for staff. Stored values look like "private:<path>".
-// Create the bucket in Supabase → Storage → New bucket → "dandoev-private",
-// with "Public bucket" switched OFF.
+// The bucket ("dandoev-private", not public) is created automatically on the first upload.
 // ============================================================
 
 export const PRIVATE_BUCKET = 'dandoev-private';
@@ -128,6 +127,27 @@ const EXTENSION_FOR_MIME: Record<string, string> = {
   'video/mp4': 'mp4',
   'video/quicktime': 'mov',
 };
+
+const PRIVATE_MAX_BYTES = 50 * 1024 * 1024; // largest private file: 40 MB screen recording
+
+let privateBucketReady: Promise<void> | null = null;
+/** Create the private bucket if this Supabase project doesn't have it yet (once per server start). */
+export function ensurePrivateBucket(): Promise<void> {
+  privateBucketReady ??= (async () => {
+    const { data } = await supabaseAdmin.storage.getBucket(PRIVATE_BUCKET);
+    if (data) {
+      if (data.public) throw new Error(`Storage bucket "${PRIVATE_BUCKET}" is public; switch it to private in Supabase.`);
+      return;
+    }
+    const { error } = await supabaseAdmin.storage.createBucket(PRIVATE_BUCKET, {
+      public: false,
+      fileSizeLimit: PRIVATE_MAX_BYTES,
+      allowedMimeTypes: Object.keys(KIND_FOR_MIME),
+    });
+    if (error && !/already exists/i.test(error.message)) throw new Error(`Could not create the private storage bucket: ${error.message}`);
+  })().catch((err) => { privateBucketReady = null; throw err; });
+  return privateBucketReady;
+}
 
 /** Detect a file's real type from its first bytes (never trust the file name or browser). */
 export function detectFileType(buffer: Buffer): string | null {
@@ -172,6 +192,7 @@ export async function uploadPrivateFile(
     throw new Error('Private storage is not configured (Supabase credentials missing).');
   }
 
+  await ensurePrivateBucket();
   const path = `${folder.replace(/[^a-zA-Z0-9/_-]/g, '')}/${crypto.randomUUID()}.${EXTENSION_FOR_MIME[mimeType]}`;
   const { error } = await supabaseAdmin.storage.from(PRIVATE_BUCKET).upload(path, buffer, {
     contentType: mimeType,

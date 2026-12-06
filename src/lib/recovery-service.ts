@@ -56,11 +56,13 @@ async function notifyGuarantorsOfEscalation(loanId: string) {
   });
 
   for (const g of guarantors) {
+    if (!g.email && !g.phone) continue;
     await enqueueNotification({
-      userId: g.applicantUserId, // Using applicantUserId for context
+      userId: g.applicantUserId, // context only: delivered to the guarantor below
+      to: { email: g.email, phone: g.phone },
       type: 'recovery_guarantor_escalation',
-      title: 'URGENT: Borrower Account Escalated',
-      message: `As a guarantor, please be informed that the loan account for which you stood surety has been escalated. Please contact the borrower immediately to resolve this.`,
+      title: 'A plan you guaranteed needs urgent attention',
+      message: `Hello ${g.fullName.split(' ')[0]}, the DandoEv bike plan you guaranteed is still unpaid and has been passed to our recovery team. Please contact the customer as soon as possible to help them settle it.`,
       channels: ['email', 'whatsapp', 'sms']
     });
   }
@@ -70,8 +72,8 @@ async function notifyBuyerOfLegalAction(userId: string) {
   await enqueueNotification({
     userId,
     type: 'recovery_legal_action',
-    title: 'NOTICE OF LEGAL ACTION ⚖️',
-    message: `Your account has been moved to our legal recovery department. Continued failure to settle will result in further legal proceedings.`,
-    channels: ['email', 'whatsapp', 'sms']
+    title: 'Your plan has been passed to our legal team',
+    message: 'Your unpaid balance has been passed to our legal recovery team, and legal action may follow if it is not settled. Pay now in the app, or contact us to agree a way forward.',
+    channels: ['email', 'push', 'whatsapp', 'sms']
   });
 }

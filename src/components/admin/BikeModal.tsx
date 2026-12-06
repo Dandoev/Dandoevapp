@@ -1,352 +1,351 @@
 'use client';
 
 import { useState, useEffect } from 'react';
-import { X, Loader2, Bike, CheckCircle2, Upload } from 'lucide-react';
-import { adminFetch } from '@/lib/admin-fetch';
+import { X, Loader2, ImagePlus, Star, Trash2 } from 'lucide-react';
 
 interface BikeModalProps {
-  bike?: any; // If present, we are editing
-  onClose: () => void;
-  onSave: (savedBike?: any) => void;
+    bike?: any; // If present, we are editing
+    onClose: () => void;
+    onSave: () => void;
 }
 
+const MAX_IMAGES = 8;
+const MAX_IMAGE_MB = 5;
+
+const toStr = (v: unknown) => (v === null || v === undefined ? '' : String(v));
+const optNum = (v: string) => (v.trim() === '' ? undefined : Number(v));
+const optInt = (v: string) => (v.trim() === '' ? undefined : parseInt(v, 10));
+
 export default function BikeModal({ bike, onClose, onSave }: BikeModalProps) {
-  const [loading, setLoading] = useState(false);
-  const [error, setError] = useState('');
-  const [form, setForm] = useState({
-    name: '',
-    brand: 'DandoEv',
-    model: '2026',
-    description: '',
-    price: '',
-    category: 'Commercial Delivery',
-    stockQuantity: '10',
-    availability: 'in_stock',
-    bnplEligible: true,
-    bnplMinDownPayment: '15',
-    images: [] as string[],
-  });
-  const [uploadingImage, setUploadingImage] = useState(false);
+    const [loading, setLoading] = useState(false);
+    const [error, setError] = useState('');
+    const [form, setForm] = useState({
+        name: '', brand: '', model: '', description: '', price: '', category: '',
+        stockQuantity: '0', availability: 'in_stock', bnplEligible: true, bnplMinDownPayment: '0',
+        motorPower: '', batteryCapacity: '', rangeKm: '', topSpeed: '', weight: '', chargingTime: '',
+        warranty: '', colors: '', features: '',
+    });
 
-  useEffect(() => {
-    if (bike) {
-      setForm({
-        name: bike.name || '',
-        brand: bike.brand || 'DandoEv',
-        model: bike.model || '2026',
-        description: bike.description || '',
-        price: bike.price ? bike.price.toString() : '',
-        category: bike.category || 'Commercial Delivery',
-        stockQuantity: bike.stockQuantity !== undefined ? bike.stockQuantity.toString() : '10',
-        availability: bike.availability || 'in_stock',
-        bnplEligible: bike.bnplEligible !== undefined ? bike.bnplEligible : true,
-        bnplMinDownPayment: bike.bnplMinDownPayment ? bike.bnplMinDownPayment.toString() : '15',
-        images: Array.isArray(bike.images) ? bike.images : [],
-      });
-    }
-  }, [bike]);
+    // Photos: saved ones (editing) and ones picked for a new bike (uploaded after it is created).
+    const [images, setImages] = useState<string[]>([]);
+    const [pendingFiles, setPendingFiles] = useState<File[]>([]);
+    const [pendingPreviews, setPendingPreviews] = useState<string[]>([]);
+    const [imageBusy, setImageBusy] = useState(false);
 
-  const u = (field: string, value: any) => setForm((prev) => ({ ...prev, [field]: value }));
+    useEffect(() => {
+        if (bike) {
+            setForm({
+                name: bike.name || '',
+                brand: bike.brand || '',
+                model: bike.model || '',
+                description: bike.description || '',
+                price: toStr(bike.price),
+                category: bike.category || '',
+                stockQuantity: toStr(bike.stockQuantity ?? 0),
+                availability: bike.availability || 'in_stock',
+                bnplEligible: bike.bnplEligible !== undefined ? bike.bnplEligible : true,
+                bnplMinDownPayment: toStr(bike.bnplMinDownPayment ?? 0),
+                motorPower: toStr(bike.motorPower),
+                batteryCapacity: toStr(bike.batteryCapacity),
+                rangeKm: toStr(bike.rangeKm),
+                topSpeed: toStr(bike.topSpeed),
+                weight: toStr(bike.weight),
+                chargingTime: toStr(bike.chargingTime),
+                warranty: bike.warranty || '',
+                colors: (bike.colors || []).join(', '),
+                features: (bike.features || []).join('\n'),
+            });
+            setImages(Array.isArray(bike.images) ? bike.images : []);
+        }
+    }, [bike]);
 
-  const uploadImage = async (file?: File) => {
-    if (!file) return;
-    setUploadingImage(true);
-    setError('');
-    try {
-      const formData = new FormData();
-      formData.append('file', file);
-      const response = await adminFetch('/api/admin/bikes/images', { method: 'POST', body: formData });
-      const result = await response.json();
-      if (!response.ok || !result.data?.url) throw new Error(result.error || 'Image upload failed');
-      setForm((current) => ({ ...current, images: [...current.images, result.data.url] }));
-    } catch (error) {
-      setError(error instanceof Error ? error.message : 'Image upload failed');
-    } finally {
-      setUploadingImage(false);
-    }
-  };
+    // Previews for photos picked before the bike exists.
+    useEffect(() => {
+        const urls = pendingFiles.map(f => URL.createObjectURL(f));
+        setPendingPreviews(urls);
+        return () => urls.forEach(u => URL.revokeObjectURL(u));
+    }, [pendingFiles]);
 
-  const handleSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setLoading(true);
-    setError('');
+    const u = (field: string, value: any) => setForm(prev => ({ ...prev, [field]: value }));
 
-    const payload = {
-      ...(bike || {}),
-      ...form,
-      price: parseFloat(form.price) || 0,
-      stockQuantity: parseInt(form.stockQuantity, 10) || 0,
-      bnplMinDownPayment: parseInt(form.bnplMinDownPayment, 10) || 0,
+    const checkFiles = (files: File[], current: number): string | null => {
+        if (current + files.length > MAX_IMAGES) return `A bike can have up to ${MAX_IMAGES} photos.`;
+        const bad = files.find(f => !['image/jpeg', 'image/png', 'image/webp'].includes(f.type));
+        if (bad) return `${bad.name}: please use JPG, PNG or WebP.`;
+        const big = files.find(f => f.size > MAX_IMAGE_MB * 1024 * 1024);
+        if (big) return `${big.name} is larger than ${MAX_IMAGE_MB} MB.`;
+        return null;
     };
 
-    try {
-      const url = bike ? `/api/admin/bikes/${bike.id}` : '/api/admin/bikes';
-      const method = bike ? 'PUT' : 'POST';
-      const accessToken = typeof window !== 'undefined' ? window.localStorage.getItem('token') : null;
+    const uploadImages = async (bikeId: string, files: File[]): Promise<string[] | null> => {
+        const body = new FormData();
+        files.forEach(f => body.append('files', f));
+        const res = await fetch(`/api/admin/bikes/${bikeId}/images`, { method: 'POST', body });
+        const d = await res.json().catch(() => ({}));
+        if (!res.ok) {
+            setError(d.error || 'Could not upload the photos.');
+            return null;
+        }
+        return d.data.images;
+    };
 
-      const res = await adminFetch(url, {
-        method,
-        headers: {
-          'Content-Type': 'application/json',
-          ...(accessToken ? { Authorization: `Bearer ${accessToken}` } : {}),
-        },
-        body: JSON.stringify(payload),
-      });
+    const onPickFiles = async (list: FileList | null) => {
+        const files = Array.from(list || []);
+        if (files.length === 0) return;
+        setError('');
+        const problem = checkFiles(files, bike ? images.length : pendingFiles.length);
+        if (problem) { setError(problem); return; }
 
-      if (res.ok) {
-        const data = await res.json();
-        onSave(data.data || data);
-        onClose();
-      } else {
-        const data = await res.json().catch(() => ({}));
-        setError(data.error || 'The bike could not be saved.');
-      }
-    } catch {
-      setError('Network error. The fleet record was not changed.');
-    } finally {
-      setLoading(false);
-    }
-  };
+        if (!bike) { setPendingFiles(prev => [...prev, ...files]); return; }
+        setImageBusy(true);
+        try {
+            const updated = await uploadImages(bike.id, files);
+            if (updated) setImages(updated);
+        } finally {
+            setImageBusy(false);
+        }
+    };
 
-  return (
-    <div
-      className="fixed inset-0 z-50 overflow-y-auto bg-slate-50 animate-fade-in"
-      onClick={onClose}
-    >
-      <div
-        className="min-h-screen w-full bg-white flex flex-col"
-        onClick={(e) => e.stopPropagation()}
-      >
-        {/* Header */}
-        <div className="sticky top-0 z-10 border-b border-slate-200 bg-white/95 px-5 py-5 backdrop-blur sm:px-8">
-          <div className="mx-auto flex max-w-6xl items-center justify-between gap-4">
-            <div className="flex items-center gap-3">
-              <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-[#006b5b]/10 text-[#006b5b]">
-              <Bike className="w-5 h-5" />
-              </div>
-              <div>
-                <p className="text-[11px] font-bold uppercase tracking-[0.18em] text-[#006b5b]">Fleet inventory</p>
-                <h2 className="text-xl font-extrabold text-slate-900 sm:text-2xl">
-                  {bike ? `Edit ${bike.name}` : 'Add a new e-bike'}
-                </h2>
-                <p className="mt-1 hidden text-sm text-slate-500 sm:block">
-                  Manage pricing, availability, stock, and BNPL eligibility in one place.
-                </p>
-              </div>
-            </div>
-            <button
-              onClick={onClose}
-              className="shrink-0 rounded-xl p-2 text-slate-400 transition hover:bg-slate-100 hover:text-slate-700"
-              aria-label="Close bike editor"
-            >
-              <X className="h-5 w-5" />
-            </button>
-          </div>
+    const removeImage = async (url: string) => {
+        if (!bike || !confirm('Remove this photo?')) return;
+        setImageBusy(true);
+        try {
+            const res = await fetch(`/api/admin/bikes/${bike.id}/images?url=${encodeURIComponent(url)}`, { method: 'DELETE' });
+            const d = await res.json().catch(() => ({}));
+            if (res.ok) setImages(d.data.images);
+            else setError(d.error || 'Could not remove the photo.');
+        } finally {
+            setImageBusy(false);
+        }
+    };
+
+    const makeMain = async (url: string) => {
+        if (!bike) return;
+        const order = [url, ...images.filter(i => i !== url)];
+        setImageBusy(true);
+        try {
+            const res = await fetch(`/api/admin/bikes/${bike.id}/images`, {
+                method: 'PATCH',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ images: order }),
+            });
+            const d = await res.json().catch(() => ({}));
+            if (res.ok) setImages(d.data.images);
+            else setError(d.error || 'Could not reorder the photos.');
+        } finally {
+            setImageBusy(false);
+        }
+    };
+
+    const handleSubmit = async (e: React.FormEvent) => {
+        e.preventDefault();
+        setLoading(true);
+        setError('');
+
+        const payload = {
+            name: form.name,
+            brand: form.brand,
+            model: form.model || undefined,
+            description: form.description || undefined,
+            category: form.category || undefined,
+            availability: form.availability,
+            bnplEligible: form.bnplEligible,
+            price: parseFloat(form.price),
+            stockQuantity: parseInt(form.stockQuantity, 10),
+            bnplMinDownPayment: parseInt(form.bnplMinDownPayment, 10),
+            motorPower: optInt(form.motorPower),
+            batteryCapacity: optInt(form.batteryCapacity),
+            rangeKm: optInt(form.rangeKm),
+            topSpeed: optInt(form.topSpeed),
+            weight: optNum(form.weight),
+            chargingTime: optNum(form.chargingTime),
+            warranty: form.warranty.trim() || undefined,
+            colors: form.colors.split(',').map(s => s.trim()).filter(Boolean),
+            features: form.features.split('\n').map(s => s.trim()).filter(Boolean),
+        };
+
+        try {
+            const url = bike ? `/api/admin/bikes/${bike.id}` : '/api/admin/bikes';
+            const res = await fetch(url, {
+                method: bike ? 'PUT' : 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify(payload),
+            });
+            const data = await res.json().catch(() => ({}));
+            if (!res.ok) {
+                setError(data.error === 'Validation failed' && Array.isArray(data.details)
+                    ? data.details.map((d: any) => `${d.path || d.field || ''} ${d.message}`.trim()).join('; ')
+                    : data.error || 'Failed to save bike details');
+                return;
+            }
+            // A new bike: upload the photos picked before it existed.
+            if (!bike && pendingFiles.length > 0 && data?.id) {
+                const uploaded = await uploadImages(data.id, pendingFiles);
+                if (!uploaded) {
+                    setError('The bike was saved, but the photos could not be uploaded. Open it with Edit to add them.');
+                    onSave();
+                    return;
+                }
+            }
+            onSave();
+        } catch (err) {
+            setError('Network error. Please try again.');
+        } finally {
+            setLoading(false);
+        }
+    };
+
+    const field = (key: keyof typeof form, label: string, props: React.InputHTMLAttributes<HTMLInputElement> = {}) => (
+        <div className="form-group">
+            <label className="form-label" htmlFor={`bike-${key}`}>{label}</label>
+            <input id={`bike-${key}`} className="form-input" value={form[key] as string} onChange={e => u(key, e.target.value)} {...props} />
         </div>
+    );
 
-        <form onSubmit={handleSubmit} className="mx-auto w-full max-w-6xl flex-1 space-y-8 px-5 py-7 text-sm sm:px-8 sm:py-10">
-          {error && (
-            <div className="rounded-xl border border-rose-200 bg-rose-50 p-4 text-sm font-medium text-rose-700">
-              {error}
-            </div>
-          )}
+    const photoCount = bike ? images.length : pendingFiles.length;
 
-          <section>
-            <div className="mb-4">
-              <h3 className="text-base font-extrabold text-slate-900">Basic information</h3>
-              <p className="mt-1 text-xs text-slate-500">Use the customer-facing product name exactly as it should appear in the shop.</p>
-            </div>
-            <div className="grid grid-cols-1 gap-5 md:grid-cols-2">
-            <div>
-              <label className="block text-xs font-bold text-slate-700 mb-1">
-                Model Name <span className="text-rose-500">*</span>
-              </label>
-              <input
-                className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs font-semibold text-slate-900 focus:outline-none focus:border-[#006b5b]"
-                required
-                value={form.name}
-                onChange={(e) => u('name', e.target.value)}
-                placeholder="e.g. Dando S-Cargo Dual-Battery"
-              />
-            </div>
-            <div>
-              <label className="block text-xs font-bold text-slate-700 mb-1">
-                Manufacturer Brand <span className="text-rose-500">*</span>
-              </label>
-              <input
-                className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs font-semibold text-slate-900 focus:outline-none focus:border-[#006b5b]"
-                required
-                value={form.brand}
-                onChange={(e) => u('brand', e.target.value)}
-                placeholder="e.g. DandoEv"
-              />
-            </div>
-            </div>
-          </section>
+    return (
+        <div style={{
+            position: 'fixed', top: 0, left: 0, right: 0, bottom: 0,
+            background: 'rgba(0,0,0,0.5)', display: 'flex', alignItems: 'center', justifyContent: 'center',
+            zIndex: 1000, padding: '1rem'
+        }} onClick={onClose}>
+            <div style={{
+                background: 'var(--white)', padding: '2rem', borderRadius: 'var(--radius-2xl)',
+                maxWidth: '680px', width: '100%', maxHeight: '90vh', overflowY: 'auto',
+                position: 'relative', boxShadow: '0 20px 25px -5px rgba(0,0,0,0.1)'
+            }} onClick={e => e.stopPropagation()}>
 
-          <section className="border-t border-slate-100 pt-7">
-            <h3 className="text-base font-extrabold text-slate-900">Product images</h3>
-            <p className="mb-4 mt-1 text-xs text-slate-500">Upload JPEG or PNG images, up to 5 MB each. The first image is the shop cover.</p>
-            <div className="flex flex-wrap gap-3">
-              {form.images.map((url, index) => (
-                <div key={`${url}-${index}`} className="relative h-44 w-56 overflow-hidden rounded-2xl border border-slate-200 bg-slate-50">
-                  {/* Catalog image URLs are produced by the authenticated upload endpoint. */}
-                  {/* eslint-disable-next-line @next/next/no-img-element */}
-                  <img src={url} alt={`${form.name || 'Bike'} image ${index + 1}`} className="h-full w-full object-contain" />
-                  <button type="button" onClick={() => u('images', form.images.filter((_, i) => i !== index))} className="absolute right-1 top-1 rounded-full bg-white p-1 text-slate-700 shadow" aria-label={`Remove image ${index + 1}`}><X className="h-4 w-4" /></button>
-                </div>
-              ))}
-              {form.images.length < 8 && <label className="flex h-44 w-56 cursor-pointer flex-col items-center justify-center gap-3 rounded-2xl border-2 border-dashed border-slate-300 bg-slate-50 text-sm font-semibold text-slate-600 transition hover:border-indigo-400 hover:bg-indigo-50/40">
-                {uploadingImage ? <Loader2 className="h-7 w-7 animate-spin" /> : <Upload className="h-7 w-7" />}
-                {uploadingImage ? 'Uploading' : 'Add image'}
-                <input type="file" accept="image/jpeg,image/png" className="sr-only" disabled={uploadingImage} onChange={(event) => { void uploadImage(event.target.files?.[0]); event.target.value = ''; }} />
-              </label>}
-            </div>
-          </section>
+                <button onClick={onClose} aria-label="Close" style={{
+                    position: 'absolute', right: '1.5rem', top: '1.5rem',
+                    background: 'none', border: 'none', cursor: 'pointer', color: 'var(--gray-400)'
+                }}><X size={20} /></button>
 
-          <section className="border-t border-slate-100 pt-7">
-            <div className="mb-4">
-              <h3 className="text-base font-extrabold text-slate-900">Classification</h3>
-            </div>
-            <div className="grid grid-cols-1 gap-5 md:grid-cols-2">
-            <div>
-              <label className="block text-xs font-bold text-slate-700 mb-1">Model Year / Code</label>
-              <input
-                className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs font-semibold text-slate-900 focus:outline-none focus:border-[#006b5b]"
-                value={form.model}
-                onChange={(e) => u('model', e.target.value)}
-                placeholder="e.g. 2026-GEN3"
-              />
-            </div>
-            <div>
-              <label className="block text-xs font-bold text-slate-700 mb-1">Fleet Category</label>
-              <select
-                className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs font-semibold text-slate-900 focus:outline-none focus:border-[#006b5b]"
-                value={form.category}
-                onChange={(e) => u('category', e.target.value)}
-              >
-                <option value="Commercial Delivery">Commercial Delivery</option>
-                <option value="Executive Commuter">Executive Commuter</option>
-                <option value="Heavy-Duty Cargo">Heavy-Duty Cargo</option>
-                <option value="All-Terrain Utility">All-Terrain Utility</option>
-              </select>
-            </div>
-            </div>
-          </section>
+                <h2 style={{ fontSize: 'var(--text-xl)', fontWeight: 800, marginBottom: '1.5rem' }}>
+                    {bike ? 'Edit Bike' : 'Add New Bike'}
+                </h2>
 
-          <section className="border-t border-slate-100 pt-7">
-            <div className="mb-4">
-              <h3 className="text-base font-extrabold text-slate-900">Pricing and availability</h3>
-              <p className="mt-1 text-xs text-slate-500">These values drive the shop, checkout, and inventory availability.</p>
-            </div>
-            <div className="grid grid-cols-1 gap-5 md:grid-cols-3">
-            <div>
-              <label className="block text-xs font-bold text-slate-700 mb-1">
-                Cash Price (₦) <span className="text-rose-500">*</span>
-              </label>
-              <input
-                type="number"
-                required
-                className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs font-bold text-slate-900 focus:outline-none focus:border-[#006b5b]"
-                value={form.price}
-                onChange={(e) => u('price', e.target.value)}
-                placeholder="1350000"
-              />
-            </div>
-            <div>
-              <label className="block text-xs font-bold text-slate-700 mb-1">
-                Hub Stock Qty <span className="text-rose-500">*</span>
-              </label>
-              <input
-                type="number"
-                required
-                className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs font-bold text-slate-900 focus:outline-none focus:border-[#006b5b]"
-                value={form.stockQuantity}
-                onChange={(e) => u('stockQuantity', e.target.value)}
-                placeholder="15"
-              />
-            </div>
-            <div>
-              <label className="block text-xs font-bold text-slate-700 mb-1">Availability</label>
-              <select
-                className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs font-semibold text-slate-900 focus:outline-none focus:border-[#006b5b]"
-                value={form.availability}
-                onChange={(e) => u('availability', e.target.value)}
-              >
-                <option value="in_stock">In Stock</option>
-                <option value="out_of_stock">Out of Stock</option>
-                <option value="pre_order">Pre-Order</option>
-              </select>
-            </div>
-            </div>
-          </section>
+                {error && (
+                    <div role="alert" style={{ padding: '0.75rem', background: '#FEE2E2', color: '#B91C1C', borderRadius: 'var(--radius-lg)', fontSize: 'var(--text-sm)', marginBottom: '1rem' }}>
+                        {error}
+                    </div>
+                )}
 
-          <section className="border-t border-slate-100 pt-7">
-            <h3 className="mb-4 text-base font-extrabold text-slate-900">Product description</h3>
-            <label className="block text-xs font-bold text-slate-700 mb-1">
-              Technical Specifications & Description
-            </label>
-            <textarea
-              rows={3}
-              className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs text-slate-900 focus:outline-none focus:border-[#006b5b]"
-              value={form.description}
-              onChange={(e) => u('description', e.target.value)}
-              placeholder="Dual 60V LiFePO4 swappable battery architecture, 140km urban range, integrated GPS immobilizer..."
-            />
-          </section>
+                <form onSubmit={handleSubmit} className="flex flex-col gap-4">
+                    {/* ---- Photos ---- */}
+                    <div>
+                        <div className="flex justify-between items-center" style={{ marginBottom: '0.5rem' }}>
+                            <span className="form-label" style={{ marginBottom: 0 }}>Photos ({photoCount}/{MAX_IMAGES})</span>
+                            <span style={{ fontSize: 'var(--text-xs)', color: 'var(--gray-500)' }}>First photo is the main one · JPG, PNG or WebP, up to {MAX_IMAGE_MB} MB</span>
+                        </div>
+                        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(110px, 1fr))', gap: '0.5rem' }}>
+                            {(bike ? images : pendingPreviews).map((src, i) => (
+                                <div key={src} style={{ position: 'relative', aspectRatio: '1', borderRadius: 'var(--radius-lg)', overflow: 'hidden', border: i === 0 ? '2px solid var(--primary)' : '1px solid var(--gray-200)', background: 'var(--gray-50)' }}>
+                                    <img src={src} alt={`Photo ${i + 1}`} style={{ width: '100%', height: '100%', objectFit: 'contain' }} />
+                                    {i === 0 && <span className="badge badge-primary" style={{ position: 'absolute', top: 4, left: 4, fontSize: 10 }}>Main</span>}
+                                    <div style={{ position: 'absolute', bottom: 4, right: 4, display: 'flex', gap: 4 }}>
+                                        {bike && i > 0 && (
+                                            <button type="button" title="Make main photo" disabled={imageBusy} onClick={() => makeMain(src)}
+                                                style={{ background: 'var(--white)', border: '1px solid var(--gray-200)', borderRadius: 6, padding: 4, cursor: 'pointer', display: 'flex' }}>
+                                                <Star size={14} />
+                                            </button>
+                                        )}
+                                        <button type="button" title="Remove photo" disabled={imageBusy}
+                                            onClick={() => (bike ? removeImage(src) : setPendingFiles(prev => prev.filter((_, j) => j !== i)))}
+                                            style={{ background: 'var(--white)', border: '1px solid var(--gray-200)', borderRadius: 6, padding: 4, cursor: 'pointer', display: 'flex', color: 'var(--danger)' }}>
+                                            <Trash2 size={14} />
+                                        </button>
+                                    </div>
+                                </div>
+                            ))}
+                            {photoCount < MAX_IMAGES && (
+                                <label htmlFor="bike-photos" style={{
+                                    aspectRatio: '1', borderRadius: 'var(--radius-lg)', border: '2px dashed var(--gray-300)',
+                                    display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: 4,
+                                    cursor: imageBusy ? 'wait' : 'pointer', color: 'var(--gray-500)', fontSize: 'var(--text-xs)',
+                                }}>
+                                    {imageBusy ? <Loader2 className="animate-spin" size={20} /> : <ImagePlus size={20} />}
+                                    {imageBusy ? 'Uploading…' : 'Add photos'}
+                                    <input id="bike-photos" type="file" multiple accept="image/jpeg,image/png,image/webp" style={{ display: 'none' }}
+                                        disabled={imageBusy} onChange={e => { onPickFiles(e.target.files); e.target.value = ''; }} />
+                                </label>
+                            )}
+                        </div>
+                        {!bike && pendingFiles.length > 0 && (
+                            <div style={{ fontSize: 'var(--text-xs)', color: 'var(--gray-500)', marginTop: '0.25rem' }}>Photos upload when you save the bike.</div>
+                        )}
+                    </div>
 
-          <section className="flex flex-col justify-between gap-4 rounded-2xl border border-[#006b5b]/15 bg-[#006b5b]/5 p-5 sm:flex-row sm:items-center">
-            <label className="flex items-center gap-2.5 cursor-pointer text-xs font-bold text-slate-900">
-              <input
-                type="checkbox"
-                checked={form.bnplEligible}
-                onChange={(e) => u('bnplEligible', e.target.checked)}
-                className="w-4 h-4 accent-[#006b5b] rounded"
-              />
-              <span>Eligible for BNPL Installment Financing</span>
-            </label>
-            {form.bnplEligible && (
-              <div className="flex items-center gap-2">
-                <label className="text-[11px] font-bold text-slate-600">Min Down Payment (%):</label>
-                <input
-                  type="number"
-                  min={0}
-                  max={100}
-                  value={form.bnplMinDownPayment}
-                  onChange={(e) => u('bnplMinDownPayment', e.target.value)}
-                  className="w-20 px-2.5 py-1.5 bg-white border border-slate-200 rounded-lg text-xs font-bold text-slate-900 text-center"
-                />
-              </div>
-            )}
-          </section>
+                    {/* ---- Basics ---- */}
+                    <div className="grid grid-2" style={{ gap: '1rem' }}>
+                        {field('name', 'Name', { required: true, placeholder: 'e.g. Model X' })}
+                        {field('brand', 'Brand', { required: true, placeholder: 'e.g. Dando' })}
+                    </div>
+                    <div className="grid grid-2" style={{ gap: '1rem' }}>
+                        {field('model', 'Model (Optional)', { placeholder: 'e.g. 2026' })}
+                        {field('category', 'Category', { placeholder: 'e.g. Delivery / Commuter' })}
+                    </div>
+                    <div className="grid grid-3" style={{ gap: '1rem' }}>
+                        {field('price', 'Price (₦)', { type: 'number', required: true, min: 1, placeholder: '500000' })}
+                        {field('stockQuantity', 'Stock Qty', { type: 'number', required: true, min: 0, placeholder: '10' })}
+                        <div className="form-group">
+                            <label className="form-label" htmlFor="bike-availability">Availability</label>
+                            <select id="bike-availability" className="form-select" value={form.availability} onChange={e => u('availability', e.target.value)}>
+                                <option value="in_stock">In Stock</option>
+                                <option value="out_of_stock">Out of Stock</option>
+                                <option value="pre_order">Pre Order</option>
+                            </select>
+                        </div>
+                    </div>
 
-          <div className="sticky bottom-0 -mx-5 flex gap-3 border-t border-slate-200 bg-white/95 px-5 py-4 backdrop-blur sm:-mx-8 sm:px-8">
-            <button
-              type="button"
-              onClick={onClose}
-              disabled={loading || uploadingImage}
-              className="w-1/3 rounded-xl border border-slate-200 px-4 py-3 text-sm font-bold text-slate-600 transition hover:bg-slate-50"
-            >
-              Cancel
-            </button>
-            <button
-              type="submit"
-              disabled={loading || uploadingImage}
-              className="w-2/3 cursor-pointer rounded-xl bg-[#006b5b] px-4 py-3 text-sm font-bold text-white shadow-sm transition hover:bg-[#005a4c]"
-            >
-              {loading ? (
-                <>
-                  <Loader2 className="w-4 h-4 animate-spin" /> Saving Fleet Asset...
-                </>
-              ) : (
-                <>
-                  <CheckCircle2 className="w-4 h-4" /> {bike ? 'Save Asset Changes' : 'Add E-Bike to Fleet'}
-                </>
-              )}
-            </button>
-          </div>
-        </form>
-      </div>
-    </div>
-  );
+                    <div className="form-group">
+                        <label className="form-label" htmlFor="bike-description">Description</label>
+                        <textarea id="bike-description" className="form-input" rows={3} value={form.description} onChange={e => u('description', e.target.value)} placeholder="Describe the bike..." style={{ resize: 'vertical' }} />
+                    </div>
+
+                    {/* ---- Specifications (shown on the bike page) ---- */}
+                    <div>
+                        <span className="form-label">Specifications</span>
+                        <div className="grid grid-3" style={{ gap: '1rem' }}>
+                            {field('motorPower', 'Motor (W)', { type: 'number', min: 0, placeholder: '1500' })}
+                            {field('batteryCapacity', 'Battery (Wh)', { type: 'number', min: 0, placeholder: '2400' })}
+                            {field('rangeKm', 'Range (km)', { type: 'number', min: 0, placeholder: '90' })}
+                            {field('topSpeed', 'Top speed (km/h)', { type: 'number', min: 0, placeholder: '55' })}
+                            {field('weight', 'Weight (kg)', { type: 'number', min: 0, step: '0.1', placeholder: '75' })}
+                            {field('chargingTime', 'Charging (hours)', { type: 'number', min: 0, step: '0.5', placeholder: '5' })}
+                        </div>
+                    </div>
+                    <div className="grid grid-2" style={{ gap: '1rem' }}>
+                        {field('warranty', 'Warranty', { placeholder: 'e.g. 12 months' })}
+                        {field('colors', 'Colours (comma-separated)', { placeholder: 'Black, Blue' })}
+                    </div>
+                    <div className="form-group">
+                        <label className="form-label" htmlFor="bike-features">Features (one per line)</label>
+                        <textarea id="bike-features" className="form-input" rows={3} value={form.features} onChange={e => u('features', e.target.value)} placeholder={'Hydraulic brakes\nLED headlight'} style={{ resize: 'vertical' }} />
+                    </div>
+
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '2rem', padding: '1rem', background: 'var(--gray-50)', borderRadius: 'var(--radius-xl)' }}>
+                        <label style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', cursor: 'pointer', fontSize: 'var(--text-sm)' }}>
+                            <input id="bike-bnpl" type="checkbox" checked={form.bnplEligible} onChange={e => u('bnplEligible', e.target.checked)} style={{ width: '16px', height: '16px', accentColor: 'var(--primary)' }} />
+                            BNPL Eligible
+                        </label>
+                        {form.bnplEligible && (
+                            <div className="form-group" style={{ marginBottom: 0, flex: 1 }}>
+                                <label className="form-label" htmlFor="bike-bnplMinDownPayment" style={{ fontSize: '11px', marginBottom: '2px' }}>Min Downpayment (%)</label>
+                                <input id="bike-bnplMinDownPayment" className="form-input" type="number" min={0} max={100} value={form.bnplMinDownPayment} onChange={e => u('bnplMinDownPayment', e.target.value)} style={{ padding: '0.375rem 0.75rem' }} />
+                            </div>
+                        )}
+                    </div>
+
+                    <div style={{ display: 'flex', gap: '1rem', marginTop: '1rem' }}>
+                        <button type="button" onClick={onClose} className="btn btn-outline flex-1" disabled={loading}>Cancel</button>
+                        <button type="submit" className="btn btn-primary flex-1 flex items-center justify-center gap-2" disabled={loading || imageBusy}>
+                            {loading && <Loader2 className="animate-spin" size={16} />}
+                            {loading ? 'Saving...' : 'Save Changes'}
+                        </button>
+                    </div>
+                </form>
+            </div>
+        </div>
+    );
 }

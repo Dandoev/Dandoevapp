@@ -4,7 +4,9 @@ import { createOrderSchema, type CreateOrderInput } from '@/lib/schemas';
 import prisma from '@/lib/prisma';
 import logger from '@/lib/logger';
 import { type TxClient } from '@/lib/prisma-types';
-import { calculateOutrightOrderTotal } from '@/lib/order-pricing';
+import { getLoanTerms } from '@/lib/loan-settings';
+import { outrightDeliveryFeeFor } from '@/lib/loan-terms';
+import { broadcastStockUpdates, OutOfStockError, reserveBikeStock, type StockUpdateEvent } from '@/lib/inventory';
 
 /**
  * GET /api/orders — List orders for authenticated user (or all for admins)
@@ -17,12 +19,6 @@ export const GET = withAuth(
         where: isAdmin ? {} : { userId: ctx.user.sub },
         include: {
           bike: { select: { name: true, brand: true, images: true } },
-          accessories: {
-            include: {
-              accessory: { select: { name: true, category: true, images: true } }
-            }
-          },
-          items: { include: { bike: { select: { name: true, brand: true, images: true } } } }
         },
         orderBy: { createdAt: 'desc' },
       });
@@ -47,201 +43,122 @@ export const POST = withAuth(
         const data = ctx.validatedBody;
 
         try {
-          let bike = null;
-          const bikeItems: Array<{ bike: any; quantity: number }> = [];
-          let bikeUnitPrice = 0;
-          let bikeTotal = 0;
-          let isPreorder = false;
-
-          // ---- 1. Verify bike if provided ----
-          const requestedBikeItems = data.items?.length ? data.items : data.bikeId ? [{ bikeId: data.bikeId, quantity: data.quantity }] : [];
-          if (requestedBikeItems.length > 0) {
-            for (const requested of requestedBikeItems) {
-              let resolvedBike = await prisma.bike.findUnique({ where: { id: requested.bikeId } });
-              if (!resolvedBike) {
-                const modelMatch = requested.bikeId.replace(/^(bike|seed-bike)-/i, '');
-                resolvedBike = await prisma.bike.findFirst({ where: { OR: [{ model: { equals: modelMatch, mode: 'insensitive' } }, { name: { contains: modelMatch, mode: 'insensitive' } }] } });
-              }
-              if (!resolvedBike) return NextResponse.json({ error: 'Bike not found' }, { status: 404 });
-              if (resolvedBike.availability === 'out_of_stock' ||
-                  (resolvedBike.availability === 'in_stock' && resolvedBike.stockQuantity < requested.quantity)) {
-                return NextResponse.json({ error: `${resolvedBike.name} is not available in the requested quantity` }, { status: 409 });
-              }
-              if (resolvedBike.availability === 'pre_order') isPreorder = true;
-              bikeItems.push({ bike: resolvedBike, quantity: requested.quantity });
-              bikeTotal += Number(resolvedBike.price) * requested.quantity;
-            }
-            bike = bikeItems[0].bike;
-            bikeUnitPrice = Number(bike.price);
+          // ---- Normalize single item or cart items (merge duplicate bikeIds) ----
+          const rawItems = data.items?.length
+            ? data.items
+            : data.bikeId
+              ? [{ bikeId: data.bikeId, quantity: data.quantity }]
+              : [];
+          const qtyByBike = new Map<string, number>();
+          for (const item of rawItems) {
+            qtyByBike.set(item.bikeId, (qtyByBike.get(item.bikeId) ?? 0) + item.quantity);
+          }
+          if (qtyByBike.size === 0) {
+            return NextResponse.json({ error: 'Add at least one bike to your order' }, { status: 400 });
           }
 
-          // ---- 2. Verify accessories if provided ----
-          const ACCESSORY_SLUG_MAP: Record<string, string> = {
-            'battery-36v-15ah': 'seed-acc-battery-250000',
-            'battery-36v-10ah': 'seed-acc-battery-250000',
-            'battery-48v-15ah': 'seed-acc-battery-350000',
-            'battery-48v-20ah': 'seed-acc-battery-300000',
-            'battery-48v-25ah': 'seed-acc-battery-385000',
-            'charger-fast-5a': 'seed-acc-charger-60000',
-            'charger-standard-2a': 'seed-acc-charger-45000',
-          };
-
-          type ResolvedAccessory = {
-            dbAcc: any;
-            quantity: number;
-          };
-          const resolvedAccessories: ResolvedAccessory[] = [];
-          let accessoriesTotal = 0;
-
-          if (data.accessories && data.accessories.length > 0) {
-            for (const reqAcc of data.accessories) {
-              const reqId = String(reqAcc.id || '').trim();
-              let dbAcc = await prisma.accessory.findUnique({
-                where: { id: reqId },
-              });
-
-              if (!dbAcc && ACCESSORY_SLUG_MAP[reqId]) {
-                dbAcc = await prisma.accessory.findUnique({
-                  where: { id: ACCESSORY_SLUG_MAP[reqId] },
-                });
-              }
-
-              if (!dbAcc) {
-                const lower = reqId.toLowerCase();
-                let namePattern = '';
-                if (lower.includes('36v') || lower.includes('x2')) {
-                  namePattern = '36V';
-                } else if (lower.includes('48v-15ah') || lower.includes('48v 15ah') || lower.includes('x4') || lower.includes('x5')) {
-                  namePattern = '48V 15Ah';
-                } else if (lower.includes('48v-20ah') || lower.includes('48v 20ah')) {
-                  namePattern = '48V 20Ah';
-                } else if (lower.includes('48v-25ah') || lower.includes('48v 25ah')) {
-                  namePattern = '48V 25Ah';
-                } else if (lower.includes('charger')) {
-                  namePattern = 'Charger';
-                }
-
-                if (namePattern) {
-                  dbAcc = await prisma.accessory.findFirst({
-                    where: {
-                      name: { contains: namePattern, mode: 'insensitive' },
-                    },
-                  });
-                }
-              }
-
-              if (!dbAcc) {
-                return NextResponse.json({ error: 'One or more accessories not found' }, { status: 404 });
-              }
-
-              if (dbAcc.stockQuantity < reqAcc.quantity) {
-                return NextResponse.json({ error: `Accessory '${dbAcc.name}' is out of stock in the requested quantity` }, { status: 409 });
-              }
-
-              accessoriesTotal += Number(dbAcc.price) * reqAcc.quantity;
-              resolvedAccessories.push({
-                dbAcc,
-                quantity: reqAcc.quantity,
-              });
-            }
+          if (data.loanId && qtyByBike.size > 1) {
+            return NextResponse.json({ error: 'Buy Now, Pay Later orders apply to one bike at a time' }, { status: 400 });
           }
 
-          // Ensure we are actually ordering something
-          if (!bike && resolvedAccessories.length === 0) {
-            return NextResponse.json({ error: 'Cannot create empty order' }, { status: 400 });
-          }
-
-          // Determine delivery option and fee (Outright buyers have option for Pickup: Free, Lagos: 20000, Outside Lagos: 50000)
-          const deliveryType = data.deliveryType || (data.deliveryAddress === 'Pickup Hub' ? 'pickup' : (data.deliveryState === 'Lagos' ? 'delivery_lagos' : 'delivery_outside'));
-          const { deliveryFee, insuranceFee, totalAmount } = calculateOutrightOrderTotal({
-            bikeTotal, accessoriesTotal, deliveryType,
+          const bikes = await prisma.bike.findMany({
+            where: { id: { in: [...qtyByBike.keys()] } },
           });
+          const bikeMap = new Map(bikes.map((b) => [b.id, b]));
 
-          // Verify loan ownership if loanId is provided
+          for (const [bikeId, qty] of qtyByBike.entries()) {
+            const bike = bikeMap.get(bikeId);
+            if (!bike) {
+              return NextResponse.json({ error: 'One of the selected bikes was not found' }, { status: 404 });
+            }
+            if (bike.availability !== 'in_stock' || bike.stockQuantity < qty) {
+              return NextResponse.json(
+                { error: `${bike.name} is not available in the requested quantity (${qty})` },
+                { status: 409 }
+              );
+            }
+          }
+
           if (data.loanId) {
-            const loan = await prisma.loan.findFirst({
-              where: { id: data.loanId, userId: ctx.user.sub },
-            });
-            if (!loan) {
-              return NextResponse.json({ error: 'Loan not found or does not belong to you' }, { status: 403 });
+            const loan = await prisma.loan.findUnique({ where: { id: data.loanId }, select: { userId: true } });
+            if (!loan || loan.userId !== ctx.user.sub) {
+              return NextResponse.json({ error: 'Plan not found' }, { status: 404 });
             }
           }
 
-          // ---- 3. Create order in a transaction ----
-          const order = await prisma.$transaction(async (tx: TxClient) => {
-            // Decrement bike stock if applicable with strict stock availability check
-            for (const item of bikeItems) {
-              if (item.bike.availability === 'pre_order') continue;
-              const bikeUpdate = await tx.bike.updateMany({ where: { id: item.bike.id, stockQuantity: { gte: item.quantity } }, data: { stockQuantity: { decrement: item.quantity } } });
-              if (bikeUpdate.count === 0) throw new Error(`${item.bike.name} is no longer in stock in the requested quantity`);
-            }
-            // Create OrderAccessory items and decrement accessory stock
-            if (resolvedAccessories.length > 0) {
-              for (const item of resolvedAccessories) {
-                const accUpdate = await tx.accessory.updateMany({
-                  where: {
-                    id: item.dbAcc.id,
-                    stockQuantity: { gte: item.quantity },
-                  },
-                  data: { stockQuantity: { decrement: item.quantity } },
-                });
+          // Plan orders carry their delivery fee in the plan; outright orders (single or cart) pay it once here.
+          const deliveryFee = data.loanId ? 0 : outrightDeliveryFeeFor(data.deliveryType, data.deliveryState, await getLoanTerms());
+          const entries = [...qtyByBike.entries()];
+          const cartTag = entries.length > 1 ? `Cart checkout (${entries.length} products)` : null;
+          const noteText = [cartTag, data.notes].filter(Boolean).join(' — ') || null;
 
-                if (accUpdate.count === 0) {
-                  throw new Error(`Accessory '${item.dbAcc.name}' is no longer in stock in the requested quantity`);
-                }
+          // ---- Create order(s) and decrement stock atomically ----
+          const stockUpdates: StockUpdateEvent[] = [];
+          const orders = await prisma.$transaction(async (tx: TxClient) => {
+            const created = [];
+            for (let i = 0; i < entries.length; i++) {
+              const [bikeId, quantity] = entries[i];
+              const bike = bikeMap.get(bikeId)!;
+              const unitPrice = Number(bike.price);
+              const feeForOrder = i === 0 ? deliveryFee : 0;
+              const totalAmount = unitPrice * quantity + feeForOrder;
+
+              // Reserve stock & auto-mark out_of_stock if quantity hits 0 (for outright purchases;
+              // BNPL orders attached to a loan already reserved stock at application time).
+              if (!data.loanId) {
+                const upd = await reserveBikeStock(tx, bikeId, quantity);
+                if (upd) stockUpdates.push(upd);
               }
+
+              const newOrder = await tx.order.create({
+                data: {
+                  userId: ctx.user.sub,
+                  bikeId,
+                  quantity,
+                  unitPrice,
+                  totalAmount,
+                  deliveryFee: feeForOrder,
+                  deliveryType: data.deliveryType,
+                  paymentMethod: data.paymentMethod,
+                  status: 'pending',
+                  deliveryAddress: data.deliveryType === 'home' ? data.deliveryAddress : null,
+                  deliveryCity: data.deliveryType === 'home' ? data.deliveryCity : null,
+                  deliveryState: data.deliveryType === 'home' ? data.deliveryState : null,
+                  deliveryPhone: data.deliveryPhone,
+                  loanId: data.loanId || null,
+                  notes: noteText,
+                },
+              });
+
+              created.push(newOrder);
             }
-
-            const newOrder = await tx.order.create({
-              data: {
-                userId: ctx.user.sub,
-                bikeId: bike ? bike.id : null,
-                quantity: bikeItems.reduce((sum, item) => sum + item.quantity, 0),
-                unitPrice: bikeUnitPrice,
-                totalAmount,
-                paymentMethod: data.paymentMethod,
-                status: 'pending',
-                isPreorder,
-                deliveryType,
-                deliveryFee,
-                insuranceFee,
-                serviceFee: 0,
-                deliveryAddress: deliveryType === 'pickup' ? 'Plot 770 Festac Link Rd, Amuwo Odofin, Lagos' : data.deliveryAddress,
-                deliveryCity: deliveryType === 'pickup' ? 'Amuwo Odofin' : data.deliveryCity,
-                deliveryState: deliveryType === 'pickup' ? 'Lagos' : data.deliveryState,
-                deliveryPhone: data.deliveryPhone,
-                loanId: data.loanId || null,
-                notes: data.notes || null,
-              },
-            });
-
-            for (const item of bikeItems) {
-              await tx.orderItem.create({ data: { bikeId: item.bike.id, quantity: item.quantity, unitPrice: Number(item.bike.price), orderId: newOrder.id } });
-            }
-
-            if (resolvedAccessories.length > 0) {
-              for (const item of resolvedAccessories) {
-                await tx.orderAccessory.create({
-                  data: {
-                    orderId: newOrder.id,
-                    accessoryId: item.dbAcc.id,
-                    quantity: item.quantity,
-                    unitPrice: Number(item.dbAcc.price),
-                  }
-                });
-              }
-            }
-
-            return newOrder;
+            return created;
           });
 
-          log.info({ orderId: order.id }, 'Order created');
+          await broadcastStockUpdates(stockUpdates);
+
+          const subtotal = entries.reduce((sum, [bikeId, qty]) => sum + Number(bikeMap.get(bikeId)!.price) * qty, 0);
+          const grandTotal = subtotal + deliveryFee;
+
+          log.info({ orderIds: orders.map((o) => o.id), count: orders.length }, 'Order(s) created');
 
           return NextResponse.json(
-            { success: true, orderId: order.id, totalAmount: Number(order.totalAmount), message: 'Order created successfully' },
+            {
+              success: true,
+              orderId: orders[0].id,
+              orderIds: orders.map((o) => o.id),
+              subtotal,
+              // What the customer pays: always use these, never a total worked out on the device.
+              totalAmount: grandTotal,
+              deliveryFee,
+              message: orders.length > 1 ? `${orders.length} cart orders created` : 'Order created successfully',
+            },
             { status: 201 }
           );
         } catch (error) {
+          if (error instanceof OutOfStockError) {
+            return NextResponse.json({ error: error.message }, { status: error.status });
+          }
           log.error({ error }, 'Order creation error');
           return NextResponse.json({ error: 'Failed to process order' }, { status: 500 });
         }

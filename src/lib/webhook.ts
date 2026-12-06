@@ -4,13 +4,14 @@
 import crypto from 'crypto';
 import prisma from './prisma';
 import logger from './logger';
+import { getSetting } from './integration-settings';
 
 /**
  * Verify Paystack webhook signature using HMAC-SHA512.
  * Uses timing-safe comparison to prevent timing attacks.
  */
-export function verifyPaystackSignature(rawBody: string, signatureHeader: string): boolean {
-  const secret = process.env.PAYSTACK_SECRET_KEY;
+export async function verifyPaystackSignature(rawBody: string, signatureHeader: string): Promise<boolean> {
+  const secret = await getSetting('PAYSTACK_SECRET_KEY');
   if (!secret) {
     logger.error('PAYSTACK_SECRET_KEY not set — cannot verify webhook signature');
     return false;
@@ -69,7 +70,7 @@ export async function deduplicateWebhookEvent(
       return true;
     }
     logger.error({ error, eventId }, 'Webhook deduplication error');
-    throw error;
+    return false;
   }
 }
 

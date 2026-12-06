@@ -2,111 +2,81 @@
 // Zod Schemas — All API Input Validation Schemas (Zod v4)
 // ============================================================
 import { z } from 'zod';
+import { capturedLocationSchema } from './location';
+import { savingsSelectionSchema } from './savings-plans';
 
 // ---- Auth ----
 
-const emptyToUndefined = (v: unknown) =>
-  typeof v === 'string' && v.trim() === '' ? undefined : v;
+export const signupSchema = z.object({
+  firstName: z.string().min(2, 'First name must be at least 2 characters').max(100).trim(),
+  lastName: z.string().min(2, 'Last name must be at least 2 characters').max(100).trim(),
+  email: z.string().email('Invalid email address').max(255).trim().toLowerCase(),
+  phone: z.string().optional(),
+  password: z
+    .string()
+    .min(8, 'Password must be at least 8 characters')
+    .max(128)
+    .regex(/[A-Z]/, 'Password must contain at least one uppercase letter')
+    .regex(/[0-9]/, 'Password must contain at least one number')
+    .regex(/[^A-Za-z0-9]/, 'Password must contain at least one special character'),
+});
 
-const passwordRules = z
-  .string()
-  .min(8, 'Password must be at least 8 characters')
-  .max(128)
-  .regex(/[A-Z]/, 'Password must contain at least one uppercase letter')
-  .regex(/[0-9]/, 'Password must contain at least one number')
-  .regex(/[^A-Za-z0-9]/, 'Password must contain at least one special character');
-
-// Sign up with an email, a phone number, or both.
-export const signupSchema = z
-  .object({
-    firstName: z.string().min(2, 'First name must be at least 2 characters').max(100).trim(),
-    lastName: z.string().min(2, 'Last name must be at least 2 characters').max(100).trim(),
-    email: z.preprocess(
-      emptyToUndefined,
-      z.string().email('Invalid email address').max(255).trim().toLowerCase().optional(),
-    ),
-    phone: z.preprocess(emptyToUndefined, z.string().max(30).optional()),
-    phoneOtpVerified: z.boolean().optional(),
-    password: passwordRules,
-  })
-  .refine((d) => Boolean(d.email) || Boolean(d.phone), {
-    message: 'Provide an email address or a phone number',
-    path: ['email'],
-  });
-
-// Sign in with email OR phone. `email` is kept for older app builds;
-// `identifier` accepts either value; `phone` is explicit.
-export const signinSchema = z
-  .object({
-    identifier: z.preprocess(emptyToUndefined, z.string().trim().max(255).optional()),
-    email: z.preprocess(emptyToUndefined, z.string().trim().max(255).optional()),
-    phone: z.preprocess(emptyToUndefined, z.string().trim().max(30).optional()),
-    password: z.string().min(1, 'Password is required'),
-  })
-  .refine((d) => Boolean(d.identifier || d.email || d.phone), {
-    message: 'Enter your email address or phone number',
-    path: ['identifier'],
-  });
+export const signinSchema = z.object({
+  email: z.string().email('Invalid email address').trim().toLowerCase(),
+  password: z.string().min(1, 'Password is required'),
+});
 
 // ---- Orders ----
 
-export const createOrderSchema = z.object({
-  bikeId: z.string().min(1, 'Invalid bike ID').optional(),
-  items: z.array(z.object({ bikeId: z.string().min(1), quantity: z.number().int().min(1).max(10) })).min(1).optional(),
+export const orderItemSchema = z.object({
+  bikeId: z.string().trim().min(1, 'Invalid bike ID').max(100),
   quantity: z.number().int().min(1).max(10).default(1),
+});
+
+export const createOrderSchema = z.object({
+  bikeId: z.string().trim().min(1, 'Invalid bike ID').max(100).optional(),
+  quantity: z.number().int().min(1).max(10).default(1),
+  items: z.array(orderItemSchema).min(1).max(20).optional(),
   paymentMethod: z.enum(['card', 'bank_transfer', 'wallet', 'bnpl']),
-  deliveryType: z.enum(['pickup', 'delivery_lagos', 'delivery_outside']).default('pickup'),
+  /** Home delivery (fee by state, set in Admin → Loan Settings) or free pick-up. */
+  deliveryType: z.enum(['home', 'pickup']).default('home'),
   deliveryAddress: z.string().max(500).trim().optional(),
   deliveryCity: z.string().max(100).trim().optional(),
   deliveryState: z.string().max(50).trim().optional(),
-  deliveryPhone: z.string().min(10).max(25).trim().optional(),
-  loanId: z.string().min(1).optional(),
+  deliveryPhone: z.string().min(10).max(15).trim(),
+  loanId: z.string().uuid().optional(),
   notes: z.string().max(1000).trim().optional(),
-  accessories: z.array(z.object({
-    id: z.string().min(1, 'Invalid accessory ID'),
-    quantity: z.number().int().min(1).max(10).default(1),
-  })).optional(),
+}).superRefine((d, ctx) => {
+  if (!d.bikeId && (!d.items || d.items.length === 0)) {
+    ctx.addIssue({ code: 'custom', path: ['items'], message: 'Add at least one item to your order' });
+  }
+  if (d.deliveryType !== 'home') return;
+  if (!d.deliveryAddress || d.deliveryAddress.length < 5) ctx.addIssue({ code: 'custom', path: ['deliveryAddress'], message: 'Address is required' });
+  if (!d.deliveryCity || d.deliveryCity.length < 2) ctx.addIssue({ code: 'custom', path: ['deliveryCity'], message: 'City is required' });
+  if (!d.deliveryState || d.deliveryState.length < 2) ctx.addIssue({ code: 'custom', path: ['deliveryState'], message: 'State is required' });
 });
 
 // ---- Loans / BNPL Application ----
 
 export const createLoanSchema = z.object({
-  bikeId: z.string().min(1, 'Bike ID is required'),
-  bikeName: z.string().min(1).max(200).trim().optional(),
-  bikePrice: z.number().positive().optional(),
+  bikeId: z.string().trim().min(1, 'Invalid bike ID').max(100),
+  bikeName: z.string().min(1).max(200).trim(),
+  bikePrice: z.number().positive(),
   downPayment: z.number().min(0).default(0),
   loanAmount: z.number().positive(),
-  interestRate: z.number().min(0).max(100).default(4),
-  insuranceFee: z.number().min(0).default(60000),
-  serviceFee: z.number().min(0).default(20000),
-  deliveryType: z.enum(['pickup', 'delivery_lagos', 'delivery_outside']).default('pickup'),
-  deliveryFee: z.number().min(0).default(0),
-  deductionFrequency: z.enum(['daily', 'bidaily', 'weekly', 'monthly']).default('bidaily'),
+  interestRate: z.number().min(0).max(100),
+  serviceFee: z.number().min(0).default(0),
   tenure: z.number().int().min(1).max(36),
   monthlyRepayment: z.number().positive(),
   totalRepayable: z.number().positive(),
-  // Applicant identity fields
-  firstName: z.string().max(100).trim().optional(),
-  lastName: z.string().max(100).trim().optional(),
-  email: z.string().email().max(255).trim().optional().or(z.literal('')),
-  // BNPL applications require a reachable applicant phone for guarantor
-  // invites, status notifications, and payment failure alerts.
-  phone: z.string().min(10, 'A valid applicant phone number is required').max(25).trim(),
-  // Mono Open Banking & Direct Debit Mandate fields
-  monoAccountId: z.string().max(120).optional(),
-  monoMandateId: z.string().max(120).optional(),
-  monoMandateRef: z.string().max(120).optional(),
-  monoMandateStatus: z.string().max(50).optional(),
-  mandateStartDate: z.string().optional(),
-  mandateEndDate: z.string().optional(),
+  // Delivery: the fee is worked out on the server from Loan Settings.
+  deliveryType: z.enum(['pickup', 'home']).optional(),
+  deliveryState: z.string().max(50).trim().optional(),
   // KYC / personal data
   dateOfBirth: z.string().optional(),
   address: z.string().max(500).trim().optional(),
   state: z.string().max(50).trim().optional(),
   city: z.string().max(100).trim().optional(),
-  deliveryAddress: z.string().max(500).trim().optional(),
-  deliveryCity: z.string().max(100).trim().optional(),
-  deliveryState: z.string().max(50).trim().optional(),
   employmentStatus: z.string().max(50).optional(),
   monthlyIncome: z.number().positive().optional(),
   employerName: z.string().max(200).trim().optional(),
@@ -116,34 +86,37 @@ export const createLoanSchema = z.object({
   bankName: z.string().max(100).trim().optional(),
   bankAccountNumber: z.string().max(10).regex(/^\d+$/).optional(),
   bankAccountName: z.string().max(200).trim().optional(),
-  agreementAccepted: z.literal(true),
-  agreementVersion: z.string().min(1).max(50).default('bnpl-v1'),
-  accessories: z.array(z.any()).optional(),
   // Guarantors (submitted separately)
   guarantors: z.array(z.object({
     fullName: z.string().min(2).max(200).trim(),
-    email: z.string().email('Enter a valid guarantor email address').max(254).trim(),
-    phone: z.string().min(7).max(20).trim(),
+    email: z.string().email().optional(),
+    phone: z.string().min(10).max(15).trim(),
     relationship: z.string().min(2).max(50).trim(),
+    /** one family member or friend, and one working person (civil servant, company staff…) */
+    kind: z.enum(['family_friend', 'professional']).optional(),
+    jobType: z.string().min(2).max(60).trim().optional(),
   })).optional(),
   // Documents
   documents: z.array(z.object({
-    type: z.enum(['earning_dashboard', 'national_id', 'passport', 'drivers_license', 'bvn_slip', 'utility_bill', 'bank_statement', 'selfie', 'signature', 'work_id']),
-    fileUrl: z.string(),
+    type: z.enum(['national_id', 'passport', 'drivers_license', 'bvn_slip', 'utility_bill', 'bank_statement', 'selfie', 'signature', 'work_id']),
+    fileUrl: z.string().url(),
     fileName: z.string().max(255),
   })).optional(),
+  // Optional savings plan (none, daily, weekly, monthly, or custom)
+  savingsPlan: savingsSelectionSchema.optional(),
+  // One-time location captured with the applicant's permission (optional)
+  applicationLocation: capturedLocationSchema.optional(),
 });
 
 // ---- Payments ----
 
 export const initializePaymentSchema = z.object({
   amount: z.number().positive('Amount must be positive'),
-  orderId: z.string().optional(),
-  loanId: z.string().optional(),
-  repaymentId: z.string().optional(),
-  walletTopup: z.boolean().optional(),
-  callbackUrl: z.string().optional(),
-  provider: z.enum(['mono', 'paystack']).optional().default('mono'),
+  orderId: z.string().uuid().optional(),
+  orderIds: z.array(z.string().uuid()).min(1).max(20).optional(),
+  loanId: z.string().uuid().optional(),
+  repaymentId: z.string().uuid().optional(),
+  callbackUrl: z.string().url().optional(),
   metadata: z.record(z.string(), z.unknown()).optional(),
 });
 
@@ -153,12 +126,6 @@ export const loanActionSchema = z.object({
   action: z.enum(['approve', 'reject']),
   adminNotes: z.string().max(2000).trim().optional(),
   rejectionReason: z.string().max(1000).trim().optional(),
-  bikeSerialNumber: z.string().max(100).trim().optional(),
-  chassisNumber: z.string().max(100).trim().optional(),
-  batteryNumber1: z.string().max(100).trim().optional(),
-  batteryNumber2: z.string().max(100).trim().optional(),
-  chargerNumber: z.string().max(100).trim().optional(),
-  overrideBlockers: z.boolean().optional(),
 });
 
 // ---- User Profile Update ----
@@ -186,9 +153,16 @@ export const createBikeSchema = z.object({
   availability: z.enum(['in_stock', 'out_of_stock', 'pre_order']).default('in_stock'),
   bnplEligible: z.boolean().default(true),
   bnplMinDownPayment: z.number().min(0).max(100).default(0),
-  features: z.array(z.string()).optional(),
-  colors: z.array(z.string()).optional(),
-  images: z.array(z.string().max(2048).refine((value) => value.startsWith('/bikes/') || /^https:\/\/[^\s]+$/i.test(value), 'Use an uploaded image or a bike catalog image')).max(8).optional(),
+  features: z.array(z.string().trim().max(120)).max(30).optional(),
+  colors: z.array(z.string().trim().max(40)).max(20).optional(),
+  // Specifications shown on the bike pages
+  motorPower: z.number().int().min(0).max(100_000).optional(),      // watts
+  batteryCapacity: z.number().int().min(0).max(100_000).optional(), // Wh
+  rangeKm: z.number().int().min(0).max(2_000).optional(),
+  topSpeed: z.number().int().min(0).max(300).optional(),            // km/h
+  weight: z.number().min(0).max(1_000).optional(),                  // kg
+  chargingTime: z.number().min(0).max(99).optional(),               // hours
+  warranty: z.string().trim().max(100).optional(),
 });
 
 export const updateBikeSchema = createBikeSchema.partial();

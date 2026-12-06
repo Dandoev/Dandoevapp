@@ -1,81 +1,48 @@
-# DandoEv — Git Ignore
-# ===================================================
+# See https://help.github.com/articles/ignoring-files/ for more about ignoring files.
 
-# ---- Environment Variables ----
-.env
-.env.local
-.env.development.local
-.env.test.local
-.env.production.local
-.env.*.local
+# dependencies
+/node_modules
+/.pnp
+.pnp.*
+.yarn/*
+!.yarn/patches
+!.yarn/plugins
+!.yarn/releases
+!.yarn/versions
 
-# ---- Node ----
-node_modules/
+# testing
+/coverage
+
+# next.js
+/.next/
+/out/
+
+# production
+/build
+
+# misc
+.DS_Store
+*.pem
+
+# debug
 npm-debug.log*
 yarn-debug.log*
 yarn-error.log*
+.pnpm-debug.log*
 
-# ---- Next.js ----
-.next/
-out/
-.vercel/
+# env files (can opt-in for committing if needed)
+.env*
+!.env.example
 
-# ---- Build Output ----
-build/
-dist/
+# vercel
+.vercel
 
-# ---- Prisma ----
-# Generated client — regenerated on build
-prisma/generated/
-
-# ---- Database ----
-*.db
-*.sqlite
-*.sql
-!prisma/migrations/20261101000000_connected_fleet_foundation/migration.sql
-!prisma/migrations/20261130110000_earning_dashboard_document/migration.sql
-!prisma/migrations/20261130120000_order_preorders/migration.sql
-
-# ---- Logs ----
-logs/
-*.log
-scratch/
-
-# ---- Editor / OS ----
-.DS_Store
-Thumbs.db
-.vscode/settings.json
-.idea/
-*.swp
-*.swo
-
-# ---- Sensitive Files ----
-*.pem
-*.key
-*.p12
-*.pfx
-SECRETS.md
-CREDENTIALS.md
-
-# ---- Cache ----
-.turbo/
-.cache/
-.eslintcache
-
-# ---- Sentry ----
-.sentryclirc
-
-# ---- TypeScript ----
+# typescript
 *.tsbuildinfo
+next-env.d.ts
 
-# ---- Coverage ----
-coverage/
-.nyc_output/
-playwright-report/
-test-results/
+# Firebase service-account keys (private keys: never commit)
+*firebase-adminsdk*.json
 
-# ---- Mobile (if applicable) ----
-ebike-mobile/node_modules/
-ebike-mobile/.expo/
-ebike-mobile/android/.gradle/
-ebike-mobile/ios/Pods/
+# Browser downloads (e.g. env files saved from a dashboard)
+*.download

@@ -3,7 +3,7 @@ import prisma from '../prisma';
 import logger from '../logger';
 import crypto from 'crypto';
 
-const PAYSTACK_SECRET = process.env.PAYSTACK_SECRET_KEY;
+import { getSetting } from '../integration-settings';
 
 /**
  * Reconciliation Worker: Matches provider payouts (settlements) against 
@@ -113,13 +113,13 @@ export async function processReconciliationJob(job: Job) {
  * Mocking Paystack Settlement API calls
  */
 async function fetchPaystackSettlements(): Promise<any[]> {
-  if (!PAYSTACK_SECRET) return [];
+  if (!(await getSetting('PAYSTACK_SECRET_KEY'))) return [];
   // return await paystack.settlement.list(...)
   return []; 
 }
 
 async function fetchPaystackSettlementTransactions(settlementId: string | number): Promise<any[]> {
-  if (!PAYSTACK_SECRET) return [];
+  if (!(await getSetting('PAYSTACK_SECRET_KEY'))) return [];
   // return await paystack.settlement.transactions(settlementId)
   return [];
 }

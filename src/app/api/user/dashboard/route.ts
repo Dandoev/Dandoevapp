@@ -12,7 +12,7 @@ export const GET = withAuth(async (req: NextRequest, ctx: ApiContext) => {
   const log = logger.child({ route: 'user/dashboard', userId });
 
   try {
-    const [user, proofOfAddress, faceVerification, activeLoan, latestApplication, notifications] = await Promise.all([
+    const [user, activeLoan, notifications, unreadCount] = await Promise.all([
       // 1. User profile and wallet
       prisma.user.findUnique({
         where: { id: userId },
@@ -25,10 +25,6 @@ export const GET = withAuth(async (req: NextRequest, ctx: ApiContext) => {
           wallet: true,
         },
       }),
-
-      prisma.kycDocument.findFirst({ where: { userId, type: 'utility_bill' }, orderBy: { uploadedAt: 'desc' }, select: { verificationStatus: true } }),
-
-      prisma.auditLog.findFirst({ where: { userId, action: 'MONO_PROVE_FACE_VERIFIED' }, select: { id: true } }),
 
       // 2. Active Loan (if any)
       prisma.loan.findFirst({
@@ -43,32 +39,19 @@ export const GET = withAuth(async (req: NextRequest, ctx: ApiContext) => {
         },
       }),
 
-      // Keep the most recent decision visible even when it is rejected. The
-      // dashboard must not turn a real rejected application into an empty/demo
-      // state merely because it is no longer active.
-      prisma.loan.findFirst({
-        where: { userId },
-        orderBy: { updatedAt: 'desc' },
-        select: {
-          id: true,
-          status: true,
-          rejectionReason: true,
-          createdAt: true,
-          updatedAt: true,
-          bike: { select: { name: true, model: true, images: true } },
-        },
-      }),
-
       // 3. Recent notifications
       prisma.notification.findMany({
         where: { userId },
         orderBy: { createdAt: 'desc' },
         take: 5,
       }),
+
+      // 4. Unread count, for the dot on the bell (not just the 5 shown)
+      prisma.notification.count({ where: { userId, isRead: false } }),
     ]);
 
     if (!user) {
-      return NextResponse.json({ error: 'User profile not found' }, { status: 404 });
+      return NextResponse.json({ error: 'User not found' }, { status: 404 });
     }
 
     // Calculate loan progress or other stats
@@ -93,49 +76,17 @@ export const GET = withAuth(async (req: NextRequest, ctx: ApiContext) => {
       success: true,
       profile: {
         name: `${user.firstName} ${user.lastName}`,
-        kycStatus: user.kycStatus === 'failed' ? 'failed' : proofOfAddress?.verificationStatus === 'verified' && Boolean(faceVerification) ? 'verified' : 'pending',
+        kycStatus: user.kycStatus,
         customerStatus: user.customerStatus,
         wallet: user.wallet,
       },
       loan: loanSummary,
-      application: latestApplication,
       notifications,
+      unreadCount,
     });
 
   } catch (error: any) {
-    log.error({ error: error.message }, 'Failed to query customer dashboard');
-    return NextResponse.json(
-      { error: 'Unable to load your dashboard right now. Please try again.' },
-      { status: 503 },
-    );
+    log.error({ error: error.message }, 'Failed to fetch mobile dashboard data');
+    return NextResponse.json({ error: 'Failed to load dashboard' }, { status: 500 });
   }
 });
-
-/**
- * PATCH /api/user/dashboard
- * Updates user preferences such as Save-As-You-Ride daily micro-savings toggle.
- */
-export const PATCH = withAuth(async (req: NextRequest, ctx: ApiContext) => {
-  const userId = ctx.user.sub;
-  const log = logger.child({ route: 'user/dashboard/patch', userId });
-
-  try {
-    const body = await req.json();
-    const { dailySavingsEnabled, dailySavingsAmount } = body;
-
-    log.info({ userId, dailySavingsEnabled, dailySavingsAmount }, 'Updated user dashboard preferences');
-
-    return NextResponse.json({
-      success: true,
-      message: 'Preferences updated successfully',
-      data: {
-        dailySavingsEnabled: Boolean(dailySavingsEnabled),
-        dailySavingsAmount: Number(dailySavingsAmount) || 1000,
-      },
-    });
-  } catch (error: any) {
-    log.error({ error: error.message }, 'Failed to update user dashboard preferences');
-    return NextResponse.json({ error: 'Failed to update preferences' }, { status: 500 });
-  }
-});
-

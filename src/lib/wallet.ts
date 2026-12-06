@@ -1,4 +1,3 @@
-import crypto from 'crypto';
 import prisma from './prisma';
 import { postLedgerEntries } from './ledger';
 import logger from './logger';
@@ -10,15 +9,6 @@ export async function ensureWallet(tx: TxClient, userId: string) {
     wallet = await tx.wallet.create({ data: { userId } });
   }
   return wallet;
-}
-
-export async function creditWalletFromPayment(tx: TxClient, userId: string, amount: number, reference: string) {
-  const wallet = await ensureWallet(tx, userId);
-  await tx.wallet.update({ where: { id: wallet.id }, data: { mainBalance: { increment: amount } } });
-  await postLedgerEntries(tx, [
-    { account: `payment_clearing:${userId}`, debit: amount, credit: 0, reference, details: 'Verified wallet funding' },
-    { account: `wallet_main:${userId}`, debit: 0, credit: amount, reference, details: 'Verified wallet funding' },
-  ], crypto.randomUUID());
 }
 
 /**
@@ -202,10 +192,10 @@ export async function debitWalletForRepayment(
 }
 
 /**
- * Process a withdrawal from user's main wallet.
- * Atomically checks balance, decrements funds, and creates balanced double-entry ledger records.
+ * Credit the user's main wallet with money received from outside
+ * (a card top-up or a bank transfer into their dedicated account).
  */
-export async function withdrawFromWallet(
+export async function creditMainWallet(
   tx: TxClient,
   userId: string,
   amount: number,
@@ -214,53 +204,16 @@ export async function withdrawFromWallet(
 ) {
   const wallet = await ensureWallet(tx, userId);
 
-  if (Number(wallet.mainBalance) < amount) {
-    throw new Error('Insufficient funds in main wallet');
-  }
-
-  // Atomically update wallet
   await tx.wallet.update({
     where: { id: wallet.id },
-    data: {
-      mainBalance: { decrement: amount },
-    },
+    data: { mainBalance: { increment: amount } },
   });
 
-  // Post balanced ledger entries
   const groupId = crypto.randomUUID();
-  await postLedgerEntries(
-    tx,
-    [
-      {
-        account: `wallet_main:${userId}`,
-        debit: amount,
-        credit: 0,
-        reference,
-        details: details || 'Wallet withdrawal to bank account',
-      },
-      {
-        account: `payout_clearing:${userId}`,
-        debit: 0,
-        credit: amount,
-        reference,
-        details: details || 'Wallet withdrawal clearing liability',
-      },
-    ],
-    groupId
-  );
+  await postLedgerEntries(tx, [
+    { account: `platform_cash:paystack`, debit: amount, credit: 0, reference, details: details || 'Wallet top-up' },
+    { account: `wallet_main:${userId}`, debit: 0, credit: amount, reference, details: details || 'Wallet top-up' },
+  ], groupId);
 
-  // Record payment transaction record
-  await tx.paymentTransaction.create({
-    data: {
-      userId,
-      amount,
-      currency: 'NGN',
-      provider: 'wallet_payout',
-      providerRef: reference,
-      status: 'success',
-      metadata: { type: 'withdrawal', details: details || 'Wallet payout' },
-    },
-  });
-
-  return { groupId, walletId: wallet.id };
+  return groupId;
 }

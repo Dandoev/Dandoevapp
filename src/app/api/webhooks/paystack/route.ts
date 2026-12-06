@@ -28,7 +28,7 @@ export async function POST(req: NextRequest) {
     }
 
     // ---- Verify Signature ----
-    if (!verifyPaystackSignature(rawBody, signature)) {
+    if (!(await verifyPaystackSignature(rawBody, signature))) {
       log.warn('Invalid Paystack webhook signature');
       return NextResponse.json({ error: 'Invalid signature' }, { status: 401 });
     }
@@ -41,10 +41,7 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: 'Invalid JSON' }, { status: 400 });
     }
 
-    const crypto = await import('crypto');
-    const payloadHash = crypto.createHash('sha256').update(rawBody).digest('hex').slice(0, 16);
-    const refOrId = (event.data?.reference as string) || (event.data?.id as string) || payloadHash;
-    const eventId = `${event.event}:${refOrId}`;
+    const eventId = `${event.event}:${(event.data.reference as string) || (event.data.id as string) || Date.now()}`;
 
     log.info({ eventType: event.event, eventId }, 'Webhook received');
 

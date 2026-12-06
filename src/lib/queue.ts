@@ -6,24 +6,41 @@ import logger from './logger';
 
 // ---- Shared Connection ----
 
-function getConnection(): ConnectionOptions {
-  const url = process.env.REDIS_URL;
-  if (!url) {
-    throw new Error('Redis is not configured. Set REDIS_URL before creating a BullMQ queue or worker.');
-  }
+/**
+ * `forProducer`: connections used to ADD jobs from web requests fail fast when Redis
+ * is unreachable (enableOfflineQueue: false), so a request such as a Paystack webhook
+ * gets an error it can handle instead of hanging until the client times out.
+ * Worker connections keep waiting and reconnect when Redis comes back.
+ */
+function getConnection(forProducer = false): ConnectionOptions {
+  const url = process.env.REDIS_URL || 'redis://localhost:6379';
+  // Parse the URL to extract host, port, etc.
   const parsed = new URL(url);
-  const isTls = parsed.protocol === 'rediss:';
-
   return {
     host: parsed.hostname || 'localhost',
     port: parseInt(parsed.port || '6379'),
-    username: parsed.username ? decodeURIComponent(parsed.username) : undefined,
-    password: parsed.password || undefined,
+    username: parsed.username || undefined,
+    password: parsed.password ? decodeURIComponent(parsed.password) : undefined,
+    ...(parsed.protocol === 'rediss:' ? { tls: {} } : {}), // hosted Redis (e.g. Upstash) uses TLS
     maxRetriesPerRequest: null, // Required by BullMQ
-    connectTimeout: 10000,
-    enableReadyCheck: true,
-    ...(isTls ? { tls: {} } : {}),
+    ...(forProducer ? { enableOfflineQueue: false } : {}),
   };
+}
+
+/**
+ * BullMQ waits for Redis to become ready before adding a job, and keeps waiting
+ * while it reconnects. Cap that wait so a web request (e.g. a payment webhook)
+ * fails within seconds when Redis is down instead of hanging. Callers treat the
+ * error as "try again later" (webhooks reply 503 so the provider retries).
+ */
+const QUEUE_ADD_TIMEOUT_MS = 5_000;
+
+function withQueueTimeout<T>(promise: Promise<T>): Promise<T> {
+  let timer: ReturnType<typeof setTimeout>;
+  const timeout = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => reject(new Error('Job queue timeout: Redis connection unavailable')), QUEUE_ADD_TIMEOUT_MS);
+  });
+  return Promise.race([promise, timeout]).finally(() => clearTimeout(timer));
 }
 
 // ---- Default Job Options ----
@@ -55,7 +72,7 @@ const queues: Map<string, Queue> = new Map();
 export function getQueue(name: string): Queue {
   if (!queues.has(name)) {
     queues.set(name, new Queue(name, {
-      connection: getConnection(),
+      connection: getConnection(true),
       defaultJobOptions,
     }));
   }
@@ -69,20 +86,15 @@ export async function enqueuePaymentJob(data: {
   eventType: string;
   payload: unknown;
 }): Promise<string> {
-  if (!process.env.REDIS_URL) {
-    logger.warn({ eventId: data.eventId }, 'REDIS_URL not set; skipping BullMQ payment job enqueue');
-    return `mock-${data.eventId}`;
-  }
   const queue = getQueue(QUEUE_NAMES.PAYMENT_PROCESSING);
-  const job = await queue.add('process-payment', data, {
+  const job = await withQueueTimeout(queue.add('process-payment', data, {
     jobId: data.eventId, // Prevents duplicate jobs for same event
-  });
+  }));
   logger.info({ jobId: job.id, eventId: data.eventId }, 'Payment job enqueued');
   return job.id!;
 }
 
 import { broadcastNotification } from './realtime';
-import { createInAppNotification } from './notifications';
 
 export async function enqueueNotification(data: {
   userId: string;
@@ -91,19 +103,27 @@ export async function enqueueNotification(data: {
   message: string;
   channels?: ('email' | 'sms' | 'push' | 'whatsapp')[];
   payload?: Record<string, any>; // Pass extra data
+  /** false when the caller already saved the in-app Activity entry (push/email only). */
+  inApp?: boolean;
+  /**
+   * Send to these contacts instead of the user's own (e.g. a guarantor who
+   * has no account). userId is then only for context: nothing is shown in
+   * that user's app.
+   */
+  to?: { email?: string | null; phone?: string | null };
 }): Promise<string> {
-  // 1. Immediately & reliably record in-app notification in DB, broadcast via Realtime & send Expo push
-  await createInAppNotification(data.userId, data.title, data.message, data.type).catch((err) =>
-    logger.warn({ error: err.message, userId: data.userId }, 'Failed to create in-app notification in enqueueNotification')
-  );
+  // 1. Fire and forget real-time broadcast for active sessions
+  if (!data.to) broadcastNotification({
+    userId: data.userId,
+    type: data.type,
+    title: data.title,
+    message: data.message,
+    data: data.payload,
+  }).catch(err => logger.error({ error: err.message }, 'Real-time broadcast failed in enqueueNotification'));
 
-  // 2. Add to background worker queue for delivery (Email, SMS, WhatsApp)
-  if (!process.env.REDIS_URL) {
-    logger.info({ userId: data.userId, type: data.type }, 'REDIS_URL not set; in-app notification recorded, skipping BullMQ channel queue');
-    return `inapp-notif-${Date.now()}`;
-  }
+  // 2. Add to background worker queue for delivery (Email, Push, SMS)
   const queue = getQueue(QUEUE_NAMES.NOTIFICATION);
-  const job = await queue.add('send-notification', data);
+  const job = await withQueueTimeout(queue.add('send-notification', data));
   return job.id!;
 }
 
@@ -111,12 +131,8 @@ export async function enqueueReconciliation(data: {
   type: 'payment' | 'overdue' | 'savings' | 'stale';
   dateRange?: { from: string; to: string };
 }): Promise<string> {
-  if (!process.env.REDIS_URL) {
-    logger.warn({ type: data.type }, 'REDIS_URL not set; skipping BullMQ reconciliation enqueue');
-    return `mock-rec-${Date.now()}`;
-  }
   const queue = getQueue(QUEUE_NAMES.RECONCILIATION);
-  const job = await queue.add('reconcile', data);
+  const job = await withQueueTimeout(queue.add('reconcile', data));
   return job.id!;
 }
 

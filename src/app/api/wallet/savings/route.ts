@@ -20,11 +20,34 @@ export const GET = withAuth(
 
       const nextUnlockDate = activeLoan?.repayments[0]?.dueDate || null;
 
-      const [collectedCount, missedCount, pendingCount] = await Promise.all([
+      let [collectedCount, missedCount, pendingCount] = await Promise.all([
         prisma.dailySaving.count({ where: { userId: ctx.user.sub, status: 'collected' } }),
         prisma.dailySaving.count({ where: { userId: ctx.user.sub, status: 'missed' } }),
         prisma.dailySaving.count({ where: { userId: ctx.user.sub, status: 'pending' } }),
       ]);
+
+      // Loans approved since Loan Settings collect savings inside each repayment instead of
+      // daily records, so count the savings days from the repayments.
+      if (activeLoan && collectedCount + missedCount + pendingCount === 0) {
+        const days = activeLoan.repaymentIntervalDays === 30 ? 30 : activeLoan.repaymentIntervalDays;
+        const byStatus = await prisma.repayment.groupBy({
+          by: ['status'],
+          where: { loanId: activeLoan.id },
+          _count: { _all: true },
+        });
+        const count = (...st: string[]) => byStatus.filter((r) => st.includes(r.status)).reduce((n, r) => n + r._count._all, 0) * days;
+        collectedCount = count('paid');
+        missedCount = count('overdue', 'failed');
+        pendingCount = count('upcoming', 'partial');
+      }
+
+      const savedPlanRow = activeLoan
+        ? await prisma.systemConfig.findUnique({ where: { key: `loan_savings_plan:${activeLoan.id}` } }).catch(() => null)
+        : null;
+      let savingsPlan: Record<string, unknown> | null = null;
+      if (savedPlanRow?.value) {
+        try { savingsPlan = JSON.parse(savedPlanRow.value); } catch {}
+      }
 
       return NextResponse.json({
         success: true,
@@ -34,6 +57,8 @@ export const GET = withAuth(
           savedSoFar: Number(wallet.lockedSaving), // Helper mapping name
           lockedUntil: nextUnlockDate ? nextUnlockDate.toISOString() : 'No active restriction',
           loanStatus: activeLoan?.status || 'none',
+          savingsPerDay: activeLoan ? Number(activeLoan.savingsPerDay) : 0,
+          savingsPlan,
           dailyStats: {
             collected: collectedCount,
             missed: missedCount,

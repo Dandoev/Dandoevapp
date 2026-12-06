@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { withRoles, type ApiContext } from '@/lib/api-handler';
 import prisma from '@/lib/prisma';
+import { viewableUrl } from '@/lib/storage';
 import logger from '@/lib/logger';
 import { VerificationStatus } from '@prisma/client';
 
@@ -22,58 +23,22 @@ export const GET = withRoles(
         },
         include: {
           user: {
-            select: {
-              id: true,
-              firstName: true,
-              lastName: true,
-              email: true,
-              phone: true,
-              kycStatus: true,
-              customerStatus: true,
-              address: true,
-              city: true,
-              state: true,
-              employmentStatus: true,
-              monthlyIncome: true,
-              employerName: true,
-              employerAddress: true,
-              bvn: true,
-              ninNumber: true,
-              bankName: true,
-              bankAccountNumber: true,
-              bankAccountName: true,
-              profileImageUrl: true,
-              monoStatus: true,
-              monoMandateStatus: true,
-            },
-          },
-          loan: {
-            include: {
-              bike: {
-                select: {
-                  id: true,
-                  name: true,
-                  model: true,
-                  brand: true,
-                  price: true,
-                  images: true,
-                },
-              },
-              repayments: {
-                take: 12,
-                orderBy: { dueDate: 'asc' },
-              },
-            },
+            select: { firstName: true, lastName: true, email: true },
           },
         },
         orderBy: { uploadedAt: 'desc' },
         take: 100,
       });
 
-      return NextResponse.json({ success: true, data: documents });
+      // Private documents get short-lived links; older public URLs pass through unchanged.
+      const data = await Promise.all(
+        documents.map(async (d) => ({ ...d, fileUrl: (await viewableUrl(d.fileUrl)) ?? '' }))
+      );
+
+      return NextResponse.json({ success: true, data });
     } catch (error) {
       logger.error({ error }, 'Failed to fetch KYC documents');
-      return NextResponse.json({ error: 'Unable to fetch KYC documents' }, { status: 500 });
+      return NextResponse.json({ error: 'Failed' }, { status: 500 });
     }
   }
 );

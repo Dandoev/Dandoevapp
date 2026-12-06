@@ -1,19 +1,11 @@
 import type { Metadata } from "next";
-import { Plus_Jakarta_Sans, Inter } from "next/font/google";
+import { Inter_Tight } from 'next/font/google';
 import "./globals.css";
 
-const plusJakartaSans = Plus_Jakarta_Sans({
-  subsets: ["latin"],
-  weight: ["400", "500", "600", "700", "800"],
-  variable: "--font-plus-jakarta-sans",
-  display: "swap",
-});
-
-const inter = Inter({
-  subsets: ["latin"],
-  weight: ["300", "400", "500", "600", "700", "800"],
-  variable: "--font-inter",
-  display: "swap",
+const interTight = Inter_Tight({
+  subsets: ['latin'],
+  variable: '--font-inter-tight',
+  display: 'swap',
 });
 
 export const metadata: Metadata = {
@@ -22,15 +14,18 @@ export const metadata: Metadata = {
   keywords: "electric bikes, e-bikes, BNPL, buy now pay later, Nigeria, DandoEv",
 };
 
+import MobileNav from "@/components/layout/MobileNav";
+
 export default function RootLayout({
   children,
 }: Readonly<{
   children: React.ReactNode;
 }>) {
   return (
-    <html lang="en" className={`${plusJakartaSans.variable} ${inter.variable}`}>
-      <body className={`${inter.className} font-sans antialiased`}>
+    <html lang="en" className={`${interTight.variable}`}>
+      <body style={{ paddingBottom: '80px' }}> {/* Padding for mobile nav */}
         {children}
+        <MobileNav />
       </body>
     </html>
   );

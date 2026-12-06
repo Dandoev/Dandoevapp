@@ -1,30 +1,26 @@
 // ============================================================
 // Prisma Client Singleton (prevents hot-reload connection leaks)
+// Prisma 7 connects through a driver adapter — here node-postgres (pg).
 // ============================================================
 import { PrismaClient } from '@prisma/client';
 import { PrismaPg } from '@prisma/adapter-pg';
-import { Pool } from 'pg';
 
 const globalForPrisma = globalThis as unknown as {
   prisma: PrismaClient | undefined;
 };
 
-console.log(`[Prisma] Initializing client in runtime: ${process.env.NEXT_RUNTIME || 'unknown'}`);
+function createPrismaClient(): PrismaClient {
+  // The pool connects lazily on the first query, so a missing DATABASE_URL
+  // doesn't break `next build`; it surfaces as a clear error at query time.
+  const adapter = new PrismaPg({ connectionString: process.env.DATABASE_URL });
 
-const connectionString = process.env.DATABASE_URL || 'postgresql://dandoev_user:dandoev_password@localhost:5432/dandoev?schema=public';
-const isCloudDb = connectionString.includes('supabase.com') || connectionString.includes('supabase.co') || connectionString.includes('neon.tech') || connectionString.includes('sslmode=require');
-const pool = new Pool({
-  connectionString,
-  ssl: isCloudDb ? { rejectUnauthorized: false } : undefined,
-});
-const adapter = new PrismaPg(pool);
-
-export const prisma =
-  globalForPrisma.prisma ??
-  new PrismaClient({
+  return new PrismaClient({
     adapter,
-    log: process.env.NODE_ENV === 'development' ? ['error', 'warn'] : ['error'],
+    log: process.env.NODE_ENV === 'development' ? ['query', 'error', 'warn'] : ['error'],
   });
+}
+
+export const prisma = globalForPrisma.prisma ?? createPrismaClient();
 
 if (process.env.NODE_ENV !== 'production') globalForPrisma.prisma = prisma;
 

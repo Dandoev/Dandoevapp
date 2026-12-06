@@ -1,89 +1,72 @@
 {
   "expo": {
-    "name": "DandoEv",
-    "slug": "ebike",
-    "scheme": "dandoev",
+    "name": "DandoEV",
+    "slug": "ebike-mobile",
     "version": "1.1.2",
     "orientation": "portrait",
     "icon": "./assets/icon.png",
-    "userInterfaceStyle": "light",
+    "userInterfaceStyle": "automatic",
+    "splash": {
+      "image": "./assets/splash-icon.png",
+      "resizeMode": "contain",
+      "backgroundColor": "#1C1C1F"
+    },
     "ios": {
       "supportsTablet": true,
-      "bundleIdentifier": "com.dandoev.mobile",
-      "buildNumber": "57",
       "infoPlist": {
-        "ITSAppUsesNonExemptEncryption": false,
-        "NSCameraUsageDescription": "DandoEv requires camera access to capture KYC identity documents and selfie verification.",
-        "NSPhotoLibraryUsageDescription": "DandoEv requires photo library access to upload identity and utility documents."
-      }
+        "NSFaceIDUsageDescription": "Use Face ID to open DandoEV quickly and securely."
+      },
+      "bundleIdentifier": "com.dandoev.mobile",
+      "buildNumber": "1"
     },
     "android": {
-      "package": "com.dandoev.mobile",
-      "versionCode": 56,
-      "intentFilters": [
-        {
-          "action": "VIEW",
-          "autoVerify": false,
-          "category": [
-            "BROWSABLE",
-            "DEFAULT"
-          ],
-          "data": [
-            {
-              "scheme": "dandoev",
-              "host": "payment-callback"
-            },
-            {
-              "scheme": "dandoev",
-              "host": "mono-connect-callback"
-            },
-            {
-              "scheme": "dandoev",
-              "host": "kyc-callback"
-            }
-          ]
-        }
-      ],
       "adaptiveIcon": {
         "backgroundColor": "#FFFFFF",
-        "foregroundImage": "./assets/android-icon-foreground.png"
+        "foregroundImage": "./assets/android-icon-foreground.png",
+        "backgroundImage": "./assets/android-icon-background.png",
+        "monochromeImage": "./assets/android-icon-monochrome.png"
       },
-      "permissions": [
-        "android.permission.CAMERA",
-        "android.permission.INTERNET",
-        "android.permission.ACCESS_NETWORK_STATE",
-        "android.permission.POST_NOTIFICATIONS",
-        "android.permission.VIBRATE"
-      ],
-      "predictiveBackGestureEnabled": false
+      "predictiveBackGestureEnabled": false,
+      "package": "com.dandoev.app",
+      "versionCode": 1
     },
     "web": {
-      "favicon": "./assets/favicon.png",
-      "name": "DandoEv - Commercial E-Bike Mobility & BNPL",
-      "shortName": "DandoEv",
-      "display": "standalone",
-      "backgroundColor": "#0A154F",
-      "themeColor": "#2E3192",
-      "orientation": "portrait"
-    },
-    "extra": {
-      "eas": {
-        "projectId": "a162b251-8724-4c20-ba36-ce727a0d06bc"
-      }
+      "favicon": "./assets/favicon.png"
     },
     "plugins": [
-      "expo-font",
-      "expo-web-browser",
-      "expo-notifications",
+      "expo-sharing",
       [
-        "expo-splash-screen",
+        "expo-local-authentication",
         {
-          "image": "./assets/splash-icon.png",
-          "resizeMode": "contain",
-          "backgroundColor": "#0A154F"
+          "faceIDPermission": "Use Face ID to open DandoEV quickly and securely."
         }
-      ]
+      ],
+      [
+        "expo-location",
+        {
+          "locationWhenInUsePermission": "DandoEV records your location once, with your permission, when you apply for a plan or confirm a delivery."
+        }
+      ],
+      [
+        "expo-image-picker",
+        {
+          "cameraPermission": "DandoEV uses the camera to photograph your ID, proof of address and a selfie for verification.",
+          "photosPermission": "DandoEV lets you choose a photo of your ID or proof of address for verification."
+        }
+      ],
+      "expo-secure-store",
+      "expo-font",
+      [
+        "expo-notifications",
+        {
+          "icon": "./assets/notification-icon.png",
+          "color": "#2E3192",
+          "defaultChannel": "default",
+          "mode": "production"
+        }
+      ],
+      "./plugins/with-ui-scene"
     ],
-    "owner": "dandoev-bike"
+    "scheme": "dandoev"
   }
 }

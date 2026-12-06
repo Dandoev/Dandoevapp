@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "922750137872",
+    "project_id": "dandoev",
+    "storage_bucket": "dandoev.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:922750137872:android:09bab388439507a465fc95",
+        "android_client_info": {
+          "package_name": "com.dandoev.app"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyAGxqwKovqHYCMmgTGzGRanzFLbHZOeq7U"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

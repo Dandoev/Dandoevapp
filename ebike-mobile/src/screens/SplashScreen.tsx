@@ -1,104 +1,39 @@
 import React, { useEffect, useRef } from 'react';
-import { View, Text, StyleSheet, Animated, SafeAreaView, Easing } from 'react-native';
-import BrandMark from '../components/BrandMark';
+import { Animated, Image, StatusBar, StyleSheet, Text, View } from 'react-native';
+import { HeroBackground } from '../components/ui';
+import { font, heroBase } from '../theme';
 
+/** 3.1 Splash — app icon on the soft-black hero, held only while the app loads. */
 export default function SplashScreen() {
-  const fadeAnim = useRef(new Animated.Value(0)).current;
-  const scaleAnim = useRef(new Animated.Value(0.85)).current;
+  const fade = useRef(new Animated.Value(0)).current;
 
   useEffect(() => {
-    Animated.parallel([
-      Animated.timing(fadeAnim, {
-        toValue: 1,
-        duration: 220,
-        easing: Easing.out(Easing.cubic),
-        useNativeDriver: true,
-      }),
-      Animated.spring(scaleAnim, {
-        toValue: 1,
-        friction: 9,
-        tension: 55,
-        useNativeDriver: true,
-      }),
-    ]).start();
-  }, [fadeAnim, scaleAnim]);
+    Animated.timing(fade, { toValue: 1, duration: 400, useNativeDriver: true }).start();
+  }, [fade]);
 
   return (
-    <SafeAreaView style={styles.container}>
-      <Animated.View
-        style={[
-          styles.content,
-          {
-            opacity: fadeAnim,
-            transform: [{ scale: scaleAnim }],
-          },
-        ]}
-      >
-        <View style={styles.logoCard}>
-          <BrandMark size={94} backgroundColor="#FFFFFF" />
+    <View style={styles.container}>
+      <StatusBar barStyle="light-content" translucent backgroundColor="transparent" />
+      <HeroBackground />
+      <Animated.View style={[styles.center, { opacity: fade }]}>
+        <View style={styles.icon}>
+          <Image source={require('../../assets/logo-mark.png')} style={{ width: 74, height: 74 }} resizeMode="contain" />
         </View>
-
-        <Text style={styles.brandTitle}>DandoEv</Text>
-        <Text style={styles.subtitle}>THE FUTURE IS HERE</Text>
-
-        <View style={styles.badge}>
-          <Text style={styles.badgeText}>ELECTRIC MOBILITY, REIMAGINED</Text>
-        </View>
+        <Text style={styles.word}>DANDOEV</Text>
       </Animated.View>
-    </SafeAreaView>
+      <Text style={styles.tag}>Ride now. Pay as you go.</Text>
+    </View>
   );
 }
 
 const styles = StyleSheet.create({
-  container: {
-    flex: 1,
-    backgroundColor: '#0A154F',
-    justifyContent: 'center',
-    alignItems: 'center',
+  container: { flex: 1, backgroundColor: heroBase },
+  center: { flex: 1, alignItems: 'center', justifyContent: 'center' },
+  icon: {
+    width: 104, height: 104, borderRadius: 26, backgroundColor: '#FFFFFF', alignItems: 'center', justifyContent: 'center',
+    shadowColor: '#000', shadowOpacity: 0.5, shadowRadius: 24, shadowOffset: { width: 0, height: 16 }, elevation: 8,
   },
-  content: {
-    alignItems: 'center',
-    paddingHorizontal: 24,
-  },
-  logoCard: {
-    width: 112,
-    height: 112,
-    backgroundColor: 'transparent',
-    borderRadius: 24,
-    justifyContent: 'center',
-    alignItems: 'center',
-    marginBottom: 20,
-  },
-  brandTitle: {
-    fontSize: 48,
-    fontWeight: '900',
-    fontFamily: 'PlusJakartaSans_800ExtraBold',
-    color: '#FFFFFF',
-    letterSpacing: -0.5,
-    marginBottom: 4,
-  },
-  subtitle: {
-    fontSize: 13,
-    color: '#FFFFFF',
-    fontWeight: '600',
-    fontFamily: 'Inter_600SemiBold',
-    letterSpacing: 2.4,
-    marginBottom: 25,
-    opacity: 0.95,
-  },
-  badge: {
-    backgroundColor: 'rgba(54, 192, 254, 0.12)',
-    paddingHorizontal: 16,
-    paddingVertical: 8,
-    borderRadius: 20,
-    borderWidth: 1,
-    borderColor: '#36C0FE',
-  },
-  badgeText: {
-    color: '#36C0FE',
-    fontSize: 13,
-    fontFamily: 'PlusJakartaSans_700Bold',
-    fontWeight: '700',
-    letterSpacing: 1.5,
-  },
+  // Echoes the logo's wordmark: bold, widely spaced capitals.
+  word: { marginTop: 28, color: '#FFFFFF', fontFamily: font.bold, fontSize: 17, letterSpacing: 5 },
+  tag: { position: 'absolute', bottom: 64, left: 0, right: 0, textAlign: 'center', color: 'rgba(255,255,255,0.45)', fontFamily: font.regular, fontSize: 13 },
 });

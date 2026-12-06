@@ -6,7 +6,7 @@ import { getClientIp } from '@/lib/api-handler';
 import { supabaseAdmin } from '@/lib/supabase';
 import prisma from '@/lib/prisma';
 import logger from '@/lib/logger';
-import { normalizeNigerianPhone, phoneLookupVariants, phoneToPlaceholderEmail } from '@/lib/phone';
+import { welcomeNotice } from '@/lib/customer-notice';
 import crypto from 'crypto';
 
 export async function POST(req: NextRequest) {
@@ -14,7 +14,13 @@ export async function POST(req: NextRequest) {
   const log = logger.child({ requestId, route: 'auth/signup' });
 
   try {
+    // ---- Rate Limiting ----
     const ip = getClientIp(req);
+    const rlResult = await checkRateLimit(`signup:${ip}`, RATE_LIMITS.AUTH_SIGNUP);
+    if (!rlResult.allowed) {
+      return rateLimitResponse(rlResult);
+    }
+
     // ---- Input Validation ----
     let body: unknown;
     try {
@@ -33,122 +39,40 @@ export async function POST(req: NextRequest) {
 
     const data = sanitizeObject(validation.data!);
 
-    // ---- Identity: email, phone, or both ----
-    const normalizedPhone = data.phone ? normalizeNigerianPhone(data.phone) : null;
-    if (data.phone && !normalizedPhone) {
-      return NextResponse.json(
-        { error: 'Enter a valid Nigerian phone number, e.g. 0803 123 4567' },
-        { status: 400 }
-      );
-    }
-    const providedEmail = data.email ? String(data.email).toLowerCase().trim() : null;
-    if (normalizedPhone) {
-      const phoneChallenge = await prisma.phoneOtpChallenge.findFirst({ where: { phone: { in: phoneLookupVariants(normalizedPhone) }, purpose: 'signup', verified: true, expiresAt: { gt: new Date() } }, orderBy: { createdAt: 'desc' } });
-      if (!phoneChallenge) return NextResponse.json({ error: 'Verify your phone number with the OTP before creating your account.' }, { status: 403 });
-    }
-    // Phone-only sign-ups get a private placeholder email so Supabase Auth has a unique login id.
-    const cleanEmail = providedEmail || phoneToPlaceholderEmail(normalizedPhone!);
-
-    // Reject a phone number that already belongs to another account.
-    if (normalizedPhone) {
-      const phoneOwner = await prisma.user.findFirst({
-        where: {
-          phone: { in: phoneLookupVariants(normalizedPhone) },
-          NOT: { email: cleanEmail },
-        },
-        select: { id: true },
-      });
-      if (phoneOwner) {
-        return NextResponse.json(
-          { error: 'An account with this phone number already exists. Please sign in instead.' },
-          { status: 409 }
-        );
-      }
-    }
-
-    // ---- Rate Limiting (generous enough for shared cellular/NAT proxies) ----
-    const ipKey = ip === 'unknown' ? `signup-ip:${cleanEmail}` : `signup-ip:${ip}`;
-    const ipAttempt = await checkRateLimit(ipKey, RATE_LIMITS.AUTH_SIGNUP);
-    if (!ipAttempt.allowed) return rateLimitResponse(ipAttempt);
-
-    const emailAttempt = await checkRateLimit(`signup-email:${cleanEmail}`, RATE_LIMITS.AUTH_SIGNUP_EMAIL);
-    if (!emailAttempt.allowed) return rateLimitResponse(emailAttempt);
-
-    // ---- Check for Existing or Orphaned User in Prisma DB ----
-    const existingPrismaUser = await prisma.user.findUnique({
-      where: { email: cleanEmail },
-      include: {
-        loans: { where: { status: { in: ['active', 'approved', 'under_review', 'pending'] } } },
-      },
-    });
-
-    if (existingPrismaUser) {
-      // Check if user still exists in Supabase Auth
-      let supaAuthUser = null;
-      try {
-        const { data: supaUserRes } = await supabaseAdmin.auth.admin.getUserById(existingPrismaUser.id);
-        supaAuthUser = supaUserRes?.user;
-      } catch {}
-
-      if (supaAuthUser) {
-        return NextResponse.json(
-          { error: 'An account with this email address already exists. Please sign in instead.' },
-          { status: 409 }
-        );
-      }
-
-      // User was deleted from Supabase Auth directly (orphaned record in Prisma)
-      if (existingPrismaUser.loans.length > 0) {
-        return NextResponse.json(
-          { error: 'An account with this email address has an active lease. Please contact support.' },
-          { status: 409 }
-        );
-      }
-
-      // Safely purge orphaned record so fresh signup can proceed seamlessly
-      log.warn({ userId: existingPrismaUser.id, email: cleanEmail }, 'Purging orphaned DB user with no Supabase Auth counterpart');
-      await prisma.auditLog.deleteMany({ where: { userId: existingPrismaUser.id } }).catch(() => {});
-      await prisma.wallet.deleteMany({ where: { userId: existingPrismaUser.id } }).catch(() => {});
-      await prisma.user.delete({ where: { id: existingPrismaUser.id } });
-    }
-
     // ---- Create User in Supabase Auth ----
-    const { data: sData, error: sError } = await supabaseAdmin.auth.admin.createUser({
-            email: cleanEmail,
+    const authData = await prisma.$transaction(async (tx) => {
+        // 1. Create in Supabase 
+        const { data: sData, error: sError } = await supabaseAdmin.auth.admin.createUser({
+            email: data.email,
             password: data.password,
             email_confirm: true,
             user_metadata: {
                 firstName: data.firstName,
                 lastName: data.lastName,
-                phone: normalizedPhone,
                 role: 'customer'
             }
         });
 
-    if (sError || !sData.user) throw sError || new Error('Supabase did not create the user');
+        if (sError) throw sError;
 
-    let user;
-    try {
-        user = await prisma.user.create({
+        // 2. Create in our local User table for profile data
+        const user = await tx.user.create({
             data: {
                 id: sData.user.id, // Use the same UUID from Supabase
-                email: cleanEmail,
+                email: data.email,
                 firstName: data.firstName,
                 lastName: data.lastName,
-                phone: normalizedPhone,
+                phone: data.phone || null,
                 passwordHash: 'SUPABASE_AUTH', 
                 role: 'customer',
                 customerStatus: 'registered',
             },
         });
 
-    } catch (databaseError) {
-        await supabaseAdmin.auth.admin.deleteUser(sData.user.id).catch((cleanupError) => {
-          log.error({ cleanupError, authUserId: sData.user.id }, 'Could not roll back incomplete signup');
-        });
-        throw databaseError;
-    }
-    const authData = { user };
+        await tx.notification.create({ data: welcomeNotice(user.id, user.firstName) });
+
+        return { user, authUser: sData.user };
+    });
 
     log.info({ userId: authData.user.id }, 'User created successfully with Supabase Auth');
 
@@ -166,16 +90,6 @@ export async function POST(req: NextRequest) {
 
   } catch (error: any) {
     log.error({ error: error.message }, 'Signup error');
-    if (
-      error.message?.toLowerCase().includes('already') ||
-      error.message?.toLowerCase().includes('registered') ||
-      error.code === 'P2002'
-    ) {
-      return NextResponse.json(
-        { error: 'An account with these details already exists. Please sign in instead.' },
-        { status: 409 }
-      );
-    }
     return NextResponse.json({ error: error.message || 'Internal server error' }, { status: 500 });
   }
 }

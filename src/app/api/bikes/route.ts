@@ -1,28 +1,48 @@
-import { NextRequest, NextResponse } from 'next/server';
+import { NextResponse } from 'next/server';
 import prisma from '@/lib/prisma';
 import logger from '@/lib/logger';
 
-
 /**
- * GET /api/bikes
- * Public route to fetch the complete bike catalog. Out-of-stock bikes remain
- * visible so customers can review specifications and see their availability.
+ * GET /api/bikes — public catalogue for the mobile app.
+ * Lists bikes customers can buy, with only the fields the shop needs.
+ * The mobile app applies for a loan with these real bike IDs.
  */
-export async function GET(req: NextRequest) {
+export async function GET() {
   try {
     const bikes = await prisma.bike.findMany({
       orderBy: { createdAt: 'desc' },
+      select: {
+        id: true,
+        name: true,
+        brand: true,
+        model: true,
+        description: true,
+        price: true,
+        images: true,
+        category: true,
+        rangeKm: true,
+        topSpeed: true,
+        chargingTime: true,
+        motorPower: true,
+        availability: true,
+        bnplEligible: true,
+        features: true,
+        // Also used by the website catalogue
+        batteryCapacity: true,
+        weight: true,
+        warranty: true,
+        colors: true,
+        stockQuantity: true,
+        rating: true,
+        reviewCount: true,
+        bnplMinDownPayment: true,
+        createdAt: true,
+        updatedAt: true,
+      },
     });
-
-    const normalizedBikes = bikes.map((bike) => ({
-      ...bike,
-      name: /g90/i.test(bike.name) ? 'DandoEv G90' : bike.name.replace(/\s+flagship\b/ig, '').trim(),
-      features: bike.features.filter((feature) => !/extra battery/i.test(feature)),
-    }));
-
-    return NextResponse.json({ success: true, data: normalizedBikes });
+    return NextResponse.json({ success: true, data: bikes });
   } catch (error) {
-    logger.error({ error }, 'Failed to fetch bikes from database');
-    return NextResponse.json({ error: 'Bike catalog unavailable' }, { status: 503 });
+    logger.error({ error }, 'Failed to list bikes');
+    return NextResponse.json({ error: 'Failed to load bikes' }, { status: 500 });
   }
 }

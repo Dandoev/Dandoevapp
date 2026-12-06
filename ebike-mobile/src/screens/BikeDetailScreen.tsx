@@ -1,0 +1,171 @@
+import React, { useState } from 'react';
+import { Pressable, Share, Text, View } from 'react-native';
+import { Battery, CalendarDays, ChevronLeft, Gauge, Share as ShareIcon, ShoppingCart, Zap } from 'lucide-react-native';
+import { BikeImage, Button, Card, Chip, IconButton, Pad, SafeTop, Screen, STROKE, T } from '../components/ui';
+import { font, useTheme } from '../theme';
+import { useNav, useParams } from '../navigation';
+import { api } from '../lib/api';
+import { BNPL, everyLabel, fromAmount, perLabel, quotePlan } from '../lib/bnpl';
+import { addToCart, useCart } from '../lib/cart';
+import { isBikeOutOfStock, stockBadgeText, useLiveBike } from '../lib/stockStream';
+import { naira } from '../lib/format';
+import { isKycDone, nextScreenFor } from '../lib/kycLimits';
+import type { KycProgress } from '../lib/types';
+
+/** 3.7 Bike detail — stage, three key specs, live stock countdown, and payment selection: Buy Now, Pay Later or Outright Payment / Cart. */
+export default function BikeDetailScreen() {
+  const c = useTheme();
+  const nav = useNav();
+  const { bike: initialBike } = useParams<'BikeDetail'>();
+  const bike = useLiveBike(initialBike);
+  const { items: cartItems, count: cartCount } = useCart();
+  const price = Number(bike.price);
+  const quote = quotePlan(price, BNPL.defaultTenure);
+  const outOfStock = isBikeOutOfStock(bike);
+  const available = !outOfStock && bike.bnplEligible;
+  const inStock = !outOfStock && bike.availability === 'in_stock';
+  const stockChip = stockBadgeText(bike);
+  const inCartQty = cartItems.find(x => x.bike.id === bike.id)?.quantity ?? 0;
+  const [checkingKyc, setCheckingKyc] = useState(false);
+  const [justAdded, setJustAdded] = useState(false);
+
+  const onBnpl = async () => {
+    setCheckingKyc(true);
+    try {
+      const { data: kyc } = await api<{ data: KycProgress }>('/api/kyc/status');
+      if (isKycDone(kyc)) {
+        nav.push('PlanPicker', { bike });
+      } else {
+        const next = nextScreenFor(kyc, bike);
+        if (next) (nav.push as any)(next.name, next.params);
+        else nav.push('VerifyIdentity', { bike });
+      }
+    } catch {
+      nav.push('VerifyIdentity', { bike });
+    } finally {
+      setCheckingKyc(false);
+    }
+  };
+
+  const specs = [
+    bike.rangeKm ? { icon: Battery, value: `${bike.rangeKm} km`, label: 'Range' } : null,
+    bike.topSpeed ? { icon: Gauge, value: `${bike.topSpeed} km/h`, label: 'Top speed' } : null,
+    bike.chargingTime ? { icon: Zap, value: `${Number(bike.chargingTime)} h`, label: 'Full charge' } : null,
+  ].filter(Boolean) as { icon: typeof Battery; value: string; label: string }[];
+
+  return (
+    <Screen
+      bg={c.paper}
+      footer={
+        <View style={{ gap: 12 }}>
+          <View>
+            <Text style={{ fontFamily: font.semibold, fontSize: 19, color: c.ink, fontVariant: ['tabular-nums'] }}>{naira(price)}</Text>
+            <Text style={{ fontFamily: font.regular, fontSize: 12, color: c.ink2 }}>
+              {available ? `or from ${naira(fromAmount(price))} ${perLabel()}` : 'Pay in full, plus delivery'}
+            </Text>
+          </View>
+          <View style={{ flexDirection: 'row', gap: 10 }}>
+            {bike.bnplEligible ? (
+              <Button title={outOfStock ? 'Sold out' : available ? 'Buy Now, Pay Later' : 'Unavailable'} disabled={!available} loading={checkingKyc} onPress={onBnpl} style={{ flex: 1 }} />
+            ) : null}
+            <Button
+              variant={bike.bnplEligible ? 'secondary' : 'primary'}
+              title={inStock ? 'Outright payment' : outOfStock ? 'Out of stock' : 'Pre-order'}
+              disabled={!inStock || checkingKyc}
+              onPress={() => nav.push('BuyOutright', { bike })}
+              style={{ flex: 1 }}
+            />
+          </View>
+          {inStock ? (
+            <View style={{ flexDirection: 'row', gap: 10 }}>
+              <Button
+                small
+                variant="secondary"
+                icon={ShoppingCart}
+                title={justAdded ? `Added to cart (${inCartQty})` : inCartQty > 0 ? `Add another to cart (${inCartQty} in cart)` : 'Add to cart (Outright)'}
+                onPress={() => {
+                  addToCart(bike, 1);
+                  setJustAdded(true);
+                  setTimeout(() => setJustAdded(false), 1800);
+                }}
+                style={{ flex: 1 }}
+              />
+              {cartCount > 0 ? (
+                <Button small title={`Checkout (${cartCount})`} onPress={() => nav.push('Cart')} />
+              ) : null}
+            </View>
+          ) : null}
+        </View>
+      }
+    >
+      <View style={{ backgroundColor: '#ECEAE5' }}>
+        <SafeTop>
+          <View style={{ flexDirection: 'row', justifyContent: 'space-between', paddingHorizontal: 16, paddingTop: 6 }}>
+            <IconButton icon={ChevronLeft} label="Back" onPress={nav.back} filled color="#15162B" />
+            <View style={{ flexDirection: 'row', gap: 8, alignItems: 'center' }}>
+              <Pressable
+                onPress={() => nav.push('Cart')}
+                accessibilityRole="button"
+                accessibilityLabel={`Cart, ${cartCount} items`}
+                style={{ flexDirection: 'row', alignItems: 'center', gap: 5, height: 40, paddingHorizontal: 12, borderRadius: 20, backgroundColor: 'rgba(255,255,255,0.92)' }}
+              >
+                <ShoppingCart size={18} color="#15162B" strokeWidth={STROKE} />
+                {cartCount > 0 ? <Text style={{ fontFamily: font.semibold, fontSize: 13, color: '#15162B' }}>{cartCount}</Text> : null}
+              </Pressable>
+              <IconButton icon={ShareIcon} label="Share" filled color="#15162B" size={20}
+                onPress={() => Share.share({ message: `${bike.name} on DandoEV: ${naira(price)}, or from ${naira(fromAmount(price))} ${everyLabel()} with ₦0 down.` })} />
+            </View>
+          </View>
+        </SafeTop>
+        <BikeImage uri={bike.images?.[0]} height={280} style={{ marginBottom: 30 }} />
+      </View>
+
+      <View style={{ marginTop: -24, backgroundColor: c.paper, borderTopLeftRadius: 28, borderTopRightRadius: 28, paddingTop: 26 }}>
+        <Pad>
+          <View style={{ flexDirection: 'row', alignItems: 'flex-start' }}>
+            <View style={{ flex: 1 }}>
+              <T v="title1">{bike.name}</T>
+              <T v="caption" style={{ marginTop: 4 }}>{[bike.category, bike.brand].filter(Boolean).join(' · ')}</T>
+            </View>
+            <View style={{ marginTop: 6 }}>
+              <Chip tone={stockChip.tone} label={stockChip.label} />
+            </View>
+          </View>
+
+          {specs.length ? (
+            <View style={{ flexDirection: 'row', gap: 10, marginTop: 20 }}>
+              {specs.map(sp => (
+                <Card key={sp.label} style={{ flex: 1, padding: 14, borderRadius: 16 }}>
+                  <sp.icon size={20} color={c.brandOnSurface} strokeWidth={STROKE} />
+                  <T v="headline" tabular style={{ marginTop: 10 }}>{sp.value}</T>
+                  <T v="caption" style={{ fontSize: 12 }}>{sp.label}</T>
+                </Card>
+              ))}
+            </View>
+          ) : null}
+
+          {bike.bnplEligible ? (
+            <View style={{ marginTop: 14, backgroundColor: c.tint, borderRadius: 16, padding: 16, flexDirection: 'row', gap: 12, alignItems: 'center' }}>
+              <CalendarDays size={20} color={c.brandOnSurface} strokeWidth={STROKE} />
+              <Text style={{ flex: 1, fontFamily: font.regular, fontSize: 14, lineHeight: 20, color: c.ink }}>
+                <Text style={{ fontFamily: font.semibold }}>₦0 down.</Text> Ride home, then pay {naira(quote.installmentAmount)} {everyLabel()} for {BNPL.defaultTenure} months.
+              </Text>
+            </View>
+          ) : null}
+
+          {bike.description ? <T v="body" style={{ marginTop: 20 }}>{bike.description}</T> : null}
+          {bike.features?.length ? (
+            <View style={{ marginTop: 16, gap: 8 }}>
+              {bike.features.map(f => (
+                <View key={f} style={{ flexDirection: 'row', gap: 10 }}>
+                  <View style={{ width: 5, height: 5, borderRadius: 3, backgroundColor: c.ink3, marginTop: 8 }} />
+                  <T v="body" style={{ flex: 1 }}>{f}</T>
+                </View>
+              ))}
+            </View>
+          ) : null}
+        </Pad>
+      </View>
+    </Screen>
+  );
+}

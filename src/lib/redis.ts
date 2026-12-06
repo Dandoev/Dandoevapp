@@ -1,5 +1,5 @@
 // ============================================================
-// Redis Client Singleton
+// Redis Client Singleton (supports Upstash TLS rediss:// URLs)
 // ============================================================
 import Redis from 'ioredis';
 
@@ -7,27 +7,23 @@ const globalForRedis = globalThis as unknown as {
   redis: Redis | undefined;
 };
 
-function createRedisClient(url: string): Redis {
+function createRedisClient(): Redis {
+  const url = process.env.REDIS_URL || 'redis://localhost:6379';
   return new Redis(url, {
-    maxRetriesPerRequest: 3,
+    ...(url.startsWith('rediss://') ? { tls: {} } : {}),
+    connectTimeout: 5000,
+    maxRetriesPerRequest: 2,
+    enableReadyCheck: false,
     retryStrategy(times: number) {
-      const delay = Math.min(times * 200, 5000);
-      return delay;
+      if (times > 3) return null;
+      return Math.min(times * 200, 2000);
     },
     lazyConnect: true,
   });
 }
 
-/**
- * Redis is an optional production dependency. When REDIS_URL is not set we
- * deliberately do not create a localhost client: that would make every
- * request attempt a connection to an unavailable Redis instance.
- */
-export const redis =
-  process.env.REDIS_URL
-    ? (globalForRedis.redis ?? createRedisClient(process.env.REDIS_URL))
-    : undefined;
+export const redis = globalForRedis.redis ?? createRedisClient();
 
-if (process.env.NODE_ENV !== 'production' && redis) globalForRedis.redis = redis;
+if (process.env.NODE_ENV !== 'production') globalForRedis.redis = redis;
 
 export default redis;

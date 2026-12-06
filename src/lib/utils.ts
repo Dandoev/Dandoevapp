@@ -1,12 +1,7 @@
 // ============================================================
 // E-Bike BNPL Platform - Utility Functions
 // ============================================================
-import { clsx, type ClassValue } from 'clsx';
-import { twMerge } from 'tailwind-merge';
-
-export function cn(...inputs: ClassValue[]) {
-    return twMerge(clsx(inputs));
-}
+import { DEFAULT_LOAN_TERMS, quotePlan, type LoanTerms } from './loan-terms';
 
 /**
  * Format currency in Nigerian Naira
@@ -21,78 +16,32 @@ export function formatNaira(amount: number): string {
 }
 
 /**
- * Calculate Bi-daily Installment (Every 2 days)
+ * Plan quote for a principal and tenure. The frequency, rate and fees come from
+ * Loan Settings (see loan-terms.ts); pass the current terms, or the loan's own copy.
+ * Without terms the defaults are used (weekly payments).
  */
-/**
- * Calculate Bi-daily Installment (Every 2 days) - DandoEv Specific
- */
-export function calculateInstallment(principal: number, monthlyInterestRate: number, tenureMonths: number): {
-    installmentAmount: number;
-    totalInterest: number;
-    totalRepayable: number;
-    numberOfInstallments: number;
-    healthInsuranceFee: number;
-    vatFee: number;
-    processingFee: number;
-    totalSavings: number;
-} {
-    // 1. Principal is the full bike price (0% down payment)
-
-    // 2. Interest: Flat monthly rate
-    // Interest = Principal * (Rate/100) * Months
-    const totalInterest = Math.round(principal * (monthlyInterestRate / 100) * tenureMonths);
-
-    // Comprehensive Insurance: 10% on every product
-    const healthInsuranceFee = Math.round(principal * 0.10);
-    // VAT is charged once on the financed asset and compulsory accessories.
-    const vatFee = Math.round(principal * 0.075);
-    // Processing Fee: Fixed 20,000
-    const processingFee = 20000;
-
-    // Savings are disabled. Wallet funding remains available, but no BNPL
-    // repayment or automatic sweep creates a savings obligation.
-    const totalWeeks = tenureMonths * 4;
-    const totalSavings = 0;
-
-    // 5. Loan repayment total. No savings obligation is created.
-    const totalRepayable = principal + totalInterest + healthInsuranceFee + vatFee + processingFee;
-
-    // 6. Installments (Weekly Deductions Only)
-    const numberOfInstallments = totalWeeks;
-    const installmentAmount = Math.ceil(totalRepayable / numberOfInstallments);
-
-    return {
-        installmentAmount,
-        totalInterest,
-        totalRepayable,
-        numberOfInstallments,
-        healthInsuranceFee,
-        vatFee,
-        processingFee,
-        totalSavings
-    };
+export function calculateInstallment(
+    principal: number,
+    monthlyInterestRate: number,
+    tenureMonths: number,
+    terms: Partial<Pick<LoanTerms, 'repaymentIntervalDays' | 'processingFee' | 'healthInsuranceFee' | 'savingsPerDay'>> = {}
+) {
+    return quotePlan(principal, tenureMonths, {
+        ...DEFAULT_LOAN_TERMS,
+        ...terms,
+        interestRatePercent: monthlyInterestRate,
+    });
 }
 
 /**
- * Calculate EMI (Deprecated - wraps calculateInstallment for compatibility)
+ * Amount of each repayment (kept for older callers).
  */
-export function calculateEMI(principal: number, rate: number, months: number): number {
-    return calculateInstallment(principal, rate, months).installmentAmount;
+export function calculateEMI(principal: number, rate: number, months: number, terms?: Parameters<typeof calculateInstallment>[3]): number {
+    return calculateInstallment(principal, rate, months, terms).installmentAmount;
 }
 
 /**
- * Calculate total repayable amount (Deprecated - use calculateInstallment return value)
- */
-export function calculateTotalRepayable(emi: number, tenureMonths: number): number {
-    // Approximation for backward compatibility if needed, 
-    // but better to use the object from calculateInstallment
-    const days = tenureMonths * 30;
-    const installments = Math.floor(days / 2);
-    return emi * installments;
-}
-
-/**
- * Calculate processing fee
+ * Calculate service fee
  */
 export function calculateServiceFee(loanAmount: number, feePercentage: number = 3): number {
     return Math.round(loanAmount * feePercentage / 100);

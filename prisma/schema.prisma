@@ -3,8 +3,7 @@
 // ============================================================
 
 generator client {
-  provider   = "prisma-client-js"
-  engineType = "library"
+  provider = "prisma-client-js"
 }
 
 datasource db {
@@ -64,7 +63,6 @@ enum LoanStatus {
   pending
   under_review
   approved
-  cancelled
   rejected
   active
   completed
@@ -87,7 +85,6 @@ enum GuarantorStatus {
 }
 
 enum DocumentType {
-  earning_dashboard
   national_id
   passport
   drivers_license
@@ -126,50 +123,101 @@ enum DailySavingStatus {
   missed
 }
 
+enum RiderVerificationStatus {
+  pending     // submitted, waiting for staff
+  needs_info  // staff asked the rider for clearer or more recent evidence
+  verified    // staff confirmed the rider works for the platform
+  rejected
+  expired     // verification older than its validity period; rider must re-verify
+}
+
+enum SmileIdJobStatus {
+  initiated  // session token issued; customer hasn't finished the selfie yet
+  clear      // NIN found, liveness passed, selfie matches the NIMC photo
+  attention  // Smile flagged medium risk — needs a person
+  block      // failed: face mismatch, spoof, NIN not found, etc.
+  error      // couldn't be processed (e.g. bad images); customer can retry
+}
+
+enum BvnVerificationStatus {
+  initiated  // BVN submitted to Mono; customer choosing where to receive the code
+  otp_sent   // one-time code sent to the BVN's registered phone/email
+  verified   // code correct and BVN details match the customer's profile
+  review     // code correct but details don't match, or BVN is watch-listed — needs a person
+  failed     // Mono rejected the BVN or the code
+  expired    // the 10-minute Mono session ran out
+}
+
+enum LocationSource {
+  loan_application // one-time capture, with consent, when the customer applies
+  delivery         // one-time capture when the customer confirms delivery
+  tracker          // GPS tracker fitted to the bike (Phase 2)
+  home_address     // where the customer confirmed their home address from their phone (Level 3)
+}
+
+enum AddressVerificationStatus {
+  requested        // link sent; waiting for the customer to confirm from home
+  verified         // confirmed (flagged ones wait for staff)
+  not_verified     // the address or the phone's location didn't match
+  unable_to_verify // link expired or couldn't be completed
+  cancelled
+  error            // request couldn't be created
+}
+
+enum DeletionRequestStatus {
+  pending    // submitted by the user, awaiting admin review
+  completed  // approved by an admin and the account was deleted
+  rejected   // declined by an admin (e.g. outstanding balance)
+  cancelled  // withdrawn by the user
+}
+
 // ---- Models ----
 
 model User {
-  id                   String         @id @default(uuid())
-  email                String         @unique
-  phone                String?        @unique
-  firstName            String
-  lastName             String
-  passwordHash         String
-  role                 UserRole       @default(customer)
-  customerStatus       CustomerStatus @default(registered)
-  kycStatus            KycStatus      @default(pending)
-  dateOfBirth          DateTime?
-  address              String?
-  city                 String?
-  state                String?
-  employmentStatus     String?
-  monthlyIncome        Decimal?       @db.Decimal(15, 2)
-  employerName         String?
-  employerAddress      String?
-  bvn                  String? // encrypted at app level
-  ninNumber            String? // encrypted at app level
-  bankName             String?
-  bankAccountNumber    String? // encrypted at app level
-  bankAccountName      String?
-  profileImageUrl      String?
-  isEmailVerified      Boolean        @default(false)
-  isPhoneVerified      Boolean        @default(false)
-  twoFactorEnabled     Boolean        @default(false)
-  twoFactorSecret      String?
+  debitMandates DebitMandate[]
+  creditChecks  CreditCheck[]
+  id                String         @id @default(uuid())
+  email             String         @unique
+  phone             String?        @unique
+  firstName         String
+  lastName          String
+  passwordHash      String
+  role              UserRole       @default(customer)
+  customerStatus    CustomerStatus @default(registered)
+  kycStatus         KycStatus      @default(pending)
+  dateOfBirth       DateTime?
+  address           String?
+  city              String?
+  state             String?
+  employmentStatus  String?
+  monthlyIncome     Decimal?       @db.Decimal(15, 2)
+  employerName      String?
+  employerAddress   String?
+  bvn               String?        // encrypted at app level (src/lib/field-encryption.ts)
+  ninNumber         String?        // encrypted at app level
+  bvnVerified       Boolean        @default(false)
+  bvnVerifiedAt     DateTime?
+  ninVerified       Boolean        @default(false) // NIN found with Bytid and the name matched
+  ninVerifiedAt     DateTime?
+  bankName          String?
+  bankAccountNumber String?        // encrypted at app level
+  bankAccountName   String?
+  profileImageUrl   String?
+  isEmailVerified   Boolean        @default(false)
+  isPhoneVerified   Boolean        @default(false)
+  twoFactorEnabled  Boolean        @default(false)
+  twoFactorSecret   String?
   // ---- Mono Integration ----
-  monoAccountId        String? // Mono account ID after Connect
-  monoStatus           String? // 'linked', 'statement_fetched', 'failed'
-  monoMandateId        String? // Active Mono Recurring Direct Debit Mandate ID
-  monoMandateStatus    String? // 'pending', 'approved', 'active', 'paused', 'cancelled'
-  monoBankCode         String? // CBN / NIP 3-6 digit bank code
+  monoAccountId     String?        // Mono account ID after Connect
+  monoStatus        String?        // 'linked', 'statement_fetched', 'failed'
   // ---- Paystack Integration ----
-  paystackCustomerCode String? // Paystack customer code
-  paystackAuthCode     String? // Saved authorization_code for recurring charges
-  pushToken            String? // FCM/Expo push token
-  pushPlatform         String? // 'expo', 'fcm', 'apns'
-  createdAt            DateTime       @default(now())
-  updatedAt            DateTime       @updatedAt
-  lastLoginAt          DateTime?
+  paystackCustomerCode String?     // Paystack customer code
+  paystackAuthCode  String?        // Saved authorization_code for recurring charges
+  pushToken         String?        // FCM/Expo push token
+  pushPlatform      String?        // 'expo', 'fcm', 'apns'
+  createdAt         DateTime       @default(now())
+  updatedAt         DateTime       @updatedAt
+  lastLoginAt       DateTime?
 
   // Relations
   loans             Loan[]
@@ -182,29 +230,23 @@ model User {
   transactions      PaymentTransaction[]
   dailySavings      DailySaving[]
   idempotencyKeys   IdempotencyKey[]
-  guarantorsCreated Guarantor[]               @relation("ApplicantGuarantors")
+  guarantorsCreated Guarantor[]    @relation("ApplicantGuarantors")
   wallet            Wallet?
-  guarantorAccount  Guarantor?                @relation("GuarantorUser")
-  monoAssessments   MonoFinancialAssessment[]
+  guarantorAccount  Guarantor?    @relation("GuarantorUser")
+  deletionRequests  AccountDeletionRequest[]
+  locationCheckpoints LocationCheckpoint[]
+  signInEvents      SignInEvent[]
+  bvnVerifications  BvnVerification[]
+  riderVerifications RiderVerification[]
+  smileIdJobs       SmileIdJob[]
+  addressVerifications AddressVerification[]
+  receipts          Receipt[]
 
   @@index([email])
   @@index([role])
   @@index([customerStatus])
   @@index([kycStatus])
   @@map("users")
-}
-
-model PhoneOtpChallenge {
-  id        String   @id @default(uuid())
-  phone     String
-  pinId     String   @unique
-  purpose   String
-  verified  Boolean  @default(false)
-  expiresAt DateTime
-  createdAt DateTime @default(now())
-
-  @@index([phone, purpose])
-  @@map("phone_otp_challenges")
 }
 
 model Bike {
@@ -216,10 +258,10 @@ model Bike {
   price              Decimal          @db.Decimal(15, 2)
   images             String[]
   category           String?
-  motorPower         Int? // watts
-  batteryCapacity    Int? // Wh
+  motorPower         Int?             // watts
+  batteryCapacity    Int?             // Wh
   rangeKm            Int?
-  topSpeed           Int? // km/h
+  topSpeed           Int?             // km/h
   weight             Decimal?         @db.Decimal(5, 1)
   chargingTime       Decimal?         @db.Decimal(3, 1) // hours
   warranty           String?
@@ -235,322 +277,110 @@ model Bike {
   updatedAt          DateTime         @updatedAt
 
   // Relations
-  orders        Order[]
-  orderItems    OrderItem[]
-  loans         Loan[]
-  vehicleAssets VehicleAsset[]
+  orders Order[]
+  units  BikeUnit[]
+  loans  Loan[]
 
   @@map("bikes")
 }
 
-model VehicleAsset {
-  id              String              @id @default(uuid())
-  bikeId          String
-  bike            Bike                @relation(fields: [bikeId], references: [id])
-  serialNumber    String              @unique
-  imei            String?             @unique
-  bleMac          String?             @unique
-  firmwareVersion String?
-  rfidVerified    Boolean             @default(false)
-  status          String              @default("inventory")
-  unlockBlockedAt DateTime?
-  unlockBlockReason String?
-  assignments     VehicleAssignment[]
-  positions       VehiclePosition[]
-  telemetry       VehicleTelemetry[]
-  commands        VehicleCommand[]
-  cardEvents      VehicleCardEvent[]
-  maintenanceCases VehicleMaintenanceCase[]
-  createdAt       DateTime            @default(now())
-  updatedAt       DateTime            @updatedAt
-
-  @@index([bikeId, status])
-  @@map("vehicle_assets")
-}
-
-model VehicleCard {
-  id          String   @id @default(uuid())
-  cardHash    String   @unique
-  riderId     String
-  active      Boolean  @default(true)
-  createdAt   DateTime @default(now())
-  revokedAt   DateTime?
-
-  @@index([riderId, active])
-  @@map("vehicle_cards")
-}
-
-model VehicleCardEvent {
-  id         String       @id @default(uuid())
-  assetId    String?
-  asset      VehicleAsset? @relation(fields: [assetId], references: [id])
-  cardHash   String
-  decision   String
-  reason     String
-  observedAt DateTime
-  createdAt  DateTime @default(now())
-
-  @@index([cardHash, createdAt(sort: Desc)])
-  @@index([assetId, createdAt(sort: Desc)])
-  @@map("vehicle_card_events")
-}
-
-model VehicleAssignment {
-  id        String       @id @default(uuid())
-  assetId   String
-  asset     VehicleAsset @relation(fields: [assetId], references: [id])
-  riderId   String
-  loanId    String?
-  orderId   String?
-  startedAt DateTime     @default(now())
-  endedAt   DateTime?
-
-  @@index([assetId, endedAt])
-  @@index([riderId, endedAt])
-  @@map("vehicle_assignments")
-}
-
-model VehiclePosition {
-  id         String       @id @default(uuid())
-  assetId    String
-  asset      VehicleAsset @relation(fields: [assetId], references: [id])
-  latitude   Decimal      @db.Decimal(10, 7)
-  longitude  Decimal      @db.Decimal(10, 7)
-  satellites Int?
-  hdop       Decimal?     @db.Decimal(6, 2)
-  estimated  Boolean      @default(false)
-  observedAt DateTime
-  receivedAt DateTime     @default(now())
-  source     String       @default("omni-device")
-
-  @@unique([assetId, observedAt])
-  @@index([assetId, observedAt(sort: Desc)])
-  @@map("vehicle_positions")
-}
-
-model VehicleTelemetry {
-  id             String       @id @default(uuid())
-  assetId        String
-  asset          VehicleAsset @relation(fields: [assetId], references: [id])
-  lockState      String       @default("unknown")
-  batteryPercent Int?
-  iotVoltage     Float?
-  signal         Int?
-  charging       Boolean?
-  observedAt     DateTime
-  receivedAt     DateTime     @default(now())
-
-  @@unique([assetId, observedAt])
-  @@index([assetId, observedAt(sort: Desc)])
-  @@map("vehicle_telemetry")
-}
-
-model VehicleCommand {
-  id            String       @id @default(uuid())
-  assetId       String
-  asset         VehicleAsset @relation(fields: [assetId], references: [id])
-  riderId       String
-  operation     String
-  status        String       @default("requested")
-  sequence      Int
-  actor         Int          @default(1)
-  gatewayId     String?
-  reason        String?
-  resultMessage String?
-  requestedAt   DateTime     @default(now())
-  expiresAt     DateTime
-  updatedAt     DateTime     @updatedAt
-
-  @@index([assetId, status, requestedAt])
-  @@index([riderId, requestedAt(sort: Desc)])
-  @@map("vehicle_commands")
-}
-
-model VehicleMaintenanceCase {
-  id          String       @id @default(uuid())
-  assetId     String
-  asset       VehicleAsset @relation(fields: [assetId], references: [id])
-  title       String
-  description String
-  status      String       @default("open")
-  resolution  String?
-  createdBy   String
-  closedBy    String?
-  createdAt   DateTime     @default(now())
-  updatedAt   DateTime     @updatedAt
-  closedAt    DateTime?
-
-  @@index([assetId, status, createdAt(sort: Desc)])
-  @@map("vehicle_maintenance_cases")
-}
-
-model SwapStation {
-  id                 String   @id @default(uuid())
-  name               String
-  address            String
-  latitude           Decimal  @db.Decimal(10, 7)
-  longitude          Decimal  @db.Decimal(10, 7)
-  hours              String
-  batteryTypes       String[]
-  availableBatteries Int      @default(0)
-  enabled            Boolean  @default(false)
-  createdAt          DateTime @default(now())
-  updatedAt          DateTime @updatedAt
-
-  @@index([enabled])
-  @@map("swap_stations")
-}
-
 model Order {
-  id              String        @id @default(uuid())
-  userId          String
-  bikeId          String?
-  quantity        Int           @default(1)
-  unitPrice       Decimal       @db.Decimal(15, 2)
-  totalAmount     Decimal       @db.Decimal(15, 2)
-  paymentMethod   PaymentMethod
-  status          OrderStatus   @default(pending)
-  isPreorder      Boolean       @default(false)
-  deliveryType    String?       @default("pickup")
-  deliveryFee     Decimal?      @default(0) @db.Decimal(15, 2)
-  insuranceFee    Decimal?      @default(0) @db.Decimal(15, 2)
-  serviceFee      Decimal?      @default(0) @db.Decimal(15, 2)
+  id             String        @id @default(uuid())
+  userId         String
+  bikeId         String
+  quantity       Int           @default(1)
+  unitPrice      Decimal       @db.Decimal(15, 2)
+  totalAmount    Decimal       @db.Decimal(15, 2) // bike(s) + delivery fee
+  deliveryFee    Decimal       @default(0) @db.Decimal(15, 2)
+  deliveryType   String        @default("home") // home | pickup
+  paymentMethod  PaymentMethod
+  status         OrderStatus   @default(pending)
   deliveryAddress String?
-  deliveryCity    String?
-  deliveryState   String?
-  deliveryPhone   String?
-  trackingNumber  String?
-  loanId          String?
-  notes           String?
-  createdAt       DateTime      @default(now())
-  updatedAt       DateTime      @updatedAt
+  deliveryCity   String?
+  deliveryState  String?
+  deliveryPhone  String?
+  trackingNumber String?
+  loanId         String?
+  notes          String?
+  createdAt      DateTime      @default(now())
+  updatedAt      DateTime      @updatedAt
 
   // Relations
-  user         User                 @relation(fields: [userId], references: [id])
-  bike         Bike?                @relation(fields: [bikeId], references: [id])
-  loan         Loan?                @relation(fields: [loanId], references: [id])
+  user         User               @relation(fields: [userId], references: [id])
+  bike         Bike               @relation(fields: [bikeId], references: [id])
+  loan         Loan?              @relation(fields: [loanId], references: [id])
   transactions PaymentTransaction[]
-  accessories  OrderAccessory[]
-  items        OrderItem[]
+  locationCheckpoints LocationCheckpoint[]
+  receipts     Receipt[]
 
   @@index([userId])
   @@index([status])
   @@map("orders")
 }
 
-model OrderItem {
-  id         String   @id @default(uuid())
-  orderId    String
-  bikeId     String?
-  quantity   Int      @default(1)
-  unitPrice  Decimal  @db.Decimal(15, 2)
-  createdAt  DateTime @default(now())
-
-  order      Order    @relation(fields: [orderId], references: [id], onDelete: Cascade)
-  bike       Bike?    @relation(fields: [bikeId], references: [id])
-
-  @@index([orderId])
-  @@index([bikeId])
-  @@map("order_items")
-}
-
 model Loan {
-  id                  String     @id @default(uuid())
-  userId              String
-  bikeId              String
-  applicantPhone      String?
-  downPayment         Decimal?   @db.Decimal(15, 2)
-  loanAmount          Decimal    @db.Decimal(15, 2)
-  interestRate        Decimal    @db.Decimal(5, 2)
-  serviceFee          Decimal?   @default(20000) @db.Decimal(15, 2)
-  insuranceFee        Decimal?   @default(25000) @db.Decimal(15, 2)
-  deliveryType        String?    @default("pickup")
-  deliveryFee         Decimal?   @default(0) @db.Decimal(15, 2)
-  deductionFrequency  String     @default("bidaily")
-  tenure              Int // months
-  monthlyRepayment    Decimal    @db.Decimal(15, 2)
-  totalRepayable      Decimal    @db.Decimal(15, 2)
-  status              LoanStatus @default(pending)
-  riskScore           Int?
-  kycVerified         Boolean    @default(false)
-  guarantorsVerified  Boolean    @default(false)
-  agreementAcceptedAt DateTime?
-  agreementVersion    String?
-  agreementIpAddress  String?
-  agreementUserAgent  String?
-  // ---- Mono Mandate & Auto-Deduction ----
-  monoAccountId       String?
-  monoMandateId       String?
-  monoMandateRef      String?
-  monoMandateStatus   String?    @default("pending") // pending, approved, active, paused, completed, cancelled
-  mandateStartDate    DateTime?
-  mandateEndDate      DateTime?
-  adminNotes          String?
-  rejectionReason     String?
-  bikeSerialNumber    String?
-  chassisNumber       String?
-  batteryNumber1      String?
-  batteryNumber2      String?
-  chargerNumber       String?
-  deliveryAddress     String?
-  deliveryCity        String?
-  deliveryState       String?
-  approvedBy          String?
-  approvedAt          DateTime?
-  disbursedAt         DateTime?
-  completedAt         DateTime?
-  createdAt           DateTime   @default(now())
-  updatedAt           DateTime   @updatedAt
+  debitMandates DebitMandate[]
+  creditChecks  CreditCheck[]
+  id                 String     @id @default(uuid())
+  userId             String
+  bikeId             String
+  downPayment        Decimal?   @db.Decimal(15, 2)
+  loanAmount         Decimal    @db.Decimal(15, 2)
+  interestRate       Decimal    @db.Decimal(5, 2)
+  serviceFee         Decimal?   @db.Decimal(15, 2)
+  tenure             Int        // months
+  monthlyRepayment   Decimal    @db.Decimal(15, 2) // the amount of each repayment (whatever the frequency)
+  totalRepayable     Decimal    @db.Decimal(15, 2)
+  // Terms this loan was approved on, copied from Loan Settings when the customer applied.
+  // Defaults match the original fixed terms, so older loans keep their every-2-days schedule.
+  repaymentIntervalDays Int     @default(2)   // 1 daily, 2 every 2 days, 7 weekly, 14 fortnightly, 30 monthly
+  repaymentDayOfWeek    Int?                  // 0 Sunday … 6 Saturday (weekly / fortnightly only)
+  numberOfInstallments  Int?
+  processingFee         Decimal @default(20000) @db.Decimal(15, 2)
+  healthInsuranceFee    Decimal @default(60000) @db.Decimal(15, 2)
+  savingsPerDay         Decimal @default(1000) @db.Decimal(15, 2)
+  lateFeePercent        Decimal @default(2) @db.Decimal(5, 2)
+  gracePeriodDays       Int     @default(3)
+  deliveryFee           Decimal @default(0) @db.Decimal(15, 2) // added to the plan total
+  status             LoanStatus @default(pending)
+  riskScore          Int?
+  /// Mono affordability across the bank accounts the customer connected.
+  /// null = not assessed yet | needs_more_evidence | passed | exhausted
+  affordability            String?
+  affordabilityRequestedAt DateTime? // when we last asked for another account
+  affordabilityRequestedBy String?   // "auto", or the staff member's user id
+  /// A plan staff offered the customer, waiting for them to accept:
+  /// { tenure, interestRate, installmentAmount, numberOfInstallments, totalRepayable, note, offeredBy, offeredAt }
+  planOffer                Json?
+  planChanges              Int       @default(0) // times the customer switched plan on this application
+  planChangedAt            DateTime?
+  kycVerified        Boolean    @default(false)
+  guarantorsVerified Boolean    @default(false)
+  adminNotes         String?
+  rejectionReason    String?
+  approvedBy         String?
+  approvedAt         DateTime?
+  disbursedAt        DateTime?
+  completedAt        DateTime?
+  createdAt          DateTime   @default(now())
+  updatedAt          DateTime   @updatedAt
 
   // Relations
-  user           User                     @relation(fields: [userId], references: [id])
-  bike           Bike                     @relation(fields: [bikeId], references: [id])
-  repayments     Repayment[]
-  guarantors     Guarantor[]
-  orders         Order[]
-  transactions   PaymentTransaction[]
-  dailySavings   DailySaving[]
-  documents      KycDocument[]
-  recoveryCase   RecoveryCase?
-  monoAssessment MonoFinancialAssessment?
+  user         User               @relation(fields: [userId], references: [id])
+  bike         Bike               @relation(fields: [bikeId], references: [id])
+  repayments   Repayment[]
+  guarantors   Guarantor[]
+  orders       Order[]
+  transactions PaymentTransaction[]
+  dailySavings DailySaving[]
+  documents    KycDocument[]
+  recoveryCase RecoveryCase?
+  locationCheckpoints LocationCheckpoint[]
+  receipts     Receipt[]
 
   @@index([userId])
   @@index([status])
   @@map("loans")
-}
-
-model MonoFinancialAssessment {
-  id                       String   @id @default(uuid())
-  userId                   String   @unique
-  loanId                   String?  @unique
-  provider                 String   @default("mono")
-  monoAccountId            String?
-  verifiedMonthlyInflow    Decimal  @db.Decimal(15, 2)
-  verifiedMonthlyOutflow   Decimal  @db.Decimal(15, 2)
-  netMonthlyCashflow       Decimal  @db.Decimal(15, 2)
-  existingMonthlyDebt      Decimal  @db.Decimal(15, 2)
-  maxAffordableInstallment Decimal  @db.Decimal(15, 2)
-  dtiRatioPercent          Decimal  @db.Decimal(6, 2)
-  creditScore              Int
-  riskTier                 String
-  underwritingDecision     String
-  detectedLenders          Json
-  decisionReasons          Json
-  statementMonthsAnalysed  Int
-  statementPeriodStart     String?
-  statementPeriodEnd       String?
-  totalCredits             Decimal  @db.Decimal(15, 2)
-  totalDebits              Decimal  @db.Decimal(15, 2)
-  source                   String   @default("mono")
-  createdAt                DateTime @default(now())
-  updatedAt                DateTime @updatedAt
-
-  user User  @relation(fields: [userId], references: [id])
-  loan Loan? @relation(fields: [loanId], references: [id])
-
-  @@index([underwritingDecision])
-  @@index([createdAt])
-  @@map("mono_financial_assessments")
 }
 
 model Repayment {
@@ -569,8 +399,8 @@ model Repayment {
   createdAt         DateTime        @default(now())
 
   // Relations
-  loan         User @relation(fields: [userId], references: [id])
-  loanRelation Loan @relation(fields: [loanId], references: [id])
+  loan User       @relation(fields: [userId], references: [id])
+  loanRelation     Loan @relation(fields: [loanId], references: [id])
 
   @@index([loanId])
   @@index([userId])
@@ -580,74 +410,77 @@ model Repayment {
 }
 
 model Guarantor {
-  id                    String          @id @default(uuid())
-  loanId                String
-  applicantUserId       String
-  userId                String?         @unique // Link to their own User account if they have one
-  fullName              String
-  email                 String?
-  phone                 String?
-  relationship          String?
-  status                GuarantorStatus @default(invited)
-  idDocumentUrl         String?
-  proofOfAddressUrl     String?
-  workIdUrl             String?
-  occupation            String?
-  signatureUrl          String?
-  acceptedAt            DateTime?
-  monoAccountId         String?
-  verifiedAt            DateTime?
-  agreementAcceptedAt   DateTime?
-  inviteTokenHash       String?         @unique
-  inviteUrl             String?
-  inviteDeliveryStatus  String?         @default("pending")
-  inviteDeliveryChannel String?
-  inviteSentAt          DateTime?
-  inviteDeliveredAt     DateTime?
-  inviteOpenedAt        DateTime?
-  inviteFailedAt        DateTime?
-  inviteFailureReason   String?
-  inviteExpiresAt       DateTime?
-  createdAt             DateTime        @default(now())
+  id              String          @id @default(uuid())
+  loanId          String
+  applicantUserId String
+  userId          String?         @unique // Link to their own User account if they have one
+  fullName        String
+  email           String?
+  phone           String?
+  relationship    String?         // how they know the applicant
+  kind            String?         // family_friend | professional (one of each per application)
+  jobType         String?         // professional guarantors: Civil servant, Company staff, Business owner, Professional
+  status          GuarantorStatus @default(invited)
+  idDocumentUrl   String?
+  signatureUrl    String?
+  acceptedAt      DateTime?
+  createdAt       DateTime        @default(now())
+  // Invite link sent by SMS / WhatsApp / email: /guarantor-invite/<inviteToken>
+  inviteToken     String?         @unique
+  inviteExpiresAt DateTime?
+  invitedAt       DateTime?
+  respondedAt     DateTime?
+  occupation      String?         // workplace: employer / business name and what they do
+  address         String?         // home address
+  ninEncrypted    String?         // encrypted at app level
+  ninLast4        String?
+  ninVerified     Boolean         @default(false) // checked automatically with Bytid
+  ninNameOnRecord String?
+  ninCheckedAt    DateTime?
+  addressProofUrl   String?       // private storage paths
+  workplaceProofUrl String?
+  addressProofStatus String?      // Bytid: verified | partial | failed | unreadable
+  photoUrl        String?         // guarantor's own photo, uploaded on the shared invite link (private storage)
+  consentText     String?         // the wording they agreed to
 
   // Relations
-  loan      Loan  @relation(fields: [loanId], references: [id])
-  applicant User  @relation("ApplicantGuarantors", fields: [applicantUserId], references: [id])
+  loan      Loan @relation(fields: [loanId], references: [id])
+  applicant User @relation("ApplicantGuarantors", fields: [applicantUserId], references: [id])
   user      User? @relation("GuarantorUser", fields: [userId], references: [id])
 
   @@map("guarantors")
 }
 
 model RecoveryCase {
-  id              String         @id @default(uuid())
-  loanId          String         @unique
-  status          RecoveryStatus @default(active)
-  stage           RecoveryStage  @default(initial_notice)
-  totalAtRisk     Decimal        @db.Decimal(15, 2)
+  id             String           @id @default(uuid())
+  loanId         String           @unique
+  status         RecoveryStatus   @default(active)
+  stage          RecoveryStage    @default(initial_notice)
+  totalAtRisk    Decimal          @db.Decimal(15, 2)
   assignedOfficer String?
-  openedAt        DateTime       @default(now())
-  updatedAt       DateTime       @updatedAt
-  closedAt        DateTime?
-  resolution      String? // settled, legal_action, written_off
+  openedAt       DateTime         @default(now())
+  updatedAt      DateTime         @updatedAt
+  closedAt       DateTime?
+  resolution     String?          // settled, legal_action, written_off
 
   // Relations
-  loan       Loan               @relation(fields: [loanId], references: [id])
-  activities RecoveryActivity[]
+  loan           Loan             @relation(fields: [loanId], references: [id])
+  activities     RecoveryActivity[]
 
   @@map("recovery_cases")
 }
 
 model RecoveryActivity {
-  id        String   @id @default(uuid())
-  caseId    String
-  action    String // call, email, sms, demand_letter, site_visit
-  actorId   String? // admin who performed the action
-  notes     String?
-  metadata  Json? // results, external refs
-  createdAt DateTime @default(now())
+  id             String           @id @default(uuid())
+  caseId         String
+  action         String           // call, email, sms, demand_letter, site_visit
+  actorId        String?          // admin who performed the action
+  notes          String?
+  metadata       Json?            // results, external refs
+  createdAt      DateTime         @default(now())
 
   // Relations
-  recoveryCase RecoveryCase @relation(fields: [caseId], references: [id])
+  recoveryCase   RecoveryCase     @relation(fields: [caseId], references: [id])
 
   @@map("recovery_activities")
 }
@@ -675,9 +508,10 @@ model KycDocument {
   type               DocumentType
   fileUrl            String
   fileName           String?
-  provider           String?
   verificationStatus VerificationStatus @default(pending)
-  verifiedBy         String?
+  verifiedBy         String?            // admin id, or "bytid" for an automatic check
+  providerId         String?            // Bytid document / address-document check id
+  rejectionReason    String?            // shown to the customer in plain words
   verifiedAt         DateTime?
   uploadedAt         DateTime           @default(now())
 
@@ -711,7 +545,7 @@ model AuditLog {
 model Notification {
   id        String   @id @default(uuid())
   userId    String
-  type      String // payment_reminder, loan_approved, etc.
+  type      String   // payment_reminder, loan_approved, etc.
   title     String
   message   String
   isRead    Boolean  @default(false)
@@ -727,14 +561,14 @@ model Notification {
 // ---- New Infrastructure Tables ----
 
 model RefreshToken {
-  id        String    @id @default(uuid())
+  id        String   @id @default(uuid())
   userId    String
   tokenHash String
   expiresAt DateTime
-  revoked   Boolean   @default(false)
+  revoked   Boolean  @default(false)
   revokedAt DateTime?
-  familyId  String // for reuse detection
-  createdAt DateTime  @default(now())
+  familyId  String   // for reuse detection
+  createdAt DateTime @default(now())
 
   // Relations
   user User @relation(fields: [userId], references: [id])
@@ -764,7 +598,7 @@ model IdempotencyKey {
 
 model WebhookEvent {
   id           String             @id @default(uuid())
-  provider     String // paystack, flutterwave
+  provider     String             // paystack, flutterwave
   eventType    String
   eventId      String             @unique // provider's event ID for dedup
   payload      Json
@@ -785,8 +619,8 @@ model PaymentTransaction {
   orderId        String?
   loanId         String?
   repaymentId    String?
-  provider       String // paystack
-  providerRef    String? // paystack transaction reference
+  provider       String            // paystack
+  providerRef    String?           // paystack transaction reference
   amount         Decimal           @db.Decimal(15, 2)
   currency       String            @default("NGN")
   status         TransactionStatus @default(initiated)
@@ -808,14 +642,14 @@ model PaymentTransaction {
 }
 
 model DailySaving {
-  id         String            @id @default(uuid())
+  id         String           @id @default(uuid())
   userId     String
   loanId     String
-  date       DateTime          @db.Date
-  amount     Decimal           @default(1000) @db.Decimal(15, 2)
+  date       DateTime         @db.Date
+  amount     Decimal          @default(1000) @db.Decimal(15, 2)
   status     DailySavingStatus @default(pending)
   paymentRef String?
-  createdAt  DateTime          @default(now())
+  createdAt  DateTime         @default(now())
 
   // Relations
   user User @relation(fields: [userId], references: [id])
@@ -825,6 +659,332 @@ model DailySaving {
   @@index([userId])
   @@index([loanId])
   @@map("daily_savings")
+}
+
+// ---- Account Deletion (App Store 5.1.1(v), admin-reviewed) ----
+
+model AccountDeletionRequest {
+  id              String                @id @default(uuid())
+  userId          String
+  status          DeletionRequestStatus @default(pending)
+  reason          String?               // optional reason given by the user
+  rejectionReason String?               // shown to the user when rejected
+  adminNotes      String?
+  reviewedBy      String?               // admin user ID
+  reviewedAt      DateTime?
+  requestedAt     DateTime              @default(now())
+  completedAt     DateTime?
+
+  user User @relation(fields: [userId], references: [id])
+
+  @@index([userId])
+  @@index([status])
+  @@map("account_deletion_requests")
+}
+
+// ---- Rider Verification (step 0, before KYC) ----
+
+model RiderPlatform {
+  id                    String   @id @default(uuid())
+  name                  String   @unique          // e.g. "Glovo"
+  slug                  String   @unique          // e.g. "glovo"
+  logoUrl               String?
+  active                Boolean  @default(true)   // inactive platforms are hidden from riders
+  requiresRiderId       Boolean  @default(false)  // platform shows riders an ID we should ask for
+  riderIdLabel          String?                   // what the platform calls it, e.g. "Courier ID"
+  partnerCheckAvailable Boolean  @default(false)  // DandoEv can confirm riders directly with this platform
+  instructions          String?                   // where in the platform's app to find the screens we need
+  sortOrder             Int      @default(0)
+  createdAt             DateTime @default(now())
+  updatedAt             DateTime @updatedAt
+
+  verifications RiderVerification[]
+
+  @@map("rider_platforms")
+}
+
+model RiderVerification {
+  id                     String                  @id @default(uuid())
+  userId                 String
+  platformId             String
+  status                 RiderVerificationStatus @default(pending)
+  riderIdOnPlatform      String?
+  platformPhone          String?                 // phone number registered on the platform
+  profileScreenshotPath  String?                 // private storage path (optional: older submissions)
+  activityScreenshotPath String                  // private storage path (required): dashboard work activity
+  startedWorkingAt       DateTime?               // when the rider started on this platform (month)
+  recordingPath          String?                 // private storage path (optional)
+  flags                  String[]                // automatic warnings, e.g. duplicate rider ID
+  rejectionReason        String?                 // shown to the rider
+  reviewerNotes          String?                 // internal
+  reviewedBy             String?
+  reviewedAt             DateTime?
+  verifiedAt             DateTime?
+  expiresAt              DateTime?
+  createdAt              DateTime                @default(now())
+  updatedAt              DateTime                @updatedAt
+
+  user     User          @relation(fields: [userId], references: [id])
+  platform RiderPlatform @relation(fields: [platformId], references: [id])
+
+  @@index([userId])
+  @@index([status])
+  @@index([platformId, riderIdOnPlatform])
+  @@map("rider_verifications")
+}
+
+// ---- Level 2: Smile ID Biometric KYC (NIN + liveness + face match vs NIMC photo) ----
+
+model SmileIdJob {
+  id             String           @id @default(uuid()) // also sent to Smile as partner_params.job_id
+  userId         String
+  status         SmileIdJobStatus @default(initiated)
+  reason         String?          // Smile's reason, e.g. face_verification_failed
+  idType         String           // NIN_V2 | V_NIN | NIN_SLIP
+  idNumberLast4  String
+  smileJobId     String?          // Smile's own job id, from the webhook
+  provider       String           @default("smile_id") // smile_id | bytid (live selfie + NIN face match, until Smile ID is live)
+  idNumberEncrypted String?       // Bytid: the NIN, encrypted, kept only until the check finishes
+  faceConfidence Float?           // Bytid face match score (0–100)
+  faceThreshold  Float?           // pass mark for that score, when the provider gives one
+  idPhotoUrl     String?          // private copy of the NIMC photo, for staff to compare
+  livenessSessionId String?       @unique // Bytid liveness session for this check (single use)
+  livenessPassed    Boolean?      // Bytid liveness (anti-spoof) result, read from Bytid's server
+  livenessScore     Float?
+  submittedAt    DateTime?        // customer finished the selfie in the Web SDK (result still to come)
+  // From the NIMC record (only what's needed to explain the decision)
+  nimcFullName   String?
+  nimcDob        String?          // YYYY-MM-DD
+  nameMatched    Boolean?         // NIMC name vs the customer's profile
+  bvnNameMatched Boolean?         // NIMC name vs the BVN record (Level 1)
+  dobMatched     Boolean?
+  reviewedBy     String?          // admin who resolved an 'attention' result
+  reviewedAt     DateTime?
+  reviewOutcome  String?          // approved | rejected
+  createdAt      DateTime         @default(now())
+  completedAt    DateTime?
+
+  user User @relation(fields: [userId], references: [id])
+
+  @@index([userId])
+  @@index([status])
+  @@map("smile_id_jobs")
+}
+
+// ---- Individual bikes (by chassis) and sales receipts ----
+
+enum BikeUnitStatus {
+  in_stock    // in the warehouse, not yet assigned
+  allocated   // handed to a customer (receipt issued)
+  repossessed // recovered after a BNPL default
+  retired     // written off / no longer in service
+}
+
+model BikeUnit {
+  id            String         @id @default(uuid())
+  bikeId        String
+  chassisNumber String         @unique
+  motorNumber   String?
+  batterySerial String?
+  color         String?
+  status        BikeUnitStatus @default(in_stock)
+  notes         String?
+  createdBy     String?
+  createdAt     DateTime       @default(now())
+  updatedAt     DateTime       @updatedAt
+
+  bike     Bike      @relation(fields: [bikeId], references: [id])
+  receipts Receipt[]
+
+  @@index([bikeId, status])
+  @@map("bike_units")
+}
+
+enum ReceiptType {
+  full_payment       // paid outright — no ownership clause
+  bnpl_sale          // instalments — bike remains DandoEv's property until fully paid
+  ownership_transfer // BNPL fully paid — ownership passes to the customer
+}
+
+enum ReceiptStatus {
+  issued
+  voided
+}
+
+model Receipt {
+  id               String        @id @default(uuid())
+  number           Int           @unique @default(autoincrement()) // shown as DEV-RCP-000001
+  type             ReceiptType
+  status           ReceiptStatus @default(issued)
+  userId           String
+  bikeUnitId       String
+  orderId          String?
+  loanId           String?
+  amountPaid       Decimal       @db.Decimal(15, 2)
+  totalPrice       Decimal       @db.Decimal(15, 2)
+  balanceRemaining Decimal       @default(0) @db.Decimal(15, 2)
+  paymentReference String?
+  snapshot         Json          // everything printed on the receipt, frozen at issue time
+  issuedBy         String
+  issuedAt         DateTime      @default(now())
+  emailedAt        DateTime?
+  emailError       String?
+  voidedAt         DateTime?
+  voidedBy         String?
+  voidReason       String?
+
+  user     User     @relation(fields: [userId], references: [id])
+  bikeUnit BikeUnit @relation(fields: [bikeUnitId], references: [id])
+  order    Order?   @relation(fields: [orderId], references: [id])
+  loan     Loan?    @relation(fields: [loanId], references: [id])
+
+  @@index([userId])
+  @@index([bikeUnitId])
+  @@index([loanId])
+  @@index([orderId])
+  @@map("receipts")
+}
+
+// ---- Level 3: address verification (Bytid link with phone location) ----
+
+model AddressVerification {
+  id              String                    @id @default(uuid())
+  userId          String
+  provider        String                    @default("bytid")
+  status          AddressVerificationStatus @default(requested)
+  providerId      String?                   // Bytid address link id
+  referenceId     String?
+  verificationId  String?
+  candidateId     String?
+  taskStatus      String?                   // raw status from the provider, kept for audit
+  linkUrl         String?                   // Bytid link the customer opens at home (expires)
+  linkExpiresAt   DateTime?
+  // The address being verified
+  flatNumber      String?
+  buildingNumber  String
+  street          String
+  landmark        String?
+  city            String
+  lga             String?
+  state           String
+  // Result: where the customer's phone was when they confirmed (Bytid), vs the address
+  isFlagged       Boolean                   @default(false)
+  agentLatitude   Float?
+  agentLongitude  Float?
+  distanceMeters  Float?                    // agent's position vs the address
+  agentNotes      String[]
+  reportUrl       String?                   // provider report link, if any (may expire)
+  failureReason   String?
+  reviewedBy      String?
+  reviewedAt      DateTime?
+  reviewOutcome   String?                   // approved | rejected
+  createdAt       DateTime                  @default(now())
+  completedAt     DateTime?
+
+  user User @relation(fields: [userId], references: [id])
+
+  @@index([userId])
+  @@index([status])
+  @@index([providerId])
+  @@index([referenceId])
+  @@map("address_verifications")
+}
+
+// ---- Integration keys managed from the admin dashboard (encrypted) ----
+
+model IntegrationSetting {
+  key            String   @id        // e.g. MONO_SECRET_KEY — must be in the allow-list in code
+  valueEncrypted String              // AES-256-GCM via FIELD_ENCRYPTION_KEY
+  updatedBy      String
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  @@map("integration_settings")
+}
+
+// ---- BVN Verification (Mono BVN Lookup / NIBSS iGree) ----
+
+model BvnVerification {
+  id            String                @id @default(uuid())
+  userId        String
+  status        BvnVerificationStatus @default(initiated)
+  bvnEncrypted  String                // the BVN being checked, encrypted
+  bvnLast4      String
+  monoSessionId String?               // server-only; never sent to the client
+  sessionExpiresAt DateTime
+  otpMethod     String?               // phone | phone_1 | alternate_phone | email
+  otpAttempts   Int                   @default(0)
+  // Result (only what's needed to explain the decision)
+  bvnFullName   String?               // name on the BVN record
+  bvnDob        String?               // date of birth on the BVN record (YYYY-MM-DD)
+  nameMatched   Boolean?
+  dobMatched    Boolean?
+  ninMatched    Boolean?
+  watchListed   Boolean?
+  failureReason String?
+  reviewedBy    String?               // admin who resolved a 'review' result
+  reviewedAt    DateTime?
+  createdAt     DateTime              @default(now())
+  completedAt   DateTime?
+
+  user User @relation(fields: [userId], references: [id])
+
+  @@index([userId])
+  @@index([status])
+  @@map("bvn_verifications")
+}
+
+// ---- Location & Sign-in Security ----
+
+model LocationCheckpoint {
+  id             String         @id @default(uuid())
+  userId         String
+  loanId         String?
+  orderId        String?
+  source         LocationSource
+  latitude       Float
+  longitude      Float
+  accuracyMeters Float?
+  recordedAt     DateTime       @default(now())
+  // Application location vs the address the customer typed (Google Geocoding)
+  statedAddress        String?
+  statedLatitude       Float?
+  statedLongitude      Float?
+  statedPrecision      String?  // ROOFTOP | RANGE_INTERPOLATED | GEOMETRIC_CENTER | APPROXIMATE
+  distanceFromStatedKm Float?
+  addressCheck         String?  // match | same_area | far | not_found | error
+  addressCheckedAt     DateTime?
+
+  user  User   @relation(fields: [userId], references: [id])
+  loan  Loan?  @relation(fields: [loanId], references: [id])
+  order Order? @relation(fields: [orderId], references: [id])
+
+  @@index([userId])
+  @@index([loanId])
+  @@index([orderId])
+  @@index([source])
+  @@map("location_checkpoints")
+}
+
+model SignInEvent {
+  id         String   @id @default(uuid())
+  userId     String
+  channel    String   // 'web' | 'mobile'
+  ipAddress  String?
+  userAgent  String?
+  city       String?
+  region     String?
+  country    String?  // ISO 3166-1 alpha-2, e.g. 'NG'
+  flagged    Boolean  @default(false)
+  flagReason String?
+  createdAt  DateTime @default(now())
+
+  user User @relation(fields: [userId], references: [id])
+
+  @@index([userId])
+  @@index([flagged])
+  @@index([createdAt])
+  @@map("sign_in_events")
 }
 
 // ---- Ledger & Wallet ----
@@ -844,11 +1004,11 @@ model Wallet {
 
 model LedgerEntry {
   id        String   @id @default(uuid())
-  groupId   String // joins debit & credit events
-  account   String // 'wallet_main', 'wallet_locked', 'platform_revenue', etc.
+  groupId   String   // joins debit & credit events
+  account   String   // 'wallet_main', 'wallet_locked', 'platform_revenue', etc.
   debit     Decimal  @default(0) @db.Decimal(15, 2)
   credit    Decimal  @default(0) @db.Decimal(15, 2)
-  reference String // txId, repaymentId, etc.
+  reference String   // txId, repaymentId, etc.
   details   String?
   createdAt DateTime @default(now())
 
@@ -867,124 +1027,142 @@ model SystemConfig {
 }
 
 model Settlement {
-  id             String    @id @default(uuid())
-  provider       String // paystack, mono
-  providerRef    String    @unique // Provider's payout ID
-  amount         Decimal   @db.Decimal(15, 2)
-  currency       String    @default("NGN")
-  status         String // pending, successful, failed
+  id             String   @id @default(uuid())
+  provider       String   // paystack, mono
+  providerRef    String   @unique // Provider's payout ID
+  amount         Decimal  @db.Decimal(15, 2)
+  currency       String   @default("NGN")
+  status         String   // pending, successful, failed
   payoutDate     DateTime
   processedAt    DateTime?
   transactionIds String[] // IDs of transactions included in this settlement
-  createdAt      DateTime  @default(now())
+  createdAt      DateTime @default(now())
 
   @@map("settlements")
 }
 
 model ReconciliationLog {
-  id             String    @id @default(uuid())
+  id             String   @id @default(uuid())
   jobId          String
-  startedAt      DateTime  @default(now())
+  startedAt      DateTime @default(now())
   completedAt    DateTime?
-  status         String // processing, completed, failed
-  totalProcessed Int       @default(0)
-  totalMatched   Int       @default(0)
-  totalFlagged   Int       @default(0)
-  details        Json? // Summary of discrepancies
+  status         String   // processing, completed, failed
+  totalProcessed Int      @default(0)
+  totalMatched   Int      @default(0)
+  totalFlagged   Int      @default(0)
+  details        Json?    // Summary of discrepancies
   errors         String?
-
+  
   @@map("reconciliation_logs")
 }
 
-model Accessory {
-  id            String   @id @default(uuid())
-  name          String
-  description   String?
-  price         Decimal  @db.Decimal(15, 2)
-  images        String[]
-  category      String // 'battery', 'charger'
-  stockQuantity Int      @default(0)
-  createdAt     DateTime @default(now())
-  updatedAt     DateTime @updatedAt
+// ---- Loan Settings (Admin → Loan Settings) ----
+// One row (id "default"). New applications copy these terms onto the loan, so a change
+// only affects loans applied for after it.
+model LoanSettings {
+  id                    String   @id @default("default")
+  repaymentIntervalDays Int      @default(7)    // 1, 2, 7, 14 or 30
+  repaymentDayOfWeek    Int?                    // weekly / fortnightly: 0 Sunday … 6 Saturday; null = same weekday as approval
+  interestRatePercent   Decimal  @default(4) @db.Decimal(5, 2) // flat, per month
+  processingFee         Decimal  @default(20000) @db.Decimal(15, 2)
+  healthInsuranceFee    Decimal  @default(60000) @db.Decimal(15, 2)
+  savingsPerDay         Decimal  @default(1000) @db.Decimal(15, 2) // 0 turns compulsory savings off
+  tenureOptions         Int[]    @default([6, 12, 18]) // months
+  defaultTenure         Int      @default(12)
+  lateFeePercent        Decimal  @default(2) @db.Decimal(5, 2)
+  gracePeriodDays       Int      @default(3)
+  minLoanAmount         Decimal  @default(100000) @db.Decimal(15, 2)
+  maxLoanAmount         Decimal  @default(5000000) @db.Decimal(15, 2)
+  minMonthlyIncome      Decimal  @default(50000) @db.Decimal(15, 2)
+  deliveryFeeLagos      Decimal  @default(10000) @db.Decimal(15, 2)
+  deliveryFeeOtherStates Decimal @default(20000) @db.Decimal(15, 2) // pick-up is free
+  // Buying outright (paid in full): home delivery fee by state
+  outrightDeliveryFeeLagos       Decimal @default(30000) @db.Decimal(15, 2)
+  outrightDeliveryFeeOtherStates Decimal @default(70000) @db.Decimal(15, 2)
+  // Plan suggestions: most of a customer's monthly bank inflow a plan may take
+  maxRepaymentToIncomePercent    Decimal @default(30) @db.Decimal(5, 2)
+  // Collections and defaults
+  collectionRetries              Int     @default(3) // automatic tries before a payment waits for the overdue step
+  missedPaymentsBeforeDefault    Int     @default(3) // overdue payments that put a plan in default
+  // Applications
+  maxBankAccounts                Int     @default(3) // bank accounts Mono checks per application
+  maxPlanChanges                 Int     @default(3) // times a customer may switch plan per application
+  // What each verification (KYC) level allows: total borrowed at once, and bikes on plans at once
+  level1MaxLoan                  Decimal @default(1500000) @db.Decimal(15, 2)
+  level1MaxBikes                 Int     @default(1)
+  level2MaxLoan                  Decimal @default(3000000) @db.Decimal(15, 2)
+  level2MaxBikes                 Int     @default(2)
+  level3MaxLoan                  Decimal @default(5000000) @db.Decimal(15, 2)
+  level3MaxBikes                 Int     @default(5)
+  updatedBy             String?
+  updatedAt             DateTime @updatedAt
 
-  orderAccessories OrderAccessory[]
-
-  @@map("accessories")
+  @@map("loan_settings")
 }
 
-model OrderAccessory {
-  id          String  @id @default(uuid())
-  orderId     String
-  accessoryId String
-  quantity    Int     @default(1)
-  unitPrice   Decimal @db.Decimal(15, 2)
+/// Mono direct-debit mandate on the customer's bank account, used to collect repayments.
+model DebitMandate {
+  id             String    @id @default(uuid())
+  userId         String
+  loanId         String?
+  provider       String    @default("mono")
+  reference      String    @unique // ours, sent to Mono
+  monoMandateId  String?   @unique
+  monoUrl        String?   // hosted page where the customer authorises it
+  status         String    @default("initiated") // initiated | approved | ready | rejected | cancelled | expired | failed
+  readyToDebit   Boolean   @default(false)
+  amountLimit    Decimal   @db.Decimal(15, 2) // total that may be debited over the mandate
+  startDate      DateTime
+  endDate        DateTime
+  bankName       String?
+  accountLast4   String?
+  message        String?
+  createdAt      DateTime  @default(now())
+  updatedAt      DateTime  @updatedAt
 
-  order     Order     @relation(fields: [orderId], references: [id], onDelete: Cascade)
-  accessory Accessory @relation(fields: [accessoryId], references: [id])
+  user User  @relation(fields: [userId], references: [id])
+  loan Loan? @relation(fields: [loanId], references: [id])
 
-  @@map("order_accessories")
+  @@index([userId, status])
+  @@map("debit_mandates")
 }
 
-model SwapCabinet {
-  id String @id @default(uuid())
-  deviceCode String @unique
-  name String
-  address String @default("")
-  hours String @default("")
-  latitude Float?
-  longitude Float?
-  enabled Boolean @default(false)
-  categoryId Int?
-  priceKobo Int?
-  onlineStatus Int @default(0)
-  available Int @default(0)
-  ports Json?
-  syncedAt DateTime?
-  orders SwapPurchase[]
-  tiers SwapPriceTier[]
-  @@map("swap_cabinets")
-}
+/// Mono creditworthiness check on a loan application: the customer links a
+/// bank account through Mono Connect, Mono reads its transactions (and, if
+/// asked, the credit bureaus) and says whether they can afford the plan.
+model CreditCheck {
+  id               String    @id @default(uuid())
+  userId           String
+  loanId           String
+  reference        String    @unique // ours, sent to Mono as meta.ref
+  /// link_started → bank_linked → processing → completed | failed
+  status           String    @default("link_started")
+  monoAccountId    String?
+  bankName         String?
+  accountLast4     String?
+  // What we asked Mono to assess (kobo, months)
+  principalKobo    BigInt?
+  interestRate     Decimal?  @db.Decimal(5, 2)
+  term             Int?
+  bureauCheck      Boolean   @default(true) // run_credit_check sent to Mono
+  // Mono's answer
+  canAfford        Boolean?
+  monthlyPaymentKobo BigInt?               // what Mono worked out the monthly payment to be
+  monthlyInflowKobo  BigInt?               // average paid into the account per month (for plan suggestions)
+  totalDebtKobo    BigInt?                 // from the credit bureaus, when bureauCheck ran
+  debtByInstitution Json?                  // [{ institution, amount_owed (kobo) }]
+  assessedFrom     DateTime?
+  assessedTo       DateTime?
+  message          String?                 // Mono's failure message, or our own note
+  requestedAt      DateTime?
+  completedAt      DateTime?
+  createdAt        DateTime  @default(now())
+  updatedAt        DateTime  @updatedAt
 
-model SwapPriceTier {
-  id String @id @default(uuid())
-  cabinetId String
-  cabinet SwapCabinet @relation(fields: [cabinetId], references: [id], onDelete: Cascade)
-  categoryId Int
-  minSoc Int
-  maxSoc Int
-  priceKobo Int
-  enabled Boolean @default(true)
-  @@unique([cabinetId, categoryId, minSoc, maxSoc])
-  @@index([cabinetId, categoryId, enabled])
-  @@map("swap_price_tiers")
-}
+  user User @relation(fields: [userId], references: [id])
+  loan Loan @relation(fields: [loanId], references: [id])
 
-model SwapPurchase {
-  id String @id @default(uuid())
-  userId String
-  cabinetId String
-  cabinet SwapCabinet @relation(fields: [cabinetId], references: [id])
-  requestKey String
-  amountKobo Int
-  categoryId Int
-  batterySn String
-  batterySoc Int?
-  phone String
-  paymentStatus String @default("initializing")
-  paymentMethod String @default("mono")
-  paymentUrl String?
-  status String @default("awaiting_payment")
-  recordId String? @unique
-  result Json?
-  createdAt DateTime @default(now())
-  updatedAt DateTime @updatedAt
-  @@unique([userId, requestKey])
-  @@index([userId, createdAt(sort: Desc)])
-  @@map("swap_purchases")
-}
-
-model SwapProviderGate {
-  id String @id
-  availableAt DateTime
-  @@map("swap_provider_gates")
+  @@index([loanId, createdAt])
+  @@index([monoAccountId])
+  @@map("credit_checks")
 }

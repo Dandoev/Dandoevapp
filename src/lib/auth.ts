@@ -9,8 +9,9 @@ export interface JwtPayload {
   sub: string;      // user ID (Supabase UUID)
   email: string;
   role: string;
-  phone?: string;
-  [key: string]: any;
+  // Profile hints from signup metadata — used only to create a missing profile.
+  firstName?: string;
+  lastName?: string;
 }
 
 /**
@@ -18,19 +19,17 @@ export interface JwtPayload {
  * Uses the Supabase SDK to validate the session and return user metadata.
  */
 export async function verifySupabaseToken(token: string): Promise<JwtPayload | null> {
-  try {
-    const { data: { user }, error } = await supabaseAdmin.auth.getUser(token);
-    
-    if (error || !user) return null;
+  const { data: { user }, error } = await supabaseAdmin.auth.getUser(token);
+  
+  if (error || !user) return null;
 
-    return {
-      sub: user.id,
-      email: user.email || '',
-      role: (user.app_metadata?.role as string) || 'customer',
-    };
-  } catch {
-    return null;
-  }
+  return {
+    sub: user.id,
+    email: user.email || '',
+    role: (user.app_metadata?.role as string) || 'customer',
+    firstName: typeof user.user_metadata?.firstName === 'string' ? user.user_metadata.firstName : undefined,
+    lastName: typeof user.user_metadata?.lastName === 'string' ? user.user_metadata.lastName : undefined,
+  };
 }
 
 /**

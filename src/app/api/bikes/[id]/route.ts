@@ -3,33 +3,28 @@ import prisma from '@/lib/prisma';
 import logger from '@/lib/logger';
 
 /**
- * GET /api/bikes/[id]
- * Public route to fetch a single bike's details.
+ * GET /api/bikes/[id] — one bike for the product page, checkout and BNPL application.
+ * Out-of-stock bikes are returned too, so their page can say so.
  */
-export async function GET(
-  req: NextRequest,
-  { params }: { params: Promise<{ id: string }> }
-) {
+export async function GET(req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
+  const { id } = await params;
+  if (!/^[0-9a-f-]{36}$/i.test(id)) return NextResponse.json({ error: 'Bike not found' }, { status: 404 });
+
   try {
-    const { id } = await params;
     const bike = await prisma.bike.findUnique({
       where: { id },
-    });
-
-    if (!bike) {
-      return NextResponse.json({ error: 'Bike not found' }, { status: 404 });
-    }
-
-    return NextResponse.json({
-      success: true,
-      data: {
-        ...bike,
-        name: /g90/i.test(bike.name) ? 'DandoEv G90' : bike.name.replace(/\s+flagship\b/ig, '').trim(),
-        features: bike.features.filter((feature) => !/extra battery/i.test(feature)),
+      select: {
+        id: true, name: true, brand: true, model: true, description: true, price: true, images: true,
+        category: true, motorPower: true, batteryCapacity: true, rangeKm: true, topSpeed: true, weight: true,
+        chargingTime: true, warranty: true, colors: true, availability: true, bnplEligible: true,
+        bnplMinDownPayment: true, stockQuantity: true, rating: true, reviewCount: true, features: true,
+        createdAt: true, updatedAt: true,
       },
     });
+    if (!bike) return NextResponse.json({ error: 'Bike not found' }, { status: 404 });
+    return NextResponse.json({ success: true, data: bike });
   } catch (error) {
-    logger.error({ error }, 'Failed to fetch bike');
-    return NextResponse.json({ error: 'Failed to fetch bike details' }, { status: 500 });
+    logger.error({ error, bikeId: id }, 'Failed to load bike');
+    return NextResponse.json({ error: 'Failed to load bike' }, { status: 500 });
   }
 }

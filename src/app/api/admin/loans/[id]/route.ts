@@ -1,277 +1,152 @@
-import { NextRequest, NextResponse } from "next/server";
-import { withRoles, withValidation, type ApiContext } from "@/lib/api-handler";
-import { loanActionSchema, type LoanActionInput } from "@/lib/schemas";
-import { getApprovalBlockers } from "@/lib/bnpl-workflow";
-import prisma from "@/lib/prisma";
-import logger from "@/lib/logger";
-import { notifyLoanStatusChanged } from "@/lib/notifications";
-import { decryptField } from "@/lib/encryption";
+import { NextRequest, NextResponse } from 'next/server';
+import { withRoles, withValidation, type ApiContext } from '@/lib/api-handler';
+import { loanActionSchema, type LoanActionInput } from '@/lib/schemas';
+import { enqueueNotification } from '@/lib/queue';
+import prisma from '@/lib/prisma';
+import logger from '@/lib/logger';
+import { generateSchedule } from '@/lib/loan-engine';
+import { type TxClient } from '@/lib/prisma-types';
+import { broadcastStockUpdates, releaseBikeStock, type StockUpdateEvent } from '@/lib/inventory';
 
-const roles = ["super_admin", "credit_underwriter", "finance_admin"];
-const loanIdFrom = (req: NextRequest) => req.nextUrl.pathname.split("/").pop()!;
+// ---- Valid state transitions ----
+const ALLOWED_TRANSITIONS: Record<string, string[]> = {
+  pending: ['under_review', 'rejected'],
+  under_review: ['approved', 'rejected'],
+  approved: ['active', 'rejected'],
+  active: ['completed', 'defaulted'],
+};
 
+/**
+ * GET /api/admin/loans/[id] — Get single loan details
+ */
 export const GET = withRoles(
-  [...roles, "compliance_officer"],
+  ['super_admin', 'finance_admin', 'compliance_officer'],
   async (req: NextRequest, ctx: ApiContext) => {
+    const id = req.nextUrl.pathname.split('/').pop()!;
+
     const loan = await prisma.loan.findUnique({
-      where: { id: loanIdFrom(req) },
+      where: { id },
       include: {
-        bike: true,
         user: true,
+        bike: true,
         guarantors: true,
+        repayments: { orderBy: { dueDate: 'asc' } },
         documents: true,
-        monoAssessment: true,
-        transactions: { orderBy: { createdAt: "desc" } },
-        repayments: { orderBy: { dueDate: "asc" } },
       },
     });
-    if (!loan)
-      return NextResponse.json({ error: "Loan not found" }, { status: 404 });
-    const [applicantDocuments, faceCheck, identityMatch, watchlistCheck] = await Promise.all([
-      prisma.kycDocument.findMany({
-        where: { userId: loan.userId, OR: [{ loanId: loan.id }, { loanId: null }] },
-        orderBy: { uploadedAt: "desc" },
-      }),
-      prisma.auditLog.findFirst({ where: { userId: loan.userId, action: { in: ["MONO_PROVE_FACE_VERIFIED", "MONO_PROVE_FACE_REJECTED"] } }, orderBy: { createdAt: "desc" }, select: { action: true, createdAt: true } }),
-      prisma.auditLog.findFirst({ where: { userId: loan.userId, action: "MONO_LOOKUP_IDENTITY_VERIFIED" }, orderBy: { createdAt: "desc" }, select: { createdAt: true } }),
-      prisma.auditLog.findFirst({ where: { userId: loan.userId, action: { in: ["MONO_WATCHLIST_SUBMITTED", "MONO_WATCHLIST_COMPLETED", "MONO_WATCHLIST_FAILED", "MONO_WATCHLIST_MATCH_FOUND"] } }, orderBy: { createdAt: "desc" }, select: { action: true, createdAt: true } }),
-    ]);
-    const reveal = req.nextUrl.searchParams.get("reveal") === "1";
-    const user = { ...loan.user } as any;
-    const sensitive = ["bankAccountNumber", "bvn", "ninNumber"] as const;
-    for (const field of sensitive) {
-      const value = user[field];
-      const plain = value ? decryptField(value) : null;
-      user[field] = reveal
-        ? plain
-        : plain ? `••••${plain.slice(-4)}` : null;
+
+    if (!loan) {
+      return NextResponse.json({ error: 'Loan not found' }, { status: 404 });
     }
-    if (reveal) {
-      await prisma.auditLog.create({
-        data: {
-          userId: ctx.user.sub,
-          action: "SENSITIVE_APPLICANT_DATA_VIEWED",
-          resource: "loan",
-          resourceId: loan.id,
-          details: JSON.stringify({ fields: sensitive }),
-        },
-      });
-    }
-    return NextResponse.json({
-      success: true,
-      data: {
-        ...loan,
-        documents: applicantDocuments,
-        user,
-        identityReview: {
-          faceStatus: faceCheck?.action === "MONO_PROVE_FACE_VERIFIED" ? "verified" : faceCheck?.action === "MONO_PROVE_FACE_REJECTED" ? "rejected" : "pending",
-          faceCheckedAt: faceCheck?.createdAt || null,
-          identityNumbersConfirmedAt: identityMatch?.createdAt || null,
-          watchlistStatus: watchlistCheck?.action || null,
-          watchlistCheckedAt: watchlistCheck?.createdAt || null,
-        },
-        sensitiveData: { revealed: reveal, revealRequiresRole: roles },
-      },
-    });
-  },
+
+    return NextResponse.json({ success: true, data: loan });
+  }
 );
 
+/**
+ * PATCH /api/admin/loans/[id] — Approve or reject a loan application
+ * Enforces state machine transitions.
+ */
 export const PATCH = withRoles(
-  roles,
+  ['super_admin', 'finance_admin'],
   withValidation(
     loanActionSchema,
-    async (
-      req: NextRequest,
-      ctx: ApiContext & { validatedBody: LoanActionInput },
-    ) => {
-      const id = loanIdFrom(req);
-      const data = ctx.validatedBody;
+    async (req: NextRequest, ctx: ApiContext & { validatedBody: LoanActionInput }) => {
+      const log = logger.child({ requestId: ctx.requestId, route: 'admin/loans/[id]' });
+      const id = req.nextUrl.pathname.split('/').pop()!;
+      const { action, adminNotes, rejectionReason } = ctx.validatedBody;
+
       try {
         const loan = await prisma.loan.findUnique({
           where: { id },
-          include: {
-            guarantors: true,
-            monoAssessment: true,
-            repayments: true,
-            user: true,
-            bike: true,
+          include: { user: true },
+        });
+
+        if (!loan) {
+          return NextResponse.json({ error: 'Loan not found' }, { status: 404 });
+        }
+
+        // ---- Enforce state transitions ----
+        const targetStatus = action === 'approve' ? 'approved' : 'rejected';
+        const allowed = ALLOWED_TRANSITIONS[loan.status];
+
+        if (!allowed || !allowed.includes(targetStatus)) {
+          return NextResponse.json(
+            {
+              error: `Invalid state transition: ${loan.status} → ${targetStatus}`,
+              allowedTransitions: allowed || [],
+            },
+            { status: 409 }
+          );
+        }
+
+        // ---- Update loan and generate schedule (or release stock on reject) in transaction ----
+        let stockUpdate: StockUpdateEvent | null = null;
+        const updatedLoan = await prisma.$transaction(async (tx: TxClient) => {
+          const uLoan = await tx.loan.update({
+            where: { id },
+            data: {
+              status: targetStatus,
+              adminNotes,
+              rejectionReason: action === 'reject' ? rejectionReason : null,
+              approvedBy: action === 'approve' ? ctx.user.sub : null,
+              approvedAt: action === 'approve' ? new Date() : null,
+            },
+          });
+
+          if (action === 'approve') {
+            // Generate the schedule so the customer can see their payments. Its dates are provisional:
+            // they're moved to start on the day the bike is received (see plan-start.ts).
+            // Uses the terms this loan was applied for on (its own copy), not today's settings.
+            const { totalInstallments, totalDays } = await generateSchedule(tx, loan);
+
+            log.info({ loanId: id, totalInstallments, totalDays }, 'Loan schedule and savings plan generated');
+          } else if (action === 'reject') {
+            stockUpdate = await releaseBikeStock(tx, loan.bikeId, 1);
+          }
+
+          return uLoan;
+        });
+
+        await broadcastStockUpdates([stockUpdate]);
+
+        // ---- Audit log ----
+        await prisma.auditLog.create({
+          data: {
+            userId: ctx.user.sub,
+            action: `loan_${action}`,
+            resource: 'loan',
+            resourceId: id,
+            details: `Loan ${action}ed. ${adminNotes || ''}`.trim(),
           },
         });
-        if (!loan)
-          return NextResponse.json(
-            { error: "Loan not found" },
-            { status: 404 },
-          );
-        // Mono assessment may be created during the bank-verification step,
-        // before the BNPL loan is persisted. In that case loanId is null and
-        // the Prisma relation is empty even though the applicant has a valid
-        // assessment. Resolve it by the applicant and attach it to this loan.
-        if (!loan.monoAssessment) {
-          const assessment = await prisma.monoFinancialAssessment.findUnique({ where: { userId: loan.userId } });
-          if (assessment) {
-            await prisma.monoFinancialAssessment.update({ where: { id: assessment.id }, data: { loanId: loan.id } });
-            loan.monoAssessment = assessment;
-          }
-        }
-        // Operations may receive physical serials after credit approval. Make
-        // assignment a safe, repeatable action instead of rejecting approved
-        // applications with a generic state error.
-        if (data.action === "approve" && ["approved", "active"].includes(loan.status)) {
-          if (!data.bikeSerialNumber || !data.chassisNumber || !data.batteryNumber1) {
-            return NextResponse.json({ error: "Bike serial, chassis number, and primary battery serial are required for assignment" }, { status: 400 });
-          }
-          const assigned = await prisma.$transaction(async (tx) => {
-            const updated = await tx.loan.update({ where: { id }, data: {
-              bikeSerialNumber: data.bikeSerialNumber,
-              chassisNumber: data.chassisNumber,
-              batteryNumber1: data.batteryNumber1,
-              batteryNumber2: data.batteryNumber2,
-              chargerNumber: data.chargerNumber,
-              adminNotes: data.adminNotes || loan.adminNotes,
-            }});
-            await tx.auditLog.create({ data: {
-              userId: ctx.user.sub,
-              action: "BNPL_ASSET_ASSIGNED",
-              resource: "loan",
-              resourceId: id,
-              details: JSON.stringify({ bikeSerialNumber: data.bikeSerialNumber, chassisNumber: data.chassisNumber }),
-            }});
-            return updated;
-          });
-          return NextResponse.json({ success: true, message: "Physical bike assets assigned", data: assigned });
-        }
 
-        if (!["pending", "under_review"].includes(loan.status))
-          return NextResponse.json(
-            { error: "Loan is not awaiting a decision" },
-            { status: 409 },
-          );
+        // ---- Notify applicant ----
+        const notificationType = action === 'approve' ? 'loan_approved' : 'loan_rejected';
+        const notificationTitle = action === 'approve' ? 'Your application is approved' : 'Update on your application';
+        const notificationMessage = action === 'approve'
+          ? "Good news: your bike plan is approved. We're getting your bike ready and will let you know when it's ready for handover. Your first payment is due the day you receive your bike."
+          : `We couldn't approve your bike plan this time. ${rejectionReason || 'Contact us and we can talk you through why.'}`;
 
-        if (data.action === "reject") {
-          const rejected = await prisma.loan.update({
-            where: { id },
-            data: {
-              status: "rejected",
-              rejectionReason:
-                data.rejectionReason ||
-                "Application did not meet approval requirements",
-              adminNotes: data.adminNotes,
-              approvedBy: ctx.user.email || ctx.user.sub,
-            },
-          });
-          await notifyLoanStatusChanged(
-            loan.user,
-            id,
-            "rejected",
-            data.rejectionReason || "Application did not meet approval requirements"
-          ).catch((err) => logger.warn({ err: err.message, loanId: id }, "Rejection notification failed"));
-
-          return NextResponse.json({
-            success: true,
-            message: "Loan application rejected",
-            data: rejected,
-          });
-        }
-
-        const blockers = getApprovalBlockers(loan);
-        if (Number(loan.downPayment) > 0) {
-          const paidDownPayment = await prisma.paymentTransaction.findFirst({
-            where: {
-              loanId: loan.id,
-              status: "success",
-              amount: loan.downPayment!,
-            },
-          });
-          if (!paidDownPayment)
-            blockers.push("BNPL down payment has not been confirmed");
-        }
-        // A financial assessment marked MANUAL_REVIEW is a deliberate
-        // underwriter stop, not an impossible state. Allow the authorised
-        // credit underwriter to approve it after reviewing the statement,
-        // while keeping every blocker visible and audited. Without the
-        // explicit override, all blockers remain hard stops.
-        if (blockers.length && !data.overrideBlockers) {
-          return NextResponse.json(
-            { error: "Loan is not eligible for approval", blockers },
-            { status: 409 },
-          );
-        }
-
-        if (blockers.length && data.overrideBlockers) {
-          await prisma.auditLog.create({
-            data: {
-              userId: ctx.user.sub,
-              action: "LOAN_APPROVAL_OVERRIDE",
-              resource: "loan",
-              resourceId: loan.id,
-              details: JSON.stringify({ waivedBlockers: blockers, notes: data.adminNotes }),
-            },
-          });
-        }
-        if (loan.repayments.length)
-          return NextResponse.json(
-            { error: "Repayment schedule already exists" },
-            { status: 409 },
-          );
-
-        const approved = await prisma.$transaction(async (tx) => {
-          const reserved = await tx.bike.updateMany({
-            where: { id: loan.bikeId, stockQuantity: { gt: 0 } },
-            data: { stockQuantity: { decrement: 1 } },
-          });
-          if (reserved.count !== 1)
-            throw new Error("Bike is no longer in stock");
-          const updated = await tx.loan.update({
-            where: { id },
-            data: {
-              status: "approved",
-              monoMandateStatus: "awaiting_authorization",
-              approvedAt: new Date(),
-              approvedBy: ctx.user.email || ctx.user.sub,
-              adminNotes: data.adminNotes,
-              bikeSerialNumber: data.bikeSerialNumber,
-              chassisNumber: data.chassisNumber,
-              batteryNumber1: data.batteryNumber1,
-              batteryNumber2: data.batteryNumber2,
-              chargerNumber: data.chargerNumber,
-              guarantorsVerified: true,
-            },
-          });
-          await tx.auditLog.create({
-            data: {
-              userId: ctx.user.sub,
-              action: "BNPL_LOAN_APPROVED",
-              resource: "loan",
-              resourceId: id,
-              details: JSON.stringify({
-                installments: 0,
-                mandateId: loan.monoMandateId,
-                approvedBy: ctx.user.email || ctx.user.sub,
-              }),
-            },
-          });
-          return updated;
+        await enqueueNotification({
+          userId: loan.userId,
+          type: notificationType,
+          title: notificationTitle,
+          message: notificationMessage,
+          channels: ['email', 'push'],
         });
-        const invoiceRef = `DND-INV-${id.slice(0, 8).toUpperCase()}`;
-        const receiptRef = `DND-RCP-${id.slice(0, 8).toUpperCase()}`;
-        const agreementRef = `DND-AGR-${id.slice(0, 8).toUpperCase()}`;
-        await notifyLoanStatusChanged(loan.user, id, "approved", "Your credit application is approved. Authorize Mono Sweep in the app to activate your plan.");
+
+        log.info({ loanId: id, action, by: ctx.user.sub }, `Loan ${action}ed`);
+
         return NextResponse.json({
           success: true,
-          message: "Credit approved. Customer must authorize Mono Sweep before activation and repayment scheduling.",
-          documents: { invoiceRef, receiptRef, agreementRef },
-          data: approved,
+          message: `Loan ${action}ed successfully`,
+          data: updatedLoan,
         });
       } catch (error) {
-        logger.error({ error, loanId: id }, "Failed to update loan state");
-        return NextResponse.json(
-          {
-            error:
-              error instanceof Error ? error.message : "Unable to update loan",
-          },
-          { status: 500 },
-        );
+        log.error({ error, loanId: id }, 'Loan action error');
+        return NextResponse.json({ error: 'Failed to process loan action' }, { status: 500 });
       }
-    },
-  ),
+    }
+  )
 );

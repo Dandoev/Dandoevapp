@@ -1,91 +1,122 @@
-import { normalizeNigerianPhone } from '@/lib/phone';
+import logger from './logger';
+import { getSetting } from './integration-settings';
 
-const TERMII_SENDER_ID = process.env.TERMII_SENDER_ID || 'DandoEv';
-const TERMII_SMS_CHANNEL = process.env.TERMII_SMS_CHANNEL || 'dnd';
-
-function termiiPhoneNumber(to: string) {
-  const normalized = normalizeNigerianPhone(to);
-  if (!normalized) throw new Error('Enter a valid Nigerian phone number');
-  return normalized.replace(/^\+/, '');
+function cleanSetting(v: string | undefined, fallback: string): string {
+  const cleaned = (v ?? '').replace(/^["']|["']$/g, '').trim();
+  return cleaned || fallback;
 }
 
-function termiiBaseUrl() {
-  return (process.env.TERMII_BASE_URL || 'https://v4.api.termii.com').replace(/\/$/, '');
+function formatTermiiPhone(to: string): string {
+  const digits = to.replace(/[^\d+]/g, '');
+  if (digits.startsWith('+')) return digits.slice(1);
+  if (/^0[789]\d{9}$/.test(digits)) return `234${digits.slice(1)}`;
+  return digits;
 }
 
-export async function sendSms(to: string, message: string) {
-  const apiKey = process.env.TERMII_API_KEY;
-  if (!apiKey) throw new Error('Termii is not configured: TERMII_API_KEY is missing');
-  const response = await fetch(`${termiiBaseUrl()}/api/sms/send`, {
-    method: 'POST', headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ to: termiiPhoneNumber(to), from: TERMII_SENDER_ID, sms: message, type: 'plain', channel: TERMII_SMS_CHANNEL, api_key: apiKey }),
-  });
-  const data = await response.json().catch(() => null);
-  if (!response.ok || (data?.code && data.code !== 'ok')) throw new Error(data?.message || 'Failed to send SMS via Termii');
-  return data;
+/**
+ * Send an SMS or OTP using Termii API.
+ * Uses TERMII_BASE_URL, TERMII_SENDER_ID, and TERMII_OTP_CHANNEL / TERMII_SMS_CHANNEL.
+ */
+export async function sendSms(to: string, message: string, mode: 'otp' | 'sms' = 'sms') {
+  const [TERMII_API_KEY, rawSender, rawBaseUrl, otpChannel, smsChannel] = await Promise.all([
+    getSetting('TERMII_API_KEY'),
+    getSetting('TERMII_SENDER_ID'),
+    getSetting('TERMII_BASE_URL'),
+    getSetting('TERMII_OTP_CHANNEL'),
+    getSetting('TERMII_SMS_CHANNEL'),
+  ]);
+
+  if (!TERMII_API_KEY) {
+    logger.warn({ to }, 'Termii API key missing, skipping SMS');
+    return;
+  }
+
+  const senderId = cleanSetting(rawSender, 'DandoEv');
+  const baseUrl = cleanSetting(rawBaseUrl, 'https://v4.api.termii.com').replace(/\/+$/, '');
+  const channel =
+    mode === 'otp'
+      ? cleanSetting(otpChannel || smsChannel, 'dnd')
+      : cleanSetting(smsChannel || otpChannel, 'dnd');
+
+  // Ensure phone number is in international format without '+'
+  const formattedPhone = formatTermiiPhone(to);
+
+  try {
+    const response = await fetch(`${baseUrl}/api/sms/send`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({
+        to: formattedPhone,
+        from: senderId,
+        sms: message,
+        type: 'plain',
+        channel,
+        api_key: TERMII_API_KEY.trim(),
+      }),
+      signal: AbortSignal.timeout(15_000),
+    });
+
+    const data = await response.json().catch(() => ({} as Record<string, any>));
+
+    if (!response.ok || (data.code && data.code !== 'ok')) {
+      throw new Error(data.message || `Failed to send SMS via Termii (HTTP ${response.status})`);
+    }
+
+    logger.info({ to, channel, messageId: data.message_id }, 'SMS sent successfully via Termii');
+    return data;
+  } catch (error: any) {
+    logger.error({ to, channel, baseUrl, error: error.message }, 'Termii SMS dispatch failed');
+    throw error;
+  }
 }
 
+/**
+ * Send a WhatsApp message using Termii API.
+ */
 export async function sendWhatsApp(to: string, message: string) {
-  const apiKey = process.env.TERMII_API_KEY;
-  if (!apiKey) throw new Error('Termii is not configured: TERMII_API_KEY is missing');
-  const response = await fetch(`${termiiBaseUrl()}/api/sms/send`, {
-    method: 'POST', headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ to: termiiPhoneNumber(to), from: TERMII_SENDER_ID, sms: message, type: 'plain', channel: 'whatsapp', api_key: apiKey }),
-  });
-  const data = await response.json().catch(() => null);
-  if (!response.ok || (data?.code && data.code !== 'ok')) throw new Error(data?.message || 'Failed to send WhatsApp via Termii');
-  return data;
-}
+  const [TERMII_API_KEY, rawSender, rawBaseUrl] = await Promise.all([
+    getSetting('TERMII_API_KEY'),
+    getSetting('TERMII_SENDER_ID'),
+    getSetting('TERMII_BASE_URL'),
+  ]);
+  if (!TERMII_API_KEY) {
+    logger.warn({ to }, 'Termii API key missing, skipping WhatsApp');
+    return;
+  }
 
-function config() {
-  const apiKey = process.env.TERMII_API_KEY;
-  // Keep OTP on the same current API host as transactional SMS. Using the
-  // legacy host as the OTP default can generate a PIN without delivering it.
-  const baseUrl = termiiBaseUrl();
-  if (!apiKey) throw new Error('Termii is not configured');
-  return { apiKey, baseUrl };
-}
+  const senderId = cleanSetting(rawSender, 'DandoEv');
+  const baseUrl = cleanSetting(rawBaseUrl, 'https://v4.api.termii.com').replace(/\/+$/, '');
+  const formattedPhone = formatTermiiPhone(to);
 
-export async function sendPhoneOtp(phone: string) {
-  const normalized = normalizeNigerianPhone(phone);
-  if (!normalized) throw new Error('Enter a valid Nigerian phone number');
-  const { apiKey, baseUrl } = config();
-  const generateResponse = await fetch(`${baseUrl}/api/sms/otp/generate`, {
-    method: 'POST', headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ api_key: apiKey, pin_type: 'NUMERIC', phone_number: normalized.replace(/^\+/, ''), pin_attempts: 3, pin_time_to_live: 10, pin_length: 6 }),
-  });
-  const generated = await generateResponse.json().catch(() => null);
-  if (!generateResponse.ok || !generated?.pin_id || !generated?.otp)
-    throw new Error(generated?.message || 'Unable to generate verification code');
+  try {
+    const response = await fetch(`${baseUrl}/api/sms/send`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({
+        to: formattedPhone,
+        from: senderId,
+        sms: message,
+        type: 'plain',
+        channel: 'whatsapp',
+        api_key: TERMII_API_KEY.trim(),
+      }),
+      signal: AbortSignal.timeout(15_000),
+    });
 
-  // /otp/generate creates a verifiable Termii PIN but does not deliver it.
-  // Dispatch the generated PIN separately over the transactional DND route so
-  // login codes reach Nigerian numbers that have DND enabled.
-  const deliveryResponse = await fetch(`${baseUrl}/api/sms/send`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({
-      api_key: apiKey,
-      to: normalized.replace(/^\+/, ''),
-      from: TERMII_SENDER_ID,
-      sms: `${generated.otp} is your DandoEv verification code. It expires in 10 minutes. Do not share this code.`,
-      type: 'plain',
-      channel: process.env.TERMII_OTP_CHANNEL || 'dnd',
-    }),
-  });
-  const delivery = await deliveryResponse.json().catch(() => null);
-  if (!deliveryResponse.ok || (delivery?.code && String(delivery.code).toLowerCase() !== 'ok'))
-    throw new Error(delivery?.message || 'Unable to deliver verification code by SMS');
+    const data = await response.json().catch(() => ({} as Record<string, any>));
 
-  return { pinId: generated.pin_id, phone: normalized, messageId: delivery?.message_id || null };
-}
+    if (!response.ok || (data.code && data.code !== 'ok')) {
+      throw new Error(data.message || `Failed to send WhatsApp via Termii (HTTP ${response.status})`);
+    }
 
-export async function verifyPhoneOtp(pinId: string, pin: string) {
-  const { apiKey, baseUrl } = config();
-  const response = await fetch(`${baseUrl}/api/sms/otp/verify`, {
-    method: 'POST', headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ api_key: apiKey, pin_id: pinId, pin }),
-  });
-  const payload = await response.json().catch(() => null);
-  return { verified: response.ok && String(payload?.verified).toLowerCase() === 'true', phone: payload?.msisdn || null };
+    logger.info({ to, messageId: data.message_id }, 'WhatsApp sent successfully via Termii');
+    return data;
+  } catch (error: any) {
+    logger.error({ to, error: error.message }, 'Termii WhatsApp dispatch failed');
+    throw error;
+  }
 }

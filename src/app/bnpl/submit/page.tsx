@@ -1,29 +1,18 @@
 'use client';
 
 import Link from 'next/link';
-import { useEffect, useState } from 'react';
+import { Suspense } from 'react';
+import { useSearchParams } from 'next/navigation';
 import { CheckCircle2, ClipboardList, UserCheck, Wallet } from 'lucide-react';
+import GuarantorShareLinks from '@/components/GuarantorShareLinks';
+
+// The application just submitted (?loanId=…), so the customer can send their guarantors the form.
+function ShareForApplication() {
+    const loanId = useSearchParams().get('loanId');
+    return loanId ? <div style={{ marginBottom: '2rem' }}><GuarantorShareLinks loanId={loanId} /></div> : null;
+}
 
 export default function SubmitPage() {
-    const [invites, setInvites] = useState<string[]>([]);
-    const [copiedInvite, setCopiedInvite] = useState<number | null>(null);
-    useEffect(() => {
-        try {
-            const submission = JSON.parse(sessionStorage.getItem('bnpl_submission') || '{}');
-            setInvites(Array.isArray(submission.guarantorInvites) ? submission.guarantorInvites : []);
-        } catch {}
-    }, []);
-
-    async function shareInvite(invite: string, index: number) {
-        const message = `DandoEv guarantor verification link: ${invite}`;
-        if (navigator.share) {
-            await navigator.share({ title: 'DandoEv guarantor invitation', text: message, url: invite }).catch(() => undefined);
-            return;
-        }
-        await navigator.clipboard.writeText(message);
-        setCopiedInvite(index);
-        window.setTimeout(() => setCopiedInvite(null), 2000);
-    }
     return (
         <div style={{ minHeight: '100vh', background: 'var(--gray-50)', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
             <div className="container-sm animate-scale-in" style={{ textAlign: 'center', padding: '2rem 1rem' }}>
@@ -65,18 +54,7 @@ export default function SubmitPage() {
                     </div>
                 </div>
 
-                {invites.length > 0 && (
-                    <div className="card" style={{ padding: 'var(--space-5)', marginBottom: '1.5rem', textAlign: 'left' }}>
-                        <h3 style={{ fontWeight: 700, marginBottom: '0.75rem' }}>Share guarantor verification links</h3>
-                        <p style={{ fontSize: 'var(--text-xs)', color: 'var(--gray-500)', marginBottom: '0.75rem' }}>Each guarantor receives the link by SMS and email. You can also share it yourself. Approval remains locked until both guarantors complete verification and consent.</p>
-                        {invites.map((invite, index) => (
-                            <div key={invite} className="flex gap-2" style={{ marginTop: '0.5rem' }}>
-                                <a href={invite} target="_blank" rel="noreferrer" className="btn btn-outline" style={{ flex: 1 }}>Open Guarantor {index + 1}</a>
-                                <button type="button" className="btn btn-primary" onClick={() => shareInvite(invite, index)}>{copiedInvite === index ? 'Copied' : 'Copy / Share'}</button>
-                            </div>
-                        ))}
-                    </div>
-                )}
+                <Suspense fallback={null}><ShareForApplication /></Suspense>
 
                 <div className="flex flex-col gap-3" style={{ maxWidth: '300px', margin: '0 auto' }}>
                     <Link href="/dashboard" className="btn btn-primary btn-full">Go to Dashboard</Link>

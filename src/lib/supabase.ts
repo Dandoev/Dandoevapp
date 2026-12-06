@@ -1,29 +1,42 @@
-import { createClient } from '@supabase/supabase-js';
+import { createClient, type SupabaseClient, type SupabaseClientOptions } from '@supabase/supabase-js';
 
-const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL || 'https://placeholder-dandoev.supabase.co';
-const supabaseAnonKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY || 'placeholder-anon-key';
-// Supabase's newer secret key replaces the legacy service_role key. Prefer it
-// when present, but keep the legacy variable for existing deployments, falling
-// back to the public anon key if service role is unconfigured in this environment.
-const supabaseServerKey = process.env.SUPABASE_SECRET_KEY || process.env.SUPABASE_SERVICE_ROLE_KEY || process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY || 'placeholder-service-role-key';
+function createLazyClient(
+  keyEnv: 'NEXT_PUBLIC_SUPABASE_ANON_KEY' | 'SUPABASE_SERVICE_ROLE_KEY',
+  options?: SupabaseClientOptions<'public'>
+): SupabaseClient {
+  let instance: SupabaseClient | null = null;
+  const getInstance = () => {
+    if (!instance) {
+      const url = process.env.NEXT_PUBLIC_SUPABASE_URL || '';
+      const key =
+        process.env[keyEnv] ||
+        (keyEnv === 'SUPABASE_SERVICE_ROLE_KEY' ? process.env.SUPABASE_SECRET_KEY || '' : '');
+      instance = createClient(url, key, options);
+    }
+    return instance;
+  };
+  return new Proxy({} as SupabaseClient, {
+    get(_target, prop) {
+      const client = getInstance();
+      const value = Reflect.get(client, prop, client);
+      return typeof value === 'function' ? value.bind(client) : value;
+    },
+  });
+}
 
 /**
  * Shared Supabase client for Client components and lightweight Server usage.
  * Restricted by RLS (Row Level Security) policies defined in your dashboard.
  */
-export const supabase = createClient(supabaseUrl, supabaseAnonKey);
+export const supabase = createLazyClient('NEXT_PUBLIC_SUPABASE_ANON_KEY');
 
 /**
  * Service Role client for bypass RLS in secure server-side routes (Admin/Workers).
  * USE WITH CAUTION: This client has full admin access to your DB.
  */
-export const supabaseAdmin = createClient(
-  supabaseUrl,
-  supabaseServerKey,
-  {
-    auth: {
-      autoRefreshToken: false,
-      persistSession: false
-    }
-  }
-);
+export const supabaseAdmin = createLazyClient('SUPABASE_SERVICE_ROLE_KEY', {
+  auth: {
+    autoRefreshToken: false,
+    persistSession: false,
+  },
+});

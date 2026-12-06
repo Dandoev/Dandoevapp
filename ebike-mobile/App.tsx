@@ -1,527 +1,220 @@
-import React, { useState, useEffect, useCallback } from "react";
-import {
-  StyleSheet,
-  BackHandler,
-  StatusBar,
-  View,
-  Platform,
-  useWindowDimensions,
-  AppState,
-} from "react-native";
-import * as Sentry from "@sentry/react-native";
-import { useFonts } from "expo-font";
-import {
-  Inter_400Regular,
-  Inter_500Medium,
-  Inter_600SemiBold,
-} from "@expo-google-fonts/inter";
-import {
-  PlusJakartaSans_700Bold,
-  PlusJakartaSans_800ExtraBold,
-} from "@expo-google-fonts/plus-jakarta-sans";
-import SplashScreen from "./src/screens/SplashScreen";
-import OnboardingScreen from "./src/screens/OnboardingScreen";
-import SignInScreen from "./src/screens/SignInScreen";
-import SignUpScreen from "./src/screens/SignUpScreen";
-import DashboardScreen from "./src/screens/RealDashboardScreen";
-import BikesScreen from "./src/screens/BikesScreen";
-import LoansScreen from "./src/screens/RealLoansScreen";
-import ProfileScreen from "./src/screens/RealProfileScreen";
-import TermsScreen from "./src/screens/TermsScreen";
-import ProductDetailScreen from "./src/screens/ProductDetailScreen";
-import KycScreen from "./src/screens/RealKycScreen";
-import FundWalletScreen from "./src/screens/RealWalletScreen";
-import NotificationsScreen from "./src/screens/NotificationsScreen";
-import ReportFaultScreen from "./src/screens/ReportFaultScreen";
-import BnplApplicationScreen from "./src/screens/BnplApplicationScreen";
-import CartScreen from "./src/screens/CartScreen";
-import { addToCart, clearCart, readCart, type MobileCartItem } from "./src/lib/cart";
-import BottomNavBar, { TabType } from "./src/components/BottomNavBar";
-import AppErrorBoundary from "./src/components/AppErrorBoundary";
-import { usePushNotifications } from "./src/lib/usePushNotifications";
-import { DemoProduct } from "./src/lib/product";
-import AsyncStorage from "@react-native-async-storage/async-storage";
-import { supabase } from "./src/lib/supabase";
-import { MobileApi } from "./src/lib/api";
-import { TOKEN_STORAGE_KEY } from "./src/lib/auth-session";
-import { getLiveBikes } from "./src/lib/catalog";
-import { SafeAreaProvider, SafeAreaView } from "react-native-safe-area-context";
+import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { SafeAreaProvider } from 'react-native-safe-area-context';
+import { Alert, AppState, Linking, View } from 'react-native';
+import * as Notifications from 'expo-notifications';
+import { useFonts, InterTight_400Regular, InterTight_500Medium, InterTight_600SemiBold, InterTight_700Bold } from '@expo-google-fonts/inter-tight';
+import { supabase } from './src/lib/supabase';
+import { usePushNotifications } from './src/lib/usePushNotifications';
+import { handleAuthLink } from './src/lib/deepLinks';
+import { loadLoanTerms } from './src/lib/bnpl';
+import { forgetUser, rememberedUser } from './src/lib/auth';
+import { signOutTo, takeSignedOutRoute } from './src/lib/session';
+import { Navigator, NavHandle, RouteName } from './src/navigation';
+import { useTheme } from './src/theme';
+import SplashScreen from './src/screens/SplashScreen';
+import LockScreen from './src/screens/LockScreen';
+import WelcomeScreen from './src/screens/WelcomeScreen';
+import SignInScreen from './src/screens/SignInScreen';
+import SignUpScreen from './src/screens/SignUpScreen';
+import ForgotPasswordScreen from './src/screens/ForgotPasswordScreen';
+import SetNewPasswordScreen from './src/screens/SetNewPasswordScreen';
+import TermsScreen from './src/screens/TermsScreen';
+import VerifyPhoneScreen from './src/screens/VerifyPhoneScreen';
+import AboutYouScreen from './src/screens/AboutYouScreen';
+import EditProfileScreen from './src/screens/EditProfileScreen';
+import KycLevelDoneScreen from './src/screens/KycLevelDoneScreen';
+import EnableBiometricsScreen from './src/screens/EnableBiometricsScreen';
+import NotificationPermissionScreen from './src/screens/NotificationPermissionScreen';
+import MainTabs from './src/screens/MainTabs';
+import BikeDetailScreen from './src/screens/BikeDetailScreen';
+import PlanPickerScreen from './src/screens/PlanPickerScreen';
+import ApplyScreen from './src/screens/ApplyScreen';
+import ApplicationStatusScreen from './src/screens/ApplicationStatusScreen';
+import ScheduleScreen from './src/screens/ScheduleScreen';
+import PayNowScreen from './src/screens/PayNowScreen';
+import BuyOutrightScreen from './src/screens/BuyOutrightScreen';
+import CartScreen from './src/screens/CartScreen';
+import TopUpScreen from './src/screens/TopUpScreen';
+import TransactionsScreen from './src/screens/TransactionsScreen';
+import ActivityScreen from './src/screens/ActivityScreen';
+import OrderScreen from './src/screens/OrderScreen';
+import VerifyIdentityScreen from './src/screens/VerifyIdentityScreen';
+import VerifyBvnScreen from './src/screens/VerifyBvnScreen';
+import KycRiderScreen from './src/screens/KycRiderScreen';
+import KycLevel1Screen from './src/screens/KycLevel1Screen';
+import KycLevel2Screen from './src/screens/KycLevel2Screen';
+import KycLevel3Screen from './src/screens/KycLevel3Screen';
+import SignInActivityScreen from './src/screens/SignInActivityScreen';
+import DeleteAccountScreen from './src/screens/DeleteAccountScreen';
+import { clearResumeState, isSignedOutRoute, loadResumeState, restoredNavStack, saveNavStack } from './src/lib/resume';
 
-Sentry.init({
-  dsn: process.env.EXPO_PUBLIC_SENTRY_DSN,
-  enabled: Boolean(process.env.EXPO_PUBLIC_SENTRY_DSN),
-  sendDefaultPii: false,
-  tracesSampleRate: 0.1,
-});
+const SCREENS: Record<RouteName, React.ComponentType> = {
+  Welcome: WelcomeScreen,
+  SignIn: SignInScreen,
+  SignUp: SignUpScreen,
+  ForgotPassword: ForgotPasswordScreen,
+  SetNewPassword: SetNewPasswordScreen,
+  Terms: TermsScreen,
+  VerifyPhone: VerifyPhoneScreen,
+  AboutYou: AboutYouScreen,
+  EditProfile: EditProfileScreen,
+  KycLevelDone: KycLevelDoneScreen,
+  EnableBiometrics: EnableBiometricsScreen,
+  NotificationPermission: NotificationPermissionScreen,
+  Main: MainTabs,
+  BikeDetail: BikeDetailScreen,
+  PlanPicker: PlanPickerScreen,
+  BuyOutright: BuyOutrightScreen,
+  Cart: CartScreen,
+  Apply: ApplyScreen,
+  ApplicationStatus: ApplicationStatusScreen,
+  Schedule: ScheduleScreen,
+  PayNow: PayNowScreen,
+  TopUp: TopUpScreen,
+  Transactions: TransactionsScreen,
+  Activity: ActivityScreen,
+  Order: OrderScreen,
+  VerifyIdentity: VerifyIdentityScreen,
+  VerifyBvn: VerifyBvnScreen,
+  KycRider: KycRiderScreen,
+  KycLevel1: KycLevel1Screen,
+  KycLevel2: KycLevel2Screen,
+  KycLevel3: KycLevel3Screen,
+  SignInActivity: SignInActivityScreen,
+  DeleteAccount: DeleteAccountScreen,
+};
 
-const ACTIVE_BNPL_PRODUCT_KEY = "@dandoev_bnpl_active_product";
+const MIN_SPLASH_MS = 900;
+/** Ask for the password or biometric again after the app has been in the background this long. */
+const RELOCK_AFTER_MS = 5 * 60_000;
 
-export type ScreenType =
-  | "Onboarding"
-  | "SignIn"
-  | "SignUp"
-  | "Dashboard"
-  | "Terms"
-  | "ProductDetail"
-  | "Kyc"
-  | "FundWallet"
-  | "Notifications"
-  | "ReportFault"
-  | "BnplApplication"
-  | "Cart";
+type Root = { route: RouteName; params?: any; /** screens to reopen after the app was closed in the background */ stack?: { name: RouteName; params: unknown }[] | null };
 
 function App() {
-  const { width: viewportWidth, height: viewportHeight } =
-    useWindowDimensions();
-  const [currentScreen, setCurrentScreen] = useState<ScreenType>("Onboarding");
-  // Overview is the landing page after authentication; Shop remains one tap away.
-  const [currentTab, setCurrentTab] = useState<TabType>("home");
-  const [selectedProduct, setSelectedProduct] = useState<DemoProduct | null>(
-    null,
-  );
-  const [bnplResumeStep, setBnplResumeStep] = useState<number | null>(null);
-  const [bnplIdentity, setBnplIdentity] = useState({ nin: "", bvn: "", phone: "" });
-  const [prevScreenBeforeDetail, setPrevScreenBeforeDetail] =
-    useState<ScreenType>("Dashboard");
-  const [token, setToken] = useState<string | null>(null);
-  const [isSplashVisible, setIsSplashVisible] = useState(true);
-  const [sessionRestoring, setSessionRestoring] = useState(true);
-  const [cartItems, setCartItems] = useState<MobileCartItem[]>([]);
+  const c = useTheme();
+  const [root, setRoot] = useState<Root | null>(null);
+  const [rootKey, setRootKey] = useState(0);
+  const [splashDone, setSplashDone] = useState(false);
+  const [locked, setLocked] = useState(false);
+  const backgroundedAt = useRef<number | null>(null);
+  const navHandle = useRef<NavHandle | null>(null);
+  const [routes, setRoutes] = useState<RouteName[]>([]);
+  // Set when a notification is tapped; Activity opens once the customer is signed in and unlocked.
+  const [openActivity, setOpenActivity] = useState(false);
 
-  useEffect(() => {
-    readCart().then(setCartItems).catch(() => setCartItems([]));
+  usePushNotifications();
+
+  const [fontsLoaded] = useFonts({ InterTight_400Regular, InterTight_500Medium, InterTight_600SemiBold, InterTight_700Bold });
+
+  const goTo = useCallback((next: Root) => {
+    setRoot(next);
+    setRootKey(k => k + 1);
   }, []);
 
-  useEffect(() => {
-    if (Platform.OS !== 'web' || !token || typeof window === 'undefined') return;
-    const reference = new URLSearchParams(window.location.search).get('payment_reference');
-    if (!reference) return;
-    window.history.replaceState({}, '', window.location.pathname);
-    const saved = window.localStorage.getItem('dandoev.pendingCartPayment');
-    let pending: { reference?: string; cartCheckout?: boolean } | null = null;
-    try { pending = saved ? JSON.parse(saved) : null; } catch { /* invalid old session */ }
-    if (pending?.reference !== reference) {
-      window.alert('Open your orders to check this payment.');
-      return;
-    }
-    MobileApi.verifyPayment(reference, token).then((result) => {
-      if (result.data.status === 'success') {
-        window.localStorage.removeItem('dandoev.pendingCartPayment');
-        if (pending?.cartCheckout) { clearCart().then(() => setCartItems([])); }
-        window.alert('Payment confirmed. Your order has been placed successfully.');
-      } else {
-        window.alert('Your order remains pending until Paystack confirms payment.');
-      }
-    }).catch(() => window.alert('We could not confirm the payment yet. Please check your orders before trying again.'));
-  }, [token]);
-
-  const handleNotificationTap = useCallback(() => {
-    if (token) {
-      setCurrentScreen("Notifications");
-    }
-  }, [token]);
-
-  // Register the device for native push delivery and route notification taps
-  // into the same notification drawer used by the in-app bell.
-  usePushNotifications(handleNotificationTap);
-
-  const [fontsLoaded] = useFonts({
-    Inter_400Regular,
-    Inter_500Medium,
-    Inter_600SemiBold,
-    PlusJakartaSans_700Bold,
-    PlusJakartaSans_800ExtraBold,
-  });
-
-  // Restore persistent session on launch
-  useEffect(() => {
-    async function restoreSession() {
-      try {
-        const {
-          data: { session },
-        } = await supabase.auth.getSession();
-        if (session?.access_token) {
-          setToken(session.access_token);
-          await AsyncStorage.setItem(TOKEN_STORAGE_KEY, session.access_token);
-          setCurrentTab("home");
-          setCurrentScreen("Dashboard");
-          MobileApi.getProfile(session.access_token).catch(() => {});
-          return;
-        }
-
-        const storedToken = await AsyncStorage.getItem(TOKEN_STORAGE_KEY);
-        if (storedToken) {
-          setToken(storedToken);
-          setCurrentTab("home");
-          setCurrentScreen("Dashboard");
-          MobileApi.getProfile(storedToken).catch(() => {});
-          return;
-        }
-      } catch (err) {
-        console.warn("Session restoration skipped:", err);
-      } finally {
-        setSessionRestoring(false);
-      }
-    }
-    restoreSession();
-  }, []);
-
-  useEffect(() => {
-    const { data } = supabase.auth.onAuthStateChange((_event, session) => {
-      if (session?.access_token) updateToken(session.access_token);
-    });
-    return () => data.subscription.unsubscribe();
-  }, []);
-
-  useEffect(() => {
-    if (!token) return;
-    const subscription = AppState.addEventListener("change", (state) => {
-      if (state === "active") MobileApi.getProfile(token).catch(() => {});
-    });
-    return () => subscription.remove();
-  }, [token]);
-
-  useEffect(() => {
-    // Splash screen timer
-    const timer = setTimeout(() => {
-      setIsSplashVisible(false);
-    }, 2200);
-    return () => clearTimeout(timer);
-  }, []);
-
-  const updateToken = (newToken: string | null) => {
-    setToken(newToken);
-    if (newToken) {
-      AsyncStorage.setItem(TOKEN_STORAGE_KEY, newToken).catch(() => {});
-    } else {
-      AsyncStorage.removeItem(TOKEN_STORAGE_KEY).catch(() => {});
-    }
-  };
-
-  const navigateTo = (screen: ScreenType) => {
-    setCurrentScreen(screen);
-    if (screen === "Dashboard") {
-      setCurrentTab("home");
-    }
-  };
-
-  const handleOpenProductDetail = (product: DemoProduct) => {
-    setSelectedProduct(product);
-    setPrevScreenBeforeDetail(currentScreen);
-    setCurrentScreen("ProductDetail");
-  };
-
-  const handleLogout = async () => {
-    updateToken(null);
-    await supabase.auth.signOut().catch(() => {});
-    setCurrentScreen("SignIn");
-  };
-
-  useEffect(() => {
-    if (Platform.OS !== "android") return;
-    const back = BackHandler.addEventListener("hardwareBackPress", () => {
-      if (currentScreen === "Dashboard") {
-        if (currentTab !== "home") setCurrentTab("home");
-        return true;
-      }
-      if (currentScreen === "ProductDetail") setCurrentScreen(prevScreenBeforeDetail);
-      else if (currentScreen === "BnplApplication") setCurrentScreen("ProductDetail");
-      else if (currentScreen === "Kyc") setCurrentScreen(selectedProduct ? "BnplApplication" : "Dashboard");
-      else if (currentScreen === "SignUp") setCurrentScreen("SignIn");
-      else if (currentScreen === "Terms") setCurrentScreen(token ? "Dashboard" : "SignUp");
-      else if (currentScreen !== "Onboarding" && currentScreen !== "SignIn") setCurrentScreen("Dashboard");
+  /** A password-reset link signs in and opens "Set a new password". */
+  const openLink = useCallback(async (url: string | null): Promise<boolean> => {
+    const result = await handleAuthLink(url);
+    if (result?.kind === 'recovery') {
+      setLocked(false); // the emailed link already proves who this is
+      goTo({ route: 'SetNewPassword', params: { email: result.email ?? undefined } });
       return true;
-    });
-    return () => back.remove();
-  }, [currentScreen, currentTab, prevScreenBeforeDetail, selectedProduct, token]);
-
-  if (!fontsLoaded) {
-    return null;
-  }
-
-  if (isSplashVisible || sessionRestoring) {
-    return (
-      <>
-        <StatusBar barStyle="light-content" />
-        <SplashScreen />
-      </>
-    );
-  }
-
-  // Render Authenticated Tab Content
-  const renderAuthenticatedTab = () => {
-    switch (currentTab) {
-      case "home":
-        return (
-          <DashboardScreen
-            onSwitchTab={setCurrentTab}
-            token={token!}
-            onNavigateToNotifications={() => setCurrentScreen("Notifications")}
-            onNavigateToKyc={() => setCurrentScreen("Kyc")}
-            onSelectProduct={handleOpenProductDetail}
-            onResumeApplication={(product) => {
-              setSelectedProduct(product);
-              AsyncStorage.setItem(ACTIVE_BNPL_PRODUCT_KEY, product.id).catch(() => {});
-              setBnplIdentity({ nin: "", bvn: "", phone: "" });
-              setBnplResumeStep(null);
-              setCurrentScreen("BnplApplication");
-            }}
-          />
-        );
-      case "bikes":
-        return (
-          <BikesScreen
-            token={token}
-            onSelectProduct={handleOpenProductDetail}
-            cartCount={cartItems.reduce((count, item) => count + item.quantity, 0)}
-            onOpenCart={() => setCurrentScreen("Cart")}
-            onAddToCart={async (product) => {
-              setCartItems(await addToCart(product));
-              setCurrentScreen("Cart");
-            }}
-          />
-        );
-      case "loans":
-        return <LoansScreen token={token!} onFundWallet={() => setCurrentTab("wallet")} />;
-      case "wallet":
-        return (
-          <FundWalletScreen
-            token={token!}
-            onBack={() => setCurrentTab("home")}
-          />
-        );
-      case "profile":
-        return (
-          <ProfileScreen
-            token={token!}
-            onLogout={handleLogout}
-            onNavigateToTerms={() => setCurrentScreen("Terms")}
-            onNavigateToKyc={() => setCurrentScreen("Kyc")}
-            onNavigateToFault={() => setCurrentScreen("ReportFault")}
-          />
-        );
-      default:
-        return (
-          <DashboardScreen
-            onSwitchTab={setCurrentTab}
-            token={token!}
-            onNavigateToNotifications={() => setCurrentScreen("Notifications")}
-            onNavigateToKyc={() => setCurrentScreen("Kyc")}
-            onSelectProduct={handleOpenProductDetail}
-          />
-        );
     }
-  };
+    if (result?.kind === 'error') Alert.alert('Link not valid', result.message);
+    return false;
+  }, [goTo]);
+
+  useEffect(() => {
+    const t = setTimeout(() => setSplashDone(true), MIN_SPLASH_MS);
+    loadLoanTerms(); // Admin → Loan Settings; ready long before the shop is shown
+
+    (async () => {
+      // Drafts and open screens from before the phone closed the app in the background.
+      await loadResumeState();
+      if (await openLink(await Linking.getInitialURL())) return;
+      const { data } = await supabase.auth.getSession();
+      // Every time the app is opened while signed in: password or fingerprint / Face ID.
+      if (data.session) setLocked(true);
+      // A returning customer who signed out goes straight to sign in, with their number filled in.
+      setRoot({
+        route: data.session ? 'Main' : (await rememberedUser()) ? 'SignIn' : 'Welcome',
+        // Back where they were (behind the lock screen when signed in).
+        stack: restoredNavStack(!!data.session),
+      });
+    })();
+
+    const linkSub = Linking.addEventListener('url', ({ url }) => { openLink(url); });
+
+    // When the session ends (signed out here or elsewhere, token revoked), leave the signed-in app.
+    const { data: auth } = supabase.auth.onAuthStateChange(event => {
+      if (event === 'SIGNED_OUT') {
+        setLocked(false);
+        clearResumeState(); // nothing from their session stays on the phone
+        goTo({ route: takeSignedOutRoute() });
+      }
+    });
+
+    // A tapped notification: one that opened the app from closed, or one tapped while it was running.
+    Notifications.getLastNotificationResponseAsync().then(response => {
+      if (!response) return;
+      setOpenActivity(true);
+      Notifications.clearLastNotificationResponseAsync().catch(() => {});
+    }).catch(() => {});
+    const tapSub = Notifications.addNotificationResponseReceivedListener(() => setOpenActivity(true));
+
+    const appSub = AppState.addEventListener('change', async state => {
+      if (state === 'background') backgroundedAt.current = Date.now();
+      if (state === 'active' && backgroundedAt.current) {
+        const away = Date.now() - backgroundedAt.current;
+        backgroundedAt.current = null;
+        if (away < RELOCK_AFTER_MS) return;
+        const { data } = await supabase.auth.getSession();
+        if (data.session) setLocked(true);
+      }
+    });
+
+    return () => { clearTimeout(t); linkSub.remove(); auth.subscription.unsubscribe(); appSub.remove(); tapSub.remove(); };
+  }, [openLink, goTo]);
+
+  // Waits while locked or signed out; fires once the signed-in app is showing.
+  useEffect(() => {
+    if (!openActivity || locked || !routes.includes('Main')) return;
+    setOpenActivity(false);
+    if (routes[routes.length - 1] !== 'Activity') navHandle.current?.nav.push('Activity');
+  }, [openActivity, locked, routes]);
+
+  if (!fontsLoaded || !root || !splashDone) {
+    return <SplashScreen />;
+  }
 
   return (
-    <AppErrorBoundary>
-      <SafeAreaProvider>
-      <SafeAreaView style={styles.safeArea} edges={["top", "bottom"]}>
-        <StatusBar
-          barStyle={
-            ["Onboarding", "SignIn", "SignUp"].includes(currentScreen)
-              ? "light-content"
-              : "dark-content"
-          }
-        />
-        <View
-          style={[
-            styles.webFrame,
-            viewportWidth >= 768 && {
-              maxWidth: 860,
-              ...(Platform.OS === "web"
-                ? { maxHeight: Math.max(0, viewportHeight - 48) }
-                : {}),
-            },
-          ]}
-        >
-          {/* Onboarding Screen */}
-          {currentScreen === "Onboarding" && (
-            <OnboardingScreen
-              onComplete={() => setCurrentScreen("SignIn")}
-              navigateTo={navigateTo}
-            />
-          )}
-
-          {/* Auth & Static Screens */}
-          {currentScreen === "SignIn" && (
-            <SignInScreen navigateTo={navigateTo} setToken={updateToken} />
-          )}
-          {currentScreen === "SignUp" && (
-            <SignUpScreen navigateTo={navigateTo} setToken={updateToken} />
-          )}
-          {currentScreen === "Terms" && (
-            <TermsScreen
-              onBack={() => navigateTo(token ? "Dashboard" : "SignUp")}
-            />
-          )}
-
-          {/* Dedicated Full Product Detail Page */}
-          {currentScreen === "ProductDetail" && selectedProduct && (
-            <ProductDetailScreen
-              product={selectedProduct}
-              token={token!}
-              onBack={() => setCurrentScreen(prevScreenBeforeDetail)}
-              onAddToCart={async (product) => {
-                const updatedCart = await addToCart(product);
-                setCartItems(updatedCart);
-                setCurrentScreen("Cart");
-              }}
-              cartItems={cartItems}
-              cartCheckout={prevScreenBeforeDetail === "Cart"}
-              onCartPurchaseComplete={() => { clearCart(); setCartItems([]); }}
-              onApplyBNPL={(prod, _tenure) => {
-                setSelectedProduct(prod);
-                AsyncStorage.setItem(ACTIVE_BNPL_PRODUCT_KEY, prod.id).catch(() => {});
-                setBnplIdentity({ nin: "", bvn: "", phone: "" });
-                setBnplResumeStep(0);
-                setCurrentScreen("BnplApplication");
-              }}
-            />
-          )}
-
-          {currentScreen === "Cart" && (
-            <CartScreen
-              onBack={() => setCurrentTab("bikes")}
-              onCheckout={(items) => {
-                setCartItems(items);
-                setSelectedProduct(items[0]?.product || null);
-                setPrevScreenBeforeDetail("Cart");
-                setCurrentScreen("ProductDetail");
-              }}
-            />
-          )}
-
-          {/* 3-Step KYC Userflow */}
-          {currentScreen === "Kyc" && (
-            <KycScreen
-              token={token!}
-              contactPhone={bnplIdentity.phone}
-              onBack={() =>
-                selectedProduct
-                  ? setCurrentScreen("BnplApplication")
-                  : setCurrentScreen("Dashboard")
-              }
-              onKycComplete={async () => {
-                if (selectedProduct) {
-                  setBnplResumeStep(1);
-                  setCurrentScreen("BnplApplication");
-                } else {
-                  // Product context can be lost when the app is updated or
-                  // restarted while KYC is still in progress. Restore it
-                  // before routing back to the application form.
-                  try {
-                    const productId = await AsyncStorage.getItem(ACTIVE_BNPL_PRODUCT_KEY);
-                    const products = await getLiveBikes();
-                    const product = products.find((item) => item.id === productId);
-                    if (product) {
-                      setSelectedProduct(product);
-                      setBnplResumeStep(1);
-                      setCurrentScreen("BnplApplication");
-                      return;
-                    }
-                  } catch {}
-                  setCurrentScreen("Dashboard");
-                }
-              }}
-            />
-          )}
-
-          {currentScreen === "BnplApplication" && selectedProduct && token && (
-            <BnplApplicationScreen
-              token={token}
-              product={selectedProduct}
-              resumeStep={bnplResumeStep}
-              initialIdentity={bnplIdentity}
-              onRequestKyc={(identity) => {
-                setBnplIdentity(identity);
-                setBnplResumeStep(1);
-                setCurrentScreen("Kyc");
-              }}
-              onBack={() => setCurrentScreen("Dashboard")}
-              onComplete={() => {
-                // The application has been submitted. Clear the in-progress
-                // product/KYC context so later KYC actions cannot reopen the
-                // completed BNPL form or show "Continue to BNPL application".
-                setSelectedProduct(null);
-                setBnplResumeStep(null);
-                setBnplIdentity({ nin: "", bvn: "", phone: "" });
-                setCurrentScreen("Dashboard");
-              }}
-            />
-          )}
-
-          {/* Comprehensive Fund Wallet Userflow */}
-          {currentScreen === "FundWallet" && (
-            <FundWalletScreen
-              token={token!}
-              onBack={() => setCurrentScreen("Dashboard")}
-            />
-          )}
-
-          {/* Notifications Screen */}
-          {currentScreen === "Notifications" && (
-            <NotificationsScreen
-              token={token}
-              onBack={() => setCurrentScreen("Dashboard")}
-            />
-          )}
-
-          {currentScreen === "ReportFault" && token && (
-            <ReportFaultScreen token={token} onBack={() => setCurrentScreen("Dashboard")} />
-          )}
-
-          {/* Authenticated Dashboard Shell with Docked Bottom Navbar */}
-          {currentScreen === "Dashboard" && (
-            <View style={styles.dashboardShell}>
-              <View style={styles.tabContent}>{renderAuthenticatedTab()}</View>
-              <BottomNavBar
-                currentTab={currentTab}
-                onSelectTab={setCurrentTab}
-              />
-            </View>
-          )}
+    <View style={{ flex: 1, backgroundColor: c.paper }}>
+      <Navigator
+        key={rootKey}
+        initial={root.route}
+        initialParams={root.params}
+        initialStack={root.stack}
+        screens={SCREENS}
+        handle={navHandle}
+        onChange={setRoutes}
+        onStackChange={stack => saveNavStack(stack, !isSignedOutRoute(stack[0]?.name))}
+      />
+      {locked ? (
+        <View style={{ position: 'absolute', top: 0, left: 0, right: 0, bottom: 0 }}>
+          <LockScreen
+            onUnlock={() => setLocked(false)}
+            onSwitchAccount={async () => { await forgetUser(); signOutTo('SignIn'); }}
+          />
         </View>
-      </SafeAreaView>
-      </SafeAreaProvider>
-    </AppErrorBoundary>
+      ) : null}
+    </View>
   );
 }
 
-export default Sentry.wrap(App);
-
-const styles = StyleSheet.create({
-  safeArea: {
-    flex: 1,
-    backgroundColor: "#0A154F",
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  webFrame: {
-    flex: 1,
-    width: "100%",
-    maxWidth: Platform.OS === "web" ? 480 : "100%",
-    backgroundColor: "#F6F7FC",
-    overflow: "hidden",
-    ...(Platform.OS === "web"
-      ? {
-          height: "100%",
-          maxHeight: 900,
-          borderRadius: 24,
-          shadowColor: "#000",
-          shadowOffset: { width: 0, height: 10 },
-          shadowOpacity: 0.1,
-          shadowRadius: 20,
-          elevation: 8,
-        }
-      : {}),
-  },
-  dashboardShell: {
-    flex: 1,
-    backgroundColor: "#F6F7FC",
-    justifyContent: "space-between",
-  },
-  tabContent: {
-    flex: 1,
-  },
-});
+/** Safe-area insets (notch, status bar, home indicator) for every screen. */
+export default function Root() {
+  return (
+    <SafeAreaProvider>
+      <App />
+    </SafeAreaProvider>
+  );
+}

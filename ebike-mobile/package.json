@@ -1,54 +1,41 @@
 {
   "name": "ebike-mobile",
-  "version": "1.1.2",
+  "version": "1.0.0",
   "main": "index.ts",
   "scripts": {
     "start": "expo start",
     "android": "expo start --android",
     "ios": "expo start --ios",
-    "web": "expo start --web",
-    "build": "expo export --platform web && node scripts/post-export.js",
-    "export:web": "expo export --platform web && node scripts/post-export.js",
-    "build:ios": "eas build --platform ios --profile production",
-    "build:android": "eas build --platform android --profile production",
-    "submit:ios": "eas submit --platform ios",
-    "submit:android": "eas submit --platform android"
+    "web": "expo start --web"
   },
   "dependencies": {
-    "@expo-google-fonts/inter": "^0.4.2",
-    "@expo-google-fonts/plus-jakarta-sans": "^0.4.2",
+    "@expo-google-fonts/inter-tight": "^0.4.2",
     "@react-native-async-storage/async-storage": "2.2.0",
-    "@sentry/react-native": "~8.37.0",
     "@supabase/supabase-js": "^2.45.4",
-    "expo": "^58.0.0",
-    "expo-clipboard": "~58.0.4",
-    "expo-constants": "~58.0.16",
-    "expo-device": "~58.0.5",
-    "expo-document-picker": "~58.0.5",
-    "expo-font": "~58.0.12",
-    "expo-notifications": "~58.1.9",
-    "expo-splash-screen": "~58.0.14",
-    "expo-status-bar": "~58.0.5",
-    "expo-updates": "~58.0.22",
-    "expo-web-browser": "~58.1.0",
+    "expo": "~55.0.32",
+    "expo-clipboard": "~55.0.17",
+    "expo-constants": "~55.0.17",
+    "expo-device": "~55.0.21",
+    "expo-font": "~55.0.8",
+    "expo-image-picker": "~55.0.24",
+    "expo-local-authentication": "~55.0.18",
+    "expo-location": "~55.1.15",
+    "expo-notifications": "~55.0.27",
+    "expo-print": "~55.0.19",
+    "expo-secure-store": "~55.0.18",
+    "expo-sharing": "~55.0.25",
+    "expo-status-bar": "~55.0.6",
+    "expo-web-browser": "~55.0.20",
     "lucide-react-native": "^1.7.0",
-    "react": "19.3.0",
-    "react-dom": "19.3.0",
-    "react-native": "0.88.1",
-    "react-native-safe-area-context": "~5.11.1",
-    "react-native-svg": "15.16.0",
-    "react-native-url-polyfill": "^2.0.0",
-    "react-native-web": "^0.21.4",
-    "react-native-webview": "14.0.1"
+    "react": "19.2.0",
+    "react-native": "0.83.10",
+    "react-native-safe-area-context": "~5.6.2",
+    "react-native-svg": "15.15.3",
+    "react-native-url-polyfill": "^2.0.0"
   },
   "devDependencies": {
-    "@types/react": "~19.3.0",
-    "typescript": "~6.0.3"
-  },
-  "overrides": {
-    "glob": "14.0.7",
-    "minimatch": "11.0.9",
-    "picomatch@2.3.1": "2.3.2"
+    "@types/react": "~19.2.2",
+    "typescript": "~5.9.2"
   },
   "private": true
 }

@@ -13,6 +13,7 @@ import LoanSettingsPanel from '@/components/admin/LoanSettingsPanel';
 import InvoiceSettingsPanel from '@/components/admin/InvoiceSettingsPanel';
 import RecordsPanel from '@/components/admin/RecordsPanel';
 import MonoAccountsPanel from '@/components/admin/MonoAccountsPanel';
+import MonoProfile from '@/components/admin/MonoProfile';
 import { ACCOUNT_ACTION_ROLES, canSee, isStaffRole, ROLE_LABEL, type StaffRole } from '@/lib/admin-access';
 import AccountActionModal from '@/components/admin/AccountActionModal';
 import StaffRolesPanel from '@/components/admin/StaffRolesPanel';
@@ -69,6 +70,7 @@ export default function AdminDashboard() {
     const [approveLoanId, setApproveLoanId] = useState<string | null>(null);
     // Reset KYC / delete account on a customer (super admin and logistics admin).
     const [accountAction, setAccountAction] = useState<{ userId: string; action: 'reset_kyc' | 'delete' } | null>(null);
+    const [monoUser, setMonoUser] = useState<{ id: string; name: string } | null>(null);
     const visibleLoans = (() => {
         const f = APP_FILTERS.find(x => x.label === appFilter);
         return f?.statuses ? loans.filter(l => (f.statuses as readonly string[]).includes(l.status)) : loans;
@@ -785,6 +787,20 @@ export default function AdminDashboard() {
                         showMonoProfile={staff?.role === 'super_admin'}
                         onAccountAction={staff && (ACCOUNT_ACTION_ROLES as string[]).includes(staff.role) ? (userId, action) => setAccountAction({ userId, action }) : undefined} />
                 )}
+                {monoUser && (
+                    <div role="dialog" aria-modal="true" onClick={() => setMonoUser(null)} style={{ position: 'fixed', inset: 0, background: 'rgba(15,15,30,0.45)', zIndex: 60, display: 'flex', justifyContent: 'flex-end' }}>
+                        <div onClick={(e) => e.stopPropagation()} style={{ width: 'min(640px, 100%)', height: '100%', overflowY: 'auto', background: 'var(--white)', padding: 'var(--space-6)', boxShadow: '-8px 0 30px rgba(0,0,0,0.12)' }}>
+                            <div className="flex items-start justify-between" style={{ marginBottom: '1.25rem' }}>
+                                <div>
+                                    <div style={{ fontSize: 'var(--text-xs)', color: 'var(--gray-500)' }}>Everything Mono holds (super admin)</div>
+                                    <h2 style={{ fontSize: 'var(--text-xl)', fontWeight: 800 }}>{monoUser.name || 'Customer'}</h2>
+                                </div>
+                                <button className="btn btn-ghost btn-sm" onClick={() => setMonoUser(null)} aria-label="Close"><X size={18} /></button>
+                            </div>
+                            <MonoProfile userId={monoUser.id} />
+                        </div>
+                    </div>
+                )}
                 {accountAction && (
                     <AccountActionModal userId={accountAction.userId} action={accountAction.action} onClose={() => setAccountAction(null)}
                         onDone={async () => {
@@ -990,10 +1006,15 @@ export default function AdminDashboard() {
                                         <tr key={bike.id}>
                                             <td>
                                                 <div className="flex items-center gap-3">
-                                                    <div style={{ width: '40px', height: '40px', borderRadius: 'var(--radius-lg)', background: 'var(--gray-100)', display: 'flex', alignItems: 'center', justifyContent: 'center' }}><Bike size={18} color='var(--primary)' /></div>
+                                                    <button type="button" onClick={() => { setSelectedBike(bike); setIsModalOpen(true); }} title={bike.images?.length ? 'Change photos' : 'Add a photo'}
+                                                        style={{ width: '56px', height: '44px', borderRadius: 'var(--radius-lg)', background: 'var(--gray-100)', display: 'flex', alignItems: 'center', justifyContent: 'center', overflow: 'hidden', border: bike.images?.length ? 'none' : '1px dashed var(--gray-300)', cursor: 'pointer', padding: 0, flexShrink: 0 }}>
+                                                        {/* eslint-disable-next-line @next/next/no-img-element */}
+                                                        {bike.images?.[0] ? <img src={bike.images[0]} alt={bike.name} style={{ width: '100%', height: '100%', objectFit: 'contain' }} /> : <Bike size={18} color='var(--primary)' />}
+                                                    </button>
                                                     <div>
                                                         <div style={{ fontWeight: 600 }}>{bike.name}</div>
                                                         <div style={{ fontSize: 'var(--text-xs)', color: 'var(--gray-500)' }}>{bike.brand} {bike.model}</div>
+                                                        {!bike.images?.length && <div style={{ fontSize: 'var(--text-xs)', color: 'var(--warning)' }}>No photo yet</div>}
                                                     </div>
                                                 </div>
                                             </td>
@@ -1005,6 +1026,7 @@ export default function AdminDashboard() {
                                             <td>
                                                 <div className="flex gap-1">
                                                     <button onClick={() => { setSelectedBike(bike); setIsModalOpen(true); }} className="btn btn-ghost btn-sm" style={{ fontSize: 'var(--text-xs)' }}>Edit</button>
+                                                    <button onClick={() => { setSelectedBike(bike); setIsModalOpen(true); }} className="btn btn-ghost btn-sm" style={{ fontSize: 'var(--text-xs)' }}>Photos ({bike.images?.length ?? 0})</button>
                                                     <button onClick={async () => {
                                                         if (confirm('Are you sure you want to delete this bike?')) {
                                                             await fetch(`/api/admin/bikes/${bike.id}`, { method: 'DELETE' });
@@ -1215,6 +1237,7 @@ export default function AdminDashboard() {
                                             <td>
                                                 {staff && (ACCOUNT_ACTION_ROLES as string[]).includes(staff.role) && u.role === 'customer' ? (
                                                     <div className="flex" style={{ gap: 4 }}>
+                                                        {staff.role === 'super_admin' && <button className="btn btn-ghost btn-sm" style={{ fontSize: 'var(--text-xs)' }} onClick={() => setMonoUser({ id: u.id, name: `${u.firstName} ${u.lastName}`.trim() })}>Mono data</button>}
                                                         <button className="btn btn-ghost btn-sm" style={{ fontSize: 'var(--text-xs)' }} onClick={() => setAccountAction({ userId: u.id, action: 'reset_kyc' })}>Reset KYC</button>
                                                         <button className="btn btn-ghost btn-sm" style={{ fontSize: 'var(--text-xs)', color: 'var(--danger)' }} onClick={() => setAccountAction({ userId: u.id, action: 'delete' })}>Delete</button>
                                                     </div>
@@ -1989,7 +2012,7 @@ export default function AdminDashboard() {
                 {isModalOpen && (
                     <BikeModal 
                         bike={selectedBike} 
-                        onClose={() => { setIsModalOpen(false); setSelectedBike(null); }} 
+                        onClose={() => { setIsModalOpen(false); setSelectedBike(null); fetchBikes(); }} 
                         onSave={() => { setIsModalOpen(false); setSelectedBike(null); fetchBikes(); }} 
                     />
                 )}

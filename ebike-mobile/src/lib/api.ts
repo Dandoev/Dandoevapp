@@ -27,7 +27,8 @@ type Options = { method?: 'GET' | 'POST' | 'PATCH' | 'DELETE'; body?: unknown; a
  * or with `offline: true` when the request never reached the server.
  */
 export async function api<T = any>(path: string, opts: Options = {}): Promise<T> {
-  const headers: Record<string, string> = { 'User-Agent': userAgent };
+  // X-Kyc-Steps: this build has guarantors as KYC step 6 (older builds add them when applying).
+  const headers: Record<string, string> = { 'User-Agent': userAgent, 'X-Kyc-Steps': '6' };
   if (opts.auth !== false) {
     const token = await accessToken();
     if (!token) throw new ApiError('Your session has ended. Please sign in again.', 401);

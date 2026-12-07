@@ -7,6 +7,7 @@ import { Select, STATES } from '../components/Select';
 import { useTheme } from '../theme';
 import { useNav, useParams } from '../navigation';
 import { api } from '../lib/api';
+import { openPaystackCheckout } from '../lib/paystackCheckout';
 import { supabase } from '../lib/supabase';
 import { BNPL, outrightDeliveryFee } from '../lib/bnpl';
 import { naira } from '../lib/format';
@@ -91,7 +92,8 @@ export default function BuyOutrightScreen() {
       setReference(pay.data.reference);
       setUrl(pay.data.authorizationUrl);
       setStage('waiting');
-      await Linking.openURL(pay.data.authorizationUrl);
+      await openPaystackCheckout(pay.data.authorizationUrl);
+      verify(true); // closed the checkout: check straight away
     } catch (e: any) {
       Alert.alert("Couldn't start the payment", e.message);
     } finally {
@@ -158,7 +160,7 @@ export default function BuyOutrightScreen() {
         scroll
         topBar={<TopBar title="Outright payment" onBack={nav.back} />}
         footer={stage === 'waiting'
-          ? <><Button title="I've paid" onPress={() => verify()} loading={busy} /><Button variant="text" icon={ExternalLink} title="Open checkout again" onPress={() => url && Linking.openURL(url)} /></>
+          ? <><Button title="I've paid" onPress={() => verify()} loading={busy} /><Button variant="text" icon={ExternalLink} title="Open checkout again" onPress={() => url && openPaystackCheckout(url).then(() => verify(true))} /></>
           : <Button title={delivery === 'home' && !form.state ? 'Continue' : `Pay ${naira(total)}`} onPress={pay} loading={busy} />}
       >
         <Pad>

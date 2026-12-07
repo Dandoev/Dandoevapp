@@ -5,6 +5,7 @@ import { Button, Card, Hairline, Note, Pad, Row, Screen, StatusHeader, T, TopBar
 import { useTheme } from '../theme';
 import { useNav, useParams } from '../navigation';
 import { api } from '../lib/api';
+import { openPaystackCheckout } from '../lib/paystackCheckout';
 import { dayMonthYear, naira, shortDate, time } from '../lib/format';
 
 type Stage = 'review' | 'waiting' | 'success' | 'failed';
@@ -35,7 +36,7 @@ export default function PayNowScreen() {
       setReference(res.data.reference);
       setUrl(res.data.authorizationUrl);
       setStage('waiting');
-      await Linking.openURL(res.data.authorizationUrl);
+      await openPaystackCheckout(res.data.authorizationUrl);
     } catch (e: any) {
       Alert.alert("Couldn't start the payment", e.message);
     } finally {
@@ -94,7 +95,7 @@ export default function PayNowScreen() {
       topBar={<TopBar title="Pay now" onClose={nav.back} />}
       footer={stage === 'review'
         ? <Button title={`Pay ${naira(amount)}`} onPress={start} loading={busy} />
-        : <><Button title="I've paid" onPress={verify} loading={busy} /><Button variant="text" icon={ExternalLink} title="Open checkout again" onPress={() => url && Linking.openURL(url)} /></>}
+        : <><Button title="I've paid" onPress={verify} loading={busy} /><Button variant="text" icon={ExternalLink} title="Open checkout again" onPress={() => url && openPaystackCheckout(url)} /></>}
     >
       <Pad>
         <View style={{ alignItems: 'center', marginTop: 26 }}>

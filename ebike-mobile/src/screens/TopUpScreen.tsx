@@ -7,6 +7,7 @@ import { Button, Card, Note, Pad, Pill, Row, Screen, Skeleton, StatusHeader, STR
 import { font, useTheme } from '../theme';
 import { useNav, useParams } from '../navigation';
 import { api, ApiError } from '../lib/api';
+import { openPaystackCheckout } from '../lib/paystackCheckout';
 import { useAccount } from '../lib/account';
 import { dayMonthYear, naira, time } from '../lib/format';
 import type { FundingAccount } from '../lib/types';
@@ -86,7 +87,8 @@ export default function TopUpScreen() {
       });
       setCheckout({ url: res.data.authorizationUrl, reference: res.data.reference });
       setStage('waiting');
-      await Linking.openURL(res.data.authorizationUrl);
+      await openPaystackCheckout(res.data.authorizationUrl);
+      verify(true); // closed the checkout: check straight away
     } catch (e: any) {
       Alert.alert("Couldn't start the top‑up", e.message);
     } finally {
@@ -142,7 +144,7 @@ export default function TopUpScreen() {
   }
 
   const footer = stage === 'waiting'
-    ? <><Button title="I've paid" onPress={() => verify()} loading={busy} /><Button variant="text" icon={ExternalLink} title="Open checkout again" onPress={() => checkout && Linking.openURL(checkout.url)} /></>
+    ? <><Button title="I've paid" onPress={() => verify()} loading={busy} /><Button variant="text" icon={ExternalLink} title="Open checkout again" onPress={() => checkout && openPaystackCheckout(checkout.url).then(() => verify(true))} /></>
     : method === 'transfer' && transfer
       ? <Button title="I've sent the money" onPress={() => { clearDrafts('topup'); setStage('sent'); }} />
       : <Button title={amount >= MIN_TOPUP ? `Pay ${naira(amount)} by card` : 'Pay by card'} onPress={payByCard} loading={busy} disabled={amount < MIN_TOPUP} />;

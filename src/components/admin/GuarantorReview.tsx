@@ -1,6 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useState } from 'react';
+import DocThumb from './DocThumb';
 
 type G = {
     id: string; fullName: string; phone: string | null; email: string | null; relationship: string | null;
@@ -14,8 +15,8 @@ type Data = { guarantorsVerified: boolean; guarantors: G[]; mandate: { status: s
 const badge: Record<string, string> = { accepted: 'success', declined: 'danger', invited: 'warning', registered: 'info' };
 
 /** Guarantor answers, their IDs, and the customer's direct-debit status, on an application card. */
-export default function GuarantorReview({ loanId, onChange }: { loanId: string; onChange?: () => void }) {
-    const [open, setOpen] = useState(false);
+export default function GuarantorReview({ loanId, onChange, defaultOpen = false }: { loanId: string; onChange?: () => void; defaultOpen?: boolean }) {
+    const [open, setOpen] = useState(defaultOpen);
     const [data, setData] = useState<Data | null>(null);
     const [busy, setBusy] = useState(false);
 
@@ -66,12 +67,17 @@ export default function GuarantorReview({ loanId, onChange }: { loanId: string; 
                             <div className="flex items-center gap-2" style={{ flexWrap: 'wrap' }}>
                                 <span className={`badge badge-${badge[g.status] ?? 'info'}`}>{g.inviteExpired ? 'Link expired' : g.status}</span>
                                 {g.status === 'accepted' && <span className={`badge badge-${g.ninVerified ? 'success' : 'warning'}`} title={g.ninNameOnRecord ?? undefined}>{g.ninVerified ? `NIN ✓ ••${g.ninLast4 ?? ''}` : 'NIN not checked'}</span>}
-                                {g.addressProof && <a href={g.addressProof} target="_blank" rel="noreferrer" style={{ color: 'var(--primary)', fontWeight: 600 }}>Address proof{g.addressProofStatus ? ` (${g.addressProofStatus})` : ''}</a>}
-                                {g.workplaceProof && <a href={g.workplaceProof} target="_blank" rel="noreferrer" style={{ color: 'var(--primary)', fontWeight: 600 }}>Workplace proof</a>}
-                                {g.idDocument && <a href={g.idDocument} target="_blank" rel="noreferrer" style={{ color: 'var(--primary)', fontWeight: 600 }}>View ID</a>}
                                 {g.status === 'invited' && <button className="btn btn-outline btn-sm" disabled={busy} onClick={() => act({ action: 'resend', guarantorId: g.id }, 'Invite sent again.')}>Resend invite</button>}
                                 {g.inviteLink && <button className="btn btn-ghost btn-sm" onClick={() => navigator.clipboard.writeText(g.inviteLink!).then(() => alert('Link copied.'))}>Copy link</button>}
                             </div>
+                            {(g.photo || g.addressProof || g.workplaceProof || g.idDocument) && (
+                                <div className="flex" style={{ gap: '0.75rem', flexWrap: 'wrap', width: '100%' }}>
+                                    {g.photo && <DocThumb url={g.photo} label="Photo" size={76} />}
+                                    {g.addressProof && <DocThumb url={g.addressProof} label={`Proof of address${g.addressProofStatus ? ` (${g.addressProofStatus})` : ''}`} size={76} />}
+                                    {g.workplaceProof && <DocThumb url={g.workplaceProof} label="Workplace proof" size={76} />}
+                                    {g.idDocument && <DocThumb url={g.idDocument} label="ID card" size={76} />}
+                                </div>
+                            )}
                         </div>
                     ))}
                     <div className="flex items-center justify-between" style={{ marginTop: '0.75rem', flexWrap: 'wrap', gap: '0.5rem' }}>

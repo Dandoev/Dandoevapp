@@ -6,6 +6,7 @@ import { Select, STATES } from '../components/Select';
 import { font, useTheme } from '../theme';
 import { useNav } from '../navigation';
 import { api } from '../lib/api';
+import { openPaystackCheckout } from '../lib/paystackCheckout';
 import { supabase } from '../lib/supabase';
 import { BNPL, outrightDeliveryFee } from '../lib/bnpl';
 import { clearCart, maxQtyFor, removeFromCart, syncCartWithStock, updateCartQty, useCart } from '../lib/cart';
@@ -112,7 +113,8 @@ export default function CartScreen() {
       setReference(pay.data.reference);
       setUrl(pay.data.authorizationUrl);
       setStage('waiting');
-      await Linking.openURL(pay.data.authorizationUrl);
+      await openPaystackCheckout(pay.data.authorizationUrl);
+      verify(true); // closed the checkout: check straight away
     } catch (e: any) {
       Alert.alert(e.code === 'NOT_ENOUGH_STOCK' || e.code === 'OUT_OF_STOCK' ? 'Not enough in stock' : "Couldn't start the payment", e.message);
     } finally {
@@ -207,7 +209,7 @@ export default function CartScreen() {
           stage === 'waiting' ? (
             <>
               <Button title="I've paid" onPress={() => verify()} loading={busy} />
-              <Button variant="text" icon={ExternalLink} title="Open checkout again" onPress={() => url && Linking.openURL(url)} />
+              <Button variant="text" icon={ExternalLink} title="Open checkout again" onPress={() => url && openPaystackCheckout(url).then(() => verify(true))} />
             </>
           ) : (
             <Button title={delivery === 'home' && !form.state ? 'Continue' : `Pay all ${naira(total)}`} onPress={payAll} loading={busy} />

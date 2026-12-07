@@ -8,6 +8,7 @@ import { useFocusEffect, useNav, useParams } from '../navigation';
 import { api } from '../lib/api';
 import { useAsync } from '../lib/useAsync';
 import { isKycDone, kycStepCounts, nextScreenFor } from '../lib/kycLimits';
+import { kycBike } from '../lib/kycBike';
 import type { KycProgress, StepState } from '../lib/types';
 
 const started = (s: StepState) => s === 'pending' || s === 'verified';
@@ -20,7 +21,8 @@ export default function VerifyIdentityScreen() {
   const c = useTheme();
   const nav = useNav();
   const params = useParams<'VerifyIdentity'>();
-  const bike = params?.bike;
+  // Opened from Home or Profile: the bike the rider picked for KYC earlier.
+  const bike = params?.bike ?? kycBike();
   const q = useAsync(() => api<{ data: KycProgress }>('/api/kyc/status').then(r => r.data));
   useFocusEffect(() => { if (q.data) q.reload(); });
   const k = q.data;

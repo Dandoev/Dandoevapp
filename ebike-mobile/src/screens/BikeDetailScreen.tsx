@@ -10,6 +10,7 @@ import { addToCart, useCart } from '../lib/cart';
 import { isBikeOutOfStock, stockBadgeText, useLiveBike } from '../lib/stockStream';
 import { naira } from '../lib/format';
 import { isKycDone, nextScreenFor } from '../lib/kycLimits';
+import { rememberKycBike } from '../lib/kycBike';
 import type { KycProgress } from '../lib/types';
 
 /** 3.7 Bike detail — stage, three key specs, live stock countdown, and payment selection: Buy Now, Pay Later or Outright Payment / Cart. */
@@ -30,6 +31,8 @@ export default function BikeDetailScreen() {
   const [justAdded, setJustAdded] = useState(false);
 
   const onBnpl = async () => {
+    // KYC is done for this bike: remember it so the rider can carry on later from Home.
+    rememberKycBike(bike);
     setCheckingKyc(true);
     try {
       const { data: kyc } = await api<{ data: KycProgress }>('/api/kyc/status');

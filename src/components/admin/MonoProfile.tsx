@@ -12,7 +12,45 @@ type Profile = {
     fetchedAt: string;
 };
 
-const nice = (k: string) => k.replace(/_/g, ' ').replace(/([a-z])([A-Z])/g, '$1 $2').replace(/^\w/, (c) => c.toUpperCase());
+const ACRONYMS: Record<string, string> = { nin: 'NIN', bvn: 'BVN', lga: 'LGA', dob: 'Date of birth', id: 'ID', phonenumber: 'Phone number' };
+const nice = (k: string) => k.replace(/_/g, ' ').replace(/([a-z])([A-Z])/g, '$1 $2').split(' ')
+    .map((w, i) => ACRONYMS[w.toLowerCase()] ?? (i === 0 ? w.charAt(0).toUpperCase() + w.slice(1).toLowerCase() : w.toLowerCase())).join(' ');
+
+/** "2026-12-06T19:05:07.777Z" → "6 Dec 2026, 8:05 pm"; a date-only value ("1990-05-01") → "1 May 1990". */
+const ISO = /^\d{4}-\d{2}-\d{2}(T\d{2}:\d{2}(:\d{2}(\.\d+)?)?(Z|[+-]\d{2}:?\d{2})?)?$/;
+function formatValue(v: unknown): string {
+    if (typeof v === 'boolean') return v ? 'Yes' : 'No';
+    if (typeof v === 'string' && ISO.test(v)) {
+        const d = new Date(v);
+        if (!isNaN(+d)) {
+            const dateOnly = !v.includes('T') || /T00:00(:00(\.0+)?)?(Z|\+00:?00)?$/.test(v);
+            return dateOnly
+                ? d.toLocaleDateString('en-NG', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' })
+                : d.toLocaleString('en-NG', { day: 'numeric', month: 'short', year: 'numeric', hour: 'numeric', minute: '2-digit' });
+        }
+    }
+    if (typeof v === 'string' && /^[a-z]+$/.test(v) && v.length > 2) return v.charAt(0).toUpperCase() + v.slice(1); // "nigeria" → "Nigeria"
+    return String(v);
+}
+
+/** Identity documents ({ id/type: "nin", number }) become their own rows: "NIN  46547787609". */
+function identityRows(list: unknown[]): [string, string][] | null {
+    const rows = list.map((x) => {
+        if (!x || typeof x !== 'object') return null;
+        const o = x as Record<string, unknown>;
+        const kind = String(o.type ?? o.id ?? o.name ?? '').trim();
+        const num = o.number ?? o.value;
+        return kind && num != null ? [ACRONYMS[kind.toLowerCase()] ?? kind.toUpperCase(), String(num)] as [string, string] : null;
+    });
+    return rows.every(Boolean) ? (rows as [string, string][]) : null;
+}
+
+const RowLine = ({ k, v }: { k: string; v: string }) => (
+    <div className="flex justify-between" style={{ gap: '1rem', padding: '0.3rem 0', borderBottom: '1px solid var(--gray-100)', fontSize: 'var(--text-sm)' }}>
+        <span style={{ color: 'var(--gray-500)' }}>{k}</span>
+        <span style={{ fontWeight: 600, textAlign: 'right', wordBreak: 'break-word' }}>{v}</span>
+    </div>
+);
 const isPicture = (k: string, v: unknown) => typeof v === 'string' && (/^data:image\//.test(v) || (/photo|image|picture|selfie/i.test(k) && (v.length > 500 || /^https?:\/\//.test(v))));
 const pictureSrc = (v: string) => (/^(data:|https?:)/.test(v) ? v : `data:image/jpeg;base64,${v}`);
 
@@ -34,13 +72,19 @@ function Fields({ obj, depth = 0 }: { obj: Record<string, unknown>; depth?: numb
                         <Fields obj={v as Record<string, unknown>} depth={depth + 1} />
                     </div>
                 );
-                const text = Array.isArray(v) ? v.map((x) => (typeof x === 'object' ? JSON.stringify(x) : String(x))).join(', ') : String(v);
-                return (
-                    <div key={k} className="flex justify-between" style={{ gap: '1rem', padding: '0.3rem 0', borderBottom: '1px solid var(--gray-100)', fontSize: 'var(--text-sm)' }}>
-                        <span style={{ color: 'var(--gray-500)' }}>{nice(k)}</span>
-                        <span style={{ fontWeight: 600, textAlign: 'right', wordBreak: 'break-word' }}>{text}</span>
-                    </div>
-                );
+                if (Array.isArray(v)) {
+                    if (v.length === 0) return null; // nothing to show
+                    const ids = identityRows(v);
+                    if (ids) return <div key={k}>{ids.map(([label, num], i) => <RowLine key={i} k={label} v={num} />)}</div>;
+                    if (v.every((x) => x && typeof x === 'object')) return (
+                        <div key={k} style={{ padding: '0.35rem 0' }}>
+                            <div style={{ fontSize: 'var(--text-xs)', fontWeight: 700, color: 'var(--gray-600)' }}>{nice(k)}</div>
+                            {v.map((x, i) => <Fields key={i} obj={x as Record<string, unknown>} depth={depth + 1} />)}
+                        </div>
+                    );
+                    return <RowLine key={k} k={nice(k)} v={v.map(formatValue).join(', ')} />;
+                }
+                return <RowLine key={k} k={nice(k)} v={formatValue(v)} />;
             })}
         </div>
     );

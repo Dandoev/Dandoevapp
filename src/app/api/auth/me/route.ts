@@ -4,6 +4,7 @@ import prisma from '@/lib/prisma';
 import { ensureUserProfile } from '@/lib/user-profile';
 import { isPlaceholderEmail } from '@/lib/signup-verification';
 import { backfillProfile } from '@/lib/profile-backfill';
+import { viewableUrl } from '@/lib/storage';
 
 export async function GET(req: NextRequest) {
   try {
@@ -56,7 +57,9 @@ export async function GET(req: NextRequest) {
     const user = await backfillProfile(found.id, found);
 
     // Phone-only accounts have a placeholder login email: don't show it.
-    return NextResponse.json({ user: { ...user, email: isPlaceholderEmail(user.email) ? null : user.email, phoneOnly: isPlaceholderEmail(user.email) } });
+    // The profile photo is private: send a link that works for an hour.
+    const photoUrl = await viewableUrl(user.profileImageUrl, 3600).catch(() => null);
+    return NextResponse.json({ user: { ...user, profileImageUrl: photoUrl, email: isPlaceholderEmail(user.email) ? null : user.email, phoneOnly: isPlaceholderEmail(user.email) } });
   } catch (error: any) {
     return NextResponse.json({ error: 'Authentication internal error' }, { status: 500 });
   }

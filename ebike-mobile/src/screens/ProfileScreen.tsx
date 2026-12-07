@@ -1,13 +1,15 @@
 import React, { useEffect, useState } from 'react';
-import { Alert, RefreshControl, Switch, View } from 'react-native';
+import { ActivityIndicator, Alert, Pressable, RefreshControl, Switch, View } from 'react-native';
 import {
-  ArrowLeftRight, ArrowUpRight, Bell, BellRing, FileText, Fingerprint, History, IdCard, KeyRound, LogOut, Plus, ScanFace, Smartphone, Trash2, Truck, User, UserPen,
+  ArrowLeftRight, ArrowUpRight, Bell, Camera, BellRing, FileText, Fingerprint, History, IdCard, KeyRound, LogOut, Plus, ScanFace, Smartphone, Trash2, Truck, User, UserPen,
 } from 'lucide-react-native';
 import { Avatar, Card, Cell, Chip, Group, LargeTitle, Pad, SafeTop, Screen, Skeleton, T } from '../components/ui';
 import { useTheme } from '../theme';
 import { useFocusEffect, useNav } from '../navigation';
 import { supabase } from '../lib/supabase';
-import { api } from '../lib/api';
+import { api, apiForm } from '../lib/api';
+import { choosePhoto } from '../lib/photo';
+import { useAccount } from '../lib/account';
 import { useAsync } from '../lib/useAsync';
 import { initials } from '../lib/format';
 import { authenticate, biometrics, Biometrics, isBiometricLockOn, setBiometricLock } from '../lib/security';
@@ -34,6 +36,41 @@ export default function ProfileScreen() {
     return { me, order: orders[0] ?? null };
   });
   const me = q.data?.me;
+  const account = useAccount();
+  const [photoBusy, setPhotoBusy] = useState(false);
+  const [photo, setPhoto] = useState<string | null | undefined>(undefined); // undefined = use the one from the server
+  const photoUrl = photo === undefined ? me?.profileImageUrl ?? null : photo;
+
+  /** Tap the picture: take or choose a new profile photo, or remove it. */
+  const changePhoto = async () => {
+    const pick = async () => {
+      const p = await choosePhoto('Profile photo', { front: true, crop: true });
+      if (!p) return;
+      setPhotoBusy(true);
+      try {
+        const form = new FormData();
+        form.append('file', { uri: p.uri, name: p.name, type: p.type } as any);
+        const r = await apiForm<{ data: { url: string | null } }>('/api/user/photo', form);
+        setPhoto(r.data.url ?? p.uri);
+        account.reload();
+      } catch (e: any) {
+        Alert.alert("Couldn't save your photo", e.message);
+      } finally {
+        setPhotoBusy(false);
+      }
+    };
+    if (!photoUrl) return pick();
+    Alert.alert('Profile photo', undefined, [
+      { text: 'Change photo', onPress: pick },
+      { text: 'Remove photo', style: 'destructive', onPress: async () => {
+        setPhotoBusy(true);
+        try { await api('/api/user/photo', { method: 'DELETE' }); setPhoto(null); account.reload(); }
+        catch (e: any) { Alert.alert("Couldn't remove it", e.message); }
+        finally { setPhotoBusy(false); }
+      } },
+      { text: 'Cancel', style: 'cancel' },
+    ]);
+  };
   const kyc = KYC[me?.kycStatus ?? 'pending'] ?? KYC.pending;
 
   const [bio, setBio] = useState<Biometrics | null>(null);
@@ -74,7 +111,14 @@ export default function ProfileScreen() {
       <LargeTitle>Profile</LargeTitle>
       <Pad style={{ marginTop: 16 }}>
         <Card style={{ padding: 16, flexDirection: 'row', alignItems: 'center', gap: 14 }}>
-          {me ? <Avatar label={initials(`${me.firstName} ${me.lastName}`)} size={54} /> : <Skeleton w={54} h={54} r={27} />}
+          {me ? (
+            <Pressable onPress={changePhoto} disabled={photoBusy} accessibilityRole="button" accessibilityLabel={photoUrl ? 'Change profile photo' : 'Add a profile photo'}>
+              <Avatar label={initials(`${me.firstName} ${me.lastName}`)} size={54} uri={photoUrl} />
+              <View style={{ position: 'absolute', right: -2, bottom: -2, width: 22, height: 22, borderRadius: 11, backgroundColor: c.surface, borderWidth: 1, borderColor: c.line, alignItems: 'center', justifyContent: 'center' }}>
+                {photoBusy ? <ActivityIndicator size="small" /> : <Camera size={12} color={c.ink} strokeWidth={2} />}
+              </View>
+            </Pressable>
+          ) : <Skeleton w={54} h={54} r={27} />}
           <View style={{ flex: 1 }}>
             {me ? (
               <>

@@ -532,8 +532,13 @@ export function BikeImage({ uri, height, style, radius: r = 0 }: { uri?: string 
 
 /* --------------------------------------------------------------- Avatar */
 
-export function Avatar({ label, size = 42, onDark }: { label: string; size?: number; onDark?: boolean }) {
+export function Avatar({ label, size = 42, onDark, uri }: { label: string; size?: number; onDark?: boolean; uri?: string | null }) {
   const c = useTheme();
+  const [broken, setBroken] = React.useState(false);
+  if (uri && !broken) return (
+    <Image source={{ uri }} onError={() => setBroken(true)} accessibilityLabel="Profile photo"
+      style={{ width: size, height: size, borderRadius: size / 2, backgroundColor: onDark ? 'rgba(255,255,255,0.12)' : c.tint }} />
+  );
   return (
     <View style={{ width: size, height: size, borderRadius: size / 2, alignItems: 'center', justifyContent: 'center',
       backgroundColor: onDark ? 'rgba(255,255,255,0.12)' : c.isDark ? c.tint : c.night,

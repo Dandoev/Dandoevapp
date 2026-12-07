@@ -14,6 +14,7 @@ import InvoiceSettingsPanel from '@/components/admin/InvoiceSettingsPanel';
 import RecordsPanel from '@/components/admin/RecordsPanel';
 import MonoAccountsPanel from '@/components/admin/MonoAccountsPanel';
 import MonoProfile from '@/components/admin/MonoProfile';
+import UserAvatar from '@/components/admin/UserAvatar';
 import { ACCOUNT_ACTION_ROLES, canSee, isStaffRole, ROLE_LABEL, type StaffRole } from '@/lib/admin-access';
 import AccountActionModal from '@/components/admin/AccountActionModal';
 import StaffRolesPanel from '@/components/admin/StaffRolesPanel';
@@ -793,7 +794,7 @@ export default function AdminDashboard() {
                             <div className="flex items-start justify-between" style={{ marginBottom: '1.25rem' }}>
                                 <div>
                                     <div style={{ fontSize: 'var(--text-xs)', color: 'var(--gray-500)' }}>Everything Mono holds (super admin)</div>
-                                    <h2 style={{ fontSize: 'var(--text-xl)', fontWeight: 800 }}>{monoUser.name || 'Customer'}</h2>
+                                    <h2 className="flex items-center" style={{ gap: 10, fontSize: 'var(--text-xl)', fontWeight: 800 }}><UserAvatar userId={monoUser.id} name={monoUser.name} size={40} />{monoUser.name || 'Customer'}</h2>
                                 </div>
                                 <button className="btn btn-ghost btn-sm" onClick={() => setMonoUser(null)} aria-label="Close"><X size={18} /></button>
                             </div>
@@ -858,11 +859,7 @@ export default function AdminDashboard() {
                                         onClick={() => toggleLoan(loan.id)} onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); toggleLoan(loan.id); } }}
                                         style={{ marginBottom: openLoans.has(loan.id) ? '1rem' : '0.5rem', cursor: 'pointer' }}>
                                         <div className="flex items-center gap-4">
-                                            <div style={{
-                                                width: '48px', height: '48px', borderRadius: 'var(--radius-full)',
-                                                background: 'var(--primary-gradient)', display: 'flex', alignItems: 'center', justifyContent: 'center',
-                                                color: 'var(--white)', fontWeight: 700, fontSize: 'var(--text-sm)',
-                                            }}>{uName.slice(0, 2).toUpperCase()}</div>
+                                            <UserAvatar userId={loan.userId ?? loan.user?.id} name={uName} size={48} />
                                             <div>
                                                 <div style={{ fontWeight: 700 }}>{uName}</div>
                                                 <div style={{ fontSize: 'var(--text-sm)', color: 'var(--gray-500)' }}>{uEmail}</div>
@@ -1074,7 +1071,7 @@ export default function AdminDashboard() {
                                     <tbody>
                                         {delinquentData.repayments.map(r => (
                                             <tr key={r.repaymentId}>
-                                                <td style={{ fontWeight: 600 }}>{r.user.firstName} {r.user.lastName}</td>
+                                                <td style={{ fontWeight: 600 }}><div className="flex items-center" style={{ gap: 8 }}><UserAvatar userId={r.userId ?? r.user?.id} name={`${r.user.firstName} ${r.user.lastName}`} size={32} />{r.user.firstName} {r.user.lastName}</div></td>
                                                 <td>{r.bike.name}</td>
                                                 <td style={{ fontWeight: 700, color: 'var(--danger)' }}>{formatNaira(r.amount - r.amountPaid)}</td>
                                                 <td><span className="badge badge-warning">{r.daysOverdue} days</span></td>
@@ -1228,7 +1225,7 @@ export default function AdminDashboard() {
                                 <tbody>
                                     {userList.filter(u => !userSearch.trim() || `${u.firstName} ${u.lastName} ${u.phone ?? ''} ${u.email ?? ''}`.toLowerCase().includes(userSearch.trim().toLowerCase())).map(u => (
                                         <tr key={u.id}>
-                                            <td style={{ fontWeight: 600 }}>{u.firstName} {u.lastName}</td>
+                                            <td style={{ fontWeight: 600 }}><div className="flex items-center" style={{ gap: 8 }}><UserAvatar userId={u.id} name={`${u.firstName} ${u.lastName}`} size={32} />{u.firstName} {u.lastName}</div></td>
                                             <td>{u.email ?? <span style={{ color: 'var(--gray-400)' }}>Phone sign-up</span>}</td>
                                             <td>{u.phone}</td>
                                             <td><span className={`badge ${getStatusColor(u.customerStatus)}`}>{capitalize(u.customerStatus)}</span></td>
@@ -1337,7 +1334,7 @@ export default function AdminDashboard() {
                                 <div key={v.id} className="card card-elevated" style={{ padding: '1.25rem 1.5rem' }}>
                                     <div className="flex justify-between items-start" style={{ gap: '1rem', flexWrap: 'wrap' }}>
                                         <div style={{ fontSize: 'var(--text-sm)' }}>
-                                            <div style={{ fontWeight: 700, fontSize: 'var(--text-base)' }}>{v.user.firstName} {v.user.lastName}</div>
+                                            <div className="flex items-center" style={{ gap: 8, fontWeight: 700, fontSize: 'var(--text-base)' }}><UserAvatar userId={v.userId ?? v.user?.id} name={`${v.user.firstName} ${v.user.lastName}`} size={32} />{v.user.firstName} {v.user.lastName}</div>
                                             <div style={{ color: 'var(--gray-500)' }}>{v.user.email} · BVN ending {v.bvnLast4}</div>
                                             <div style={{ marginTop: '0.5rem' }}>Name on BVN: <strong>{v.bvnFullName || 'Not returned'}</strong> {v.nameMatched === false && <span className="badge badge-danger">No match</span>}</div>
                                             <div>Date of birth on BVN: <strong>{v.bvnDob || 'Not returned'}</strong> {v.dobMatched === false && <span className="badge badge-danger">No match</span>}</div>
@@ -1370,7 +1367,7 @@ export default function AdminDashboard() {
                                 <div key={a.id} className="card card-elevated" style={{ padding: '1.25rem 1.5rem' }}>
                                     <div className="flex justify-between items-start" style={{ gap: '1rem', flexWrap: 'wrap' }}>
                                         <div style={{ fontSize: 'var(--text-sm)', minWidth: 0 }}>
-                                            <div style={{ fontWeight: 700, fontSize: 'var(--text-base)' }}>{a.user.firstName} {a.user.lastName}</div>
+                                            <div className="flex items-center" style={{ gap: 8, fontWeight: 700, fontSize: 'var(--text-base)' }}><UserAvatar userId={a.userId ?? a.user?.id} name={`${a.user.firstName} ${a.user.lastName}`} size={32} />{a.user.firstName} {a.user.lastName}</div>
                                             <div style={{ color: 'var(--gray-500)' }}>{a.user.email}{a.user.phone ? ` · ${a.user.phone}` : ''}</div>
                                             <div style={{ marginTop: '0.5rem' }}>
                                                 {[a.flatNumber && `Flat ${a.flatNumber}`, a.buildingNumber, a.street].filter(Boolean).join(' ')}, {a.city}{a.lga ? `, ${a.lga}` : ''}, {a.state}
@@ -1464,7 +1461,7 @@ export default function AdminDashboard() {
                                             <div>
                                                 <h4 style={{ fontWeight: 700 }}>{capitalize(doc.type.replace(/_/g, ' '))}</h4>
                                                 <p style={{ fontSize: 'var(--text-sm)', color: 'var(--gray-500)' }}>
-                                                    User: {doc.user.firstName} {doc.user.lastName} ({doc.user.email})
+                                                    <span className="flex items-center" style={{ gap: 6 }}><UserAvatar userId={doc.userId ?? doc.user?.id} name={`${doc.user.firstName} ${doc.user.lastName}`} size={24} />{doc.user.firstName} {doc.user.lastName} ({doc.user.email})</span>
                                                 </p>
                                             </div>
                                             <div className="flex gap-2">
@@ -1921,7 +1918,7 @@ export default function AdminDashboard() {
                                     <div key={r.id} className="card card-elevated" style={{ padding: '1.5rem' }}>
                                         <div className="flex justify-between items-start" style={{ gap: '1rem', flexWrap: 'wrap' }}>
                                             <div>
-                                                <h4 style={{ fontWeight: 700 }}>{r.user.firstName} {r.user.lastName}</h4>
+                                                <h4 className="flex items-center" style={{ gap: 8, fontWeight: 700 }}><UserAvatar userId={r.userId ?? r.user?.id} name={`${r.user.firstName} ${r.user.lastName}`} size={32} />{r.user.firstName} {r.user.lastName}</h4>
                                                 <p style={{ fontSize: 'var(--text-sm)', color: 'var(--gray-500)' }}>
                                                     {r.user.email}{r.user.phone ? ` · ${r.user.phone}` : ''}
                                                 </p>

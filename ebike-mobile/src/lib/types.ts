@@ -92,6 +92,8 @@ export type Me = {
   /** null for accounts made with a phone number only */
   email: string | null;
   phoneOnly?: boolean;
+  /** Profile photo: a link that works for an hour, or null. */
+  profileImageUrl?: string | null;
   dateOfBirth?: string | null;
   createdAt?: string;
   address?: string | null;

@@ -85,6 +85,20 @@ export interface MonoTransaction {
   balance: number;
 }
 
+/**
+ * Mono sometimes returns the same transaction more than once under different ids (seen: every
+ * transaction three times). Same date, amount, narration and running balance = the same transaction.
+ */
+export function uniqueTransactions<T extends { date: string; amount: number; narration?: string; balance?: number | null; type?: string }>(txns: T[]): T[] {
+  const seen = new Set<string>();
+  return txns.filter((t) => {
+    const key = `${t.date}|${t.type}|${t.amount}|${t.narration ?? ''}|${t.balance ?? ''}`;
+    if (seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  });
+}
+
 export interface MonoStatementSummary {
   averageMonthlyDebit: number;
   averageMonthlyCredit: number;
@@ -130,7 +144,7 @@ export async function getMonoStatement(
   );
 
   // Mono leaves `data` out entirely when the account has no transactions in the period.
-  const txns = Array.isArray(res.data) ? res.data : [];
+  const txns = uniqueTransactions(Array.isArray(res.data) ? res.data : []);
   const debits = txns.filter((t) => t.type === 'debit');
   const credits = txns.filter((t) => t.type === 'credit');
 
@@ -404,12 +418,12 @@ export interface CreditworthinessResult {
  * when Mono says they can't afford the one they chose.
  */
 export async function getMonthlyInflowKobo(accountId: string, from?: Date | null, to?: Date | null): Promise<number | null> {
-  const res = await monoFetch<{ data?: { amount: number; type: string; date: string }[] }>(
+  const res = await monoFetch<{ data?: { amount: number; type: string; date: string; narration?: string; balance?: number }[] }>(
     `/accounts/${accountId}/transactions?paginate=false&type=credit`
   );
   const end = to && !isNaN(+to) ? to : new Date();
   const start = from && !isNaN(+from) ? from : new Date(end.getTime() - 182 * 86_400_000);
-  const credits = (res.data ?? []).filter((t) => {
+  const credits = uniqueTransactions(res.data ?? []).filter((t) => {
     if (t.type !== 'credit' || typeof t.amount !== 'number') return false;
     const d = new Date(t.date);
     return d >= start && d <= end;

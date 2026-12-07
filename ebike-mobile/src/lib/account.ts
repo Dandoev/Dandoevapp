@@ -7,6 +7,8 @@ import type { Loan, Notification, Order, Repayment, Savings } from './types';
 
 export type Account = {
   name: string;
+  /** Profile photo (a link that works for an hour), or null. */
+  photoUrl: string | null;
   firstName: string;
   kycStatus: string;
   walletBalance: number;
@@ -47,6 +49,7 @@ export function summarise(dashboard: any, loans: Loan[], orders: Order[], saving
 
   return {
     name,
+    photoUrl: profile.photoUrl ?? null,
     firstName: name.split(' ')[0] || '',
     kycStatus: profile.kycStatus ?? 'pending',
     walletBalance: Number(profile.wallet?.mainBalance ?? savings?.mainBalance ?? 0),

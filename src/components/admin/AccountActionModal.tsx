@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from 'react';
 import { AlertTriangle, RotateCcw, Trash2, X } from 'lucide-react';
+import UserAvatar from './UserAvatar';
 
 type Action = 'reset_kyc' | 'delete';
 type Preview = {
@@ -77,6 +78,7 @@ export default function AccountActionModal({ userId, action, onClose, onDone }: 
     return (
         <div role="dialog" aria-modal="true" onClick={onClose} style={{ position: 'fixed', inset: 0, background: 'rgba(15,15,30,0.45)', zIndex: 80, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '1rem' }}>
             <div onClick={(e) => e.stopPropagation()} style={{ width: 'min(560px, 100%)', maxHeight: '92vh', overflowY: 'auto', background: 'var(--white)', borderRadius: 'var(--radius-2xl)', padding: 'var(--space-6)' }}>
+                {p && <div style={{ marginBottom: '0.75rem' }}><UserAvatar userId={p.user.id} name={p.user.name} size={56} /></div>}
                 <div className="flex items-start justify-between" style={{ marginBottom: '1rem' }}>
                     <h2 className="flex items-center" style={{ gap: 8, fontSize: 'var(--text-xl)', fontWeight: 800, color: action === 'delete' ? 'var(--danger)' : undefined }}>
                         {action === 'delete' ? <Trash2 size={22} /> : <RotateCcw size={22} />} {t.title}{p ? `: ${p.user.name}` : ''}

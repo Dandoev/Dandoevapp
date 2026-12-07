@@ -831,7 +831,7 @@ export default function AdminDashboard() {
                                                 {(cp.addressCheck === 'error' || cp.addressCheck === 'not_found' || !cp.addressCheck) && (
                                                     <button className="btn btn-ghost btn-sm" style={{ fontSize: 'var(--text-xs)' }} onClick={async () => {
                                                         const res = await fetch(`/api/admin/location-checkpoints/${cp.id}/address-check`, { method: 'POST' });
-                                                        if (!res.ok) alert('The address check failed again. Check the Google key and that the Geocoding API is enabled.');
+                                                        if (!res.ok) { const e = await res.json().catch(() => ({})); alert(e.error || 'The address check failed again.'); }
                                                         const lRes = await fetch('/api/loans');
                                                         if (lRes.ok) { const d = await lRes.json(); setLoans(d.data || []); }
                                                     }}>Check again</button>

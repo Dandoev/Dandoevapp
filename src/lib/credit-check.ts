@@ -21,6 +21,7 @@ import {
   initiateAccountLink,
   requestCreditworthiness,
   getMonthlyInflowKobo,
+  getMonoAccountSummary,
   type CreditworthinessResult,
 } from './mono';
 
@@ -251,6 +252,10 @@ export async function requestAssessment(checkId: string) {
   const bvn = await bvnFor(check.userId);
   if (!bvn) return fail(checkId, 'No verified BVN on file.');
 
+  // Mono only assesses personal accounts: turn a business account away before a (billed) request.
+  const account = await getMonoAccountSummary(check.monoAccountId!).catch(() => null);
+  if (account?.type && /business|corporate/i.test(account.type)) return fail(checkId, BUSINESS_ACCOUNT);
+
   const principalKobo = Math.round(Number(check.loan.loanAmount) * 100);
   const interestRate = Number(check.loan.interestRate);
   try {
@@ -421,15 +426,22 @@ export async function customerView(loanId: string) {
   };
 }
 
+const BUSINESS_ACCOUNT = "This is a business account. Mono's affordability check only works on personal accounts: ask the rider to connect their personal account (the one their earnings are paid into).";
+
 /** Mono's message from "Mono API error [status]: {json}" (or the raw text, shortened). */
 function monoReason(raw: string): string {
-  const m = /[(d+)]:s*([sS]*)$/.exec(raw ?? '');
+  const m = /\[(\d+)\]:\s*([\s\S]*)$/.exec(raw ?? '');
   if (!m) return (raw ?? 'unknown error').slice(0, 200);
   let text = m[2];
   try {
     const j = JSON.parse(m[2]);
     text = j.message || j.error?.message || j.data?.message || (typeof j.error === 'string' ? j.error : m[2]);
   } catch { /* not JSON */ }
+  // Mono's common answers, in words staff can act on.
+  if (/only available for personal accounts/i.test(text)) return BUSINESS_ACCOUNT;
+  if (/no transaction found/i.test(text)) {
+    return 'Mono has no transactions for this account yet. Wait for Mono to finish reading it and rerun, or ask the rider to connect the account they get paid into.';
+  }
   return `${String(text).slice(0, 200)} (HTTP ${m[1]})`;
 }
 

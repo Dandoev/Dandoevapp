@@ -77,10 +77,12 @@ export const GET = withAuth(async (req: NextRequest, ctx: ApiContext) => {
         available: true,
         bankName: account.bank.name,
         accountNumber: account.account_number,
-        accountName: account.account_name,
+        // Paystack names it "Company/Customer name": show the company only.
+        accountName: account.account_name.split('/')[0].trim() || account.account_name,
       },
     });
-  } catch (error: any) {
+  } catch (err) {
+    const error = err as Error;
     log.warn({ error: error.message }, 'Dedicated account unavailable');
     return NextResponse.json({ error: 'Bank transfer top-up is not available right now.', available: false }, { status: 503 });
   }

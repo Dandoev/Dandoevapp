@@ -38,9 +38,9 @@ export default function RecordsPanel() {
     }, [kind, from, to, q]);
 
     useEffect(() => {
-        setData(null);
-        setError(null);
         const t = setTimeout(() => {
+            setData(null);
+            setError(null);
             fetch(query(), { credentials: 'same-origin' })
                 .then(async (r) => { const d = await r.json(); if (!r.ok) throw new Error(d.error || 'Could not load.'); setData(d.data); })
                 .catch((e) => setError(e.message));

@@ -47,7 +47,23 @@ export const POST = withAuth(
       return NextResponse.json({ error: 'Your last face check is being reviewed by our team.' }, { status: 409 });
     }
 
-    const rl = await checkRateLimit(`mono-liveness:${userId}`, { maxRequests: MONO_LIVENESS_CHECKS_PER_DAY, windowSeconds: 86_400 });
+    // Mono bills each face check, so riders get a few a day. Only sessions Mono actually
+    // opened count: an attempt Mono refused to start (token_request_failed) costs nothing.
+    const dayAgo = new Date(Date.now() - 86_400_000);
+    const started = await prisma.smileIdJob.findMany({
+      where: { userId, provider: 'mono', createdAt: { gte: dayAgo }, OR: [{ reason: null }, { reason: { not: 'token_request_failed' } }] },
+      orderBy: { createdAt: 'asc' }, select: { createdAt: true },
+    });
+    if (started.length >= MONO_LIVENESS_CHECKS_PER_DAY) {
+      const again = new Date(started[0].createdAt.getTime() + 86_400_000);
+      const when = again.toLocaleString('en-NG', { timeZone: 'Africa/Lagos', weekday: 'short', hour: 'numeric', minute: '2-digit' });
+      return NextResponse.json({
+        error: `You've started the live face check ${MONO_LIVENESS_CHECKS_PER_DAY} times today. You can try again from ${when}, or upload a selfie photo instead.`,
+        code: 'FACE_CHECK_LIMIT', retryAt: again.toISOString(),
+      }, { status: 429 });
+    }
+    // A looser guard against anyone hammering the endpoint.
+    const rl = await checkRateLimit(`mono-liveness-start:${userId}`, { maxRequests: 30, windowSeconds: 86_400 });
     if (!rl.allowed) return rateLimitResponse(rl);
 
     const user = await prisma.user.findUnique({
@@ -67,6 +83,10 @@ export const POST = withAuth(
     }
     if (!nin) {
       return NextResponse.json({ error: 'Enter your 11-digit NIN before starting the live selfie.' }, { status: 400 });
+    }
+    // Mono needs a phone number to start the check.
+    if (!user.phone?.trim()) {
+      return NextResponse.json({ error: 'Add your phone number to your profile first: Mono needs it to start the face check.', code: 'PHONE_REQUIRED' }, { status: 400 });
     }
     // One person, one account: refuse before a (billed) Mono check.
     if (await identityTakenByOther(userId, 'nin', nin)) {
@@ -101,7 +121,7 @@ export const POST = withAuth(
         customer: {
           name: `${user.firstName} ${user.lastName}`.trim() || 'DandoEV Customer',
           email: user.email,
-          ...(user.phone ? { phone: user.phone } : {}),
+          phone: user.phone.trim(),
           ...(user.address ? { address: [user.address, user.city, user.state].filter(Boolean).join(', ') } : {}),
           identity: { type: 'nin', number: nin },
         },
@@ -135,6 +155,10 @@ export const POST = withAuth(
         data: { status: 'error', reason: 'token_request_failed', idNumberEncrypted: null, completedAt: new Date() },
       });
       log.error({ error: error.message }, 'Mono Prove start failed');
+      // Keep Mono's reason where staff can read it (the job only says token_request_failed).
+      await prisma.auditLog.create({
+        data: { userId, action: 'mono_prove_start_failed', resource: 'smile_id_job', resourceId: job.id, details: String(error.message).slice(0, 500) },
+      }).catch(() => null);
       const status = error instanceof MonoLookupError && error.status === 503 ? 503 : 502;
       return NextResponse.json({ error: error.message || 'Could not start Mono live selfie check. Please try again.' }, { status });
     }

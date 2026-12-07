@@ -9,7 +9,7 @@ type Step = { label: string; state: string };
 type Details = {
     loan: { id: string; status: string; createdAt: string; tenure: number; repaymentIntervalDays: number; loanAmount: number; installment: number; totalRepayable: number; payments: number | null; deliveryFee: number; insurance: number; rejectionReason: string | null; guarantorsVerified: boolean };
     bike: { name: string; brand: string; price: number; image: string | null } | null;
-    applicant: { name: string; email: string | null; phone: string | null; phoneVerified: boolean; dateOfBirth: string | null; address: string | null; joined: string; bvnVerified: boolean; ninVerified: boolean; bank: string | null };
+    applicant: { id: string; name: string; email: string | null; phone: string | null; phoneVerified: boolean; dateOfBirth: string | null; address: string | null; joined: string; bvnVerified: boolean; ninVerified: boolean; bank: string | null };
     kyc: { nextStep: string; completed: boolean; verified: boolean; steps: Step[] };
     faceCheck: { provider: string; status: string; reason: string | null; at: string; ninLast4: string | null } | null;
     work: { platform: string; status: string; startedWorkingAt: string | null; riderId: string | null; flags: string[]; activityScreenshot: string | null; profileScreenshot: string | null; recording: string | null }[];
@@ -48,7 +48,11 @@ function Section({ title, children }: { title: string; children: React.ReactNode
 /** Full review of one application: applicant, bike & plan, KYC, documents and guarantors. */
 type BankAccount = { ok: true; bankName: string | null; accountName: string | null; accountLast4: string | null; type: string | null; balance: number | null; dataStatus: string | null } | { ok: false; error: string };
 
-export default function ApplicationDetails({ loanId, onClose }: { loanId: string; onClose: () => void }) {
+export default function ApplicationDetails({ loanId, onClose, onAccountAction }: {
+    loanId: string; onClose: () => void;
+    /** Given for staff who may reset KYC / delete the account (super admin, logistics admin). */
+    onAccountAction?: (userId: string, action: 'reset_kyc' | 'delete') => void;
+}) {
     const [data, setData] = useState<Details | null>(null);
     const [error, setError] = useState<string | null>(null);
     const [banks, setBanks] = useState<{ accounts: BankAccount[]; checkedAt: string } | 'loading' | null>('loading');
@@ -91,6 +95,12 @@ export default function ApplicationDetails({ loanId, onClose }: { loanId: string
                             <Row k="Home address" v={data.applicant.address ?? '—'} />
                             <Row k="Bank account" v={data.applicant.bank ?? 'Not added yet'} />
                             <Row k="Joined" v={date(data.applicant.joined)} />
+                            {onAccountAction && (
+                                <div className="flex" style={{ gap: '0.5rem', marginTop: '0.75rem' }}>
+                                    <button className="btn btn-sm btn-outline" onClick={() => onAccountAction(data.applicant.id, 'reset_kyc')}>Reset KYC</button>
+                                    <button className="btn btn-sm btn-outline" style={{ color: 'var(--danger)', borderColor: 'var(--danger)' }} onClick={() => onAccountAction(data.applicant.id, 'delete')}>Delete account</button>
+                                </div>
+                            )}
                         </Section>
 
                         <Section title="Bank accounts (Mono)">

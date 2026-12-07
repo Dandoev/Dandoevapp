@@ -13,7 +13,8 @@ import LoanSettingsPanel from '@/components/admin/LoanSettingsPanel';
 import InvoiceSettingsPanel from '@/components/admin/InvoiceSettingsPanel';
 import RecordsPanel from '@/components/admin/RecordsPanel';
 import MonoAccountsPanel from '@/components/admin/MonoAccountsPanel';
-import { canSee, isStaffRole, ROLE_LABEL } from '@/lib/admin-access';
+import { ACCOUNT_ACTION_ROLES, canSee, isStaffRole, ROLE_LABEL } from '@/lib/admin-access';
+import AccountActionModal from '@/components/admin/AccountActionModal';
 import LoanPlanPanel from '@/components/admin/LoanPlanPanel';
 import GuarantorReview from '@/components/admin/GuarantorReview';
 import ApplicationDetails from '@/components/admin/ApplicationDetails';
@@ -62,6 +63,8 @@ export default function AdminDashboard() {
     const [appFilter, setAppFilter] = useState<(typeof APP_FILTERS)[number]['label']>('All');
     const [detailsLoanId, setDetailsLoanId] = useState<string | null>(null);
     const [approveLoanId, setApproveLoanId] = useState<string | null>(null);
+    // Reset KYC / delete account on a customer (super admin and logistics admin).
+    const [accountAction, setAccountAction] = useState<{ userId: string; action: 'reset_kyc' | 'delete' } | null>(null);
     const visibleLoans = (() => {
         const f = APP_FILTERS.find(x => x.label === appFilter);
         return f?.statuses ? loans.filter(l => (f.statuses as readonly string[]).includes(l.status)) : loans;
@@ -769,7 +772,20 @@ export default function AdminDashboard() {
                     </div>
                 )}
 
-                {detailsLoanId && <ApplicationDetails loanId={detailsLoanId} onClose={() => setDetailsLoanId(null)} />}
+                {detailsLoanId && (
+                    <ApplicationDetails loanId={detailsLoanId} onClose={() => setDetailsLoanId(null)}
+                        onAccountAction={staff && (ACCOUNT_ACTION_ROLES as string[]).includes(staff.role) ? (userId, action) => setAccountAction({ userId, action }) : undefined} />
+                )}
+                {accountAction && (
+                    <AccountActionModal userId={accountAction.userId} action={accountAction.action} onClose={() => setAccountAction(null)}
+                        onDone={async () => {
+                            setAccountAction(null);
+                            setDetailsLoanId(null);
+                            fetchUserList();
+                            const l = await fetch('/api/loans').then(r => r.json()).catch(() => null);
+                            setLoans(Array.isArray(l?.data) ? l.data : []);
+                        }} />
+                )}
                 {approveLoanId && (
                     <ApproveLoanModal
                         loanId={approveLoanId}
@@ -1164,7 +1180,14 @@ export default function AdminDashboard() {
                                             <td><span className={`badge ${getStatusColor(u.customerStatus)}`}>{capitalize(u.customerStatus)}</span></td>
                                             <td><span className={`badge ${getStatusColor(u.kycStatus)}`}>{capitalize(u.kycStatus)}</span></td>
                                             <td>{formatDate(u.createdAt)}</td>
-                                            <td><button className="btn btn-ghost btn-sm" style={{ fontSize: 'var(--text-xs)' }}>View</button></td>
+                                            <td>
+                                                {staff && (ACCOUNT_ACTION_ROLES as string[]).includes(staff.role) && u.role === 'customer' ? (
+                                                    <div className="flex" style={{ gap: 4 }}>
+                                                        <button className="btn btn-ghost btn-sm" style={{ fontSize: 'var(--text-xs)' }} onClick={() => setAccountAction({ userId: u.id, action: 'reset_kyc' })}>Reset KYC</button>
+                                                        <button className="btn btn-ghost btn-sm" style={{ fontSize: 'var(--text-xs)', color: 'var(--danger)' }} onClick={() => setAccountAction({ userId: u.id, action: 'delete' })}>Delete</button>
+                                                    </div>
+                                                ) : <span style={{ color: 'var(--gray-400)', fontSize: 'var(--text-xs)' }}>—</span>}
+                                            </td>
                                         </tr>
                                     ))}
                                 </tbody>

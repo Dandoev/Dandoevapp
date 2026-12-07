@@ -8,7 +8,7 @@ import { UserRole, CustomerStatus, KycStatus } from '@prisma/client';
  * GET /api/admin/users — List and filter users
  */
 export const GET = withRoles(
-  ['super_admin', 'compliance_officer', 'finance_admin'],
+  ['super_admin', 'compliance_officer', 'finance_admin', 'operations_admin'],
   async (req: NextRequest, ctx: ApiContext) => {
     const { searchParams } = new URL(req.url);
     const page = parseInt(searchParams.get('page') || '1');

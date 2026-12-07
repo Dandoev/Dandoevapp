@@ -36,7 +36,8 @@ export const SECTION_ACCESS = {
   notifications: ['super_admin', 'finance_admin', 'operations_admin'],
   activity: ['super_admin', 'compliance_officer'],
   'loan-settings': ['super_admin', 'finance_admin'],
-  users: SUPER,
+  // Customers list: reset KYC / delete account (super admin and logistics admin).
+  users: ['super_admin', 'operations_admin'],
   settings: SUPER,
   integrations: SUPER,
 } as const satisfies Record<string, readonly StaffRole[]>;
@@ -44,6 +45,9 @@ export const SECTION_ACCESS = {
 export type AdminSection = keyof typeof SECTION_ACCESS;
 
 export const isStaffRole = (r: string | null | undefined): r is StaffRole => !!r && (STAFF_ROLES as string[]).includes(r);
+
+/** Who may reset a customer's KYC or delete their account. */
+export const ACCOUNT_ACTION_ROLES: StaffRole[] = ['super_admin', 'operations_admin'];
 
 export function canSee(role: string | null | undefined, section: AdminSection): boolean {
   return isStaffRole(role) && (SECTION_ACCESS[section] as readonly StaffRole[]).includes(role);

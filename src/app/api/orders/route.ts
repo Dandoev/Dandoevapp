@@ -7,6 +7,7 @@ import { type TxClient } from '@/lib/prisma-types';
 import { getLoanTerms } from '@/lib/loan-settings';
 import { outrightDeliveryFeeFor } from '@/lib/loan-terms';
 import { broadcastStockUpdates, OutOfStockError, reserveBikeStock, type StockUpdateEvent } from '@/lib/inventory';
+import { releaseExpiredOrders } from '@/lib/order-expiry';
 
 /**
  * GET /api/orders — List orders for authenticated user (or all for admins)
@@ -61,6 +62,9 @@ export const POST = withAuth(
             return NextResponse.json({ error: 'Buy Now, Pay Later orders apply to one bike at a time' }, { status: 400 });
           }
 
+          // Unpaid orders past their hold time give their bikes back first.
+          await releaseExpiredOrders().catch((error) => log.error({ error }, 'Releasing unpaid orders failed'));
+
           const bikes = await prisma.bike.findMany({
             where: { id: { in: [...qtyByBike.keys()] } },
           });
@@ -71,9 +75,17 @@ export const POST = withAuth(
             if (!bike) {
               return NextResponse.json({ error: 'One of the selected bikes was not found' }, { status: 404 });
             }
-            if (bike.availability !== 'in_stock' || bike.stockQuantity < qty) {
+            // Pre-order (bought outright): any quantity, the company orders the bikes in.
+            if (bike.availability === 'pre_order' && !data.loanId) continue;
+            if (bike.availability !== 'in_stock' || bike.stockQuantity < 1) {
+              return NextResponse.json({ error: `${bike.name} is sold out.`, code: 'OUT_OF_STOCK', bikeId, available: 0 }, { status: 409 });
+            }
+            if (bike.stockQuantity < qty) {
               return NextResponse.json(
-                { error: `${bike.name} is not available in the requested quantity (${qty})` },
+                {
+                  error: `Only ${bike.stockQuantity} ${bike.name} left. Reduce the quantity to ${bike.stockQuantity} or less.`,
+                  code: 'NOT_ENOUGH_STOCK', bikeId, available: bike.stockQuantity,
+                },
                 { status: 409 }
               );
             }
@@ -102,10 +114,12 @@ export const POST = withAuth(
               const unitPrice = Number(bike.price);
               const feeForOrder = i === 0 ? deliveryFee : 0;
               const totalAmount = unitPrice * quantity + feeForOrder;
+              const isPreorder = !data.loanId && bike.availability === 'pre_order';
 
               // Reserve stock & auto-mark out_of_stock if quantity hits 0 (for outright purchases;
               // BNPL orders attached to a loan already reserved stock at application time).
-              if (!data.loanId) {
+              // Pre-orders reserve nothing.
+              if (!data.loanId && !isPreorder) {
                 const upd = await reserveBikeStock(tx, bikeId, quantity);
                 if (upd) stockUpdates.push(upd);
               }
@@ -127,6 +141,7 @@ export const POST = withAuth(
                   deliveryPhone: data.deliveryPhone,
                   loanId: data.loanId || null,
                   notes: noteText,
+                  isPreorder,
                 },
               });
 

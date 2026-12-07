@@ -6,7 +6,7 @@ import { font, useTheme } from '../theme';
 import { useNav, useParams } from '../navigation';
 import { api } from '../lib/api';
 import { BNPL, everyLabel, fromAmount, perLabel, quotePlan } from '../lib/bnpl';
-import { addToCart, useCart } from '../lib/cart';
+import { addToCart, maxQtyFor, useCart } from '../lib/cart';
 import { isBikeOutOfStock, stockBadgeText, useLiveBike } from '../lib/stockStream';
 import { naira } from '../lib/format';
 import { isKycDone, nextScreenFor } from '../lib/kycLimits';
@@ -27,6 +27,9 @@ export default function BikeDetailScreen() {
   const inStock = !outOfStock && bike.availability === 'in_stock';
   const stockChip = stockBadgeText(bike);
   const inCartQty = cartItems.find(x => x.bike.id === bike.id)?.quantity ?? 0;
+  // In stock: no more than what's left. Pre-order: no limit (the company orders them in).
+  const preorder = bike.availability === 'pre_order';
+  const cartFull = !preorder && inCartQty >= maxQtyFor(bike);
   const [checkingKyc, setCheckingKyc] = useState(false);
   const [justAdded, setJustAdded] = useState(false);
 
@@ -79,15 +82,20 @@ export default function BikeDetailScreen() {
               style={{ flex: 1 }}
             />
           </View>
-          {inStock ? (
+          {inStock || preorder ? (
             <View style={{ flexDirection: 'row', gap: 10 }}>
               <Button
                 small
                 variant="secondary"
                 icon={ShoppingCart}
-                title={justAdded ? `Added to cart (${inCartQty})` : inCartQty > 0 ? `Add another to cart (${inCartQty} in cart)` : 'Add to cart (Outright)'}
+                disabled={cartFull}
+                title={cartFull
+                  ? `All ${inCartQty} left are in your cart`
+                  : justAdded ? `Added to cart (${inCartQty})`
+                  : inCartQty > 0 ? `Add another to cart (${inCartQty} in cart)`
+                  : preorder ? 'Pre‑order: add to cart' : 'Add to cart (Outright)'}
                 onPress={() => {
-                  addToCart(bike, 1);
+                  if (addToCart(bike, 1) === 0) return;
                   setJustAdded(true);
                   setTimeout(() => setJustAdded(false), 1800);
                 }}

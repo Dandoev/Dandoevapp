@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import prisma from '@/lib/prisma';
 import logger from '@/lib/logger';
+import { releaseExpiredOrders } from '@/lib/order-expiry';
 
 /**
  * GET /api/bikes — public catalogue for the mobile app.
@@ -8,6 +9,8 @@ import logger from '@/lib/logger';
  * The mobile app applies for a loan with these real bike IDs.
  */
 export async function GET() {
+  // Bikes held by unpaid orders past their hold time go back on sale before stock is shown.
+  await releaseExpiredOrders().catch(() => null);
   try {
     const bikes = await prisma.bike.findMany({
       orderBy: { createdAt: 'desc' },

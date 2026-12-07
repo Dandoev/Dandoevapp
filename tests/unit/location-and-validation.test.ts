@@ -85,11 +85,12 @@ describe('input validation', () => {
     expect(capturedLocationSchema.safeParse({ latitude: 6.5, longitude: -200 }).success).toBe(false);
   });
 
-  it('limits order quantity to 1–10 and supports multi-item carts', () => {
+  it('needs at least 1 of a bike (stock is checked on the server; pre-orders have no limit) and supports multi-item carts', () => {
     const order = { bikeId: crypto.randomUUID(), paymentMethod: 'card', deliveryAddress: '12 Main Street', deliveryCity: 'Lagos', deliveryState: 'Lagos', deliveryPhone: '08031234567' };
     expect(createOrderSchema.safeParse({ ...order, quantity: 1 }).success).toBe(true);
     expect(createOrderSchema.safeParse({ ...order, quantity: 0 }).success).toBe(false);
-    expect(createOrderSchema.safeParse({ ...order, quantity: 11 }).success).toBe(false);
+    expect(createOrderSchema.safeParse({ ...order, quantity: 20 }).success).toBe(true); // e.g. a pre-order
+    expect(createOrderSchema.safeParse({ ...order, quantity: 1.5 }).success).toBe(false);
 
     const cartOrder = {
       items: [

@@ -1,14 +1,15 @@
 import React, { useEffect, useState } from 'react';
 import { Alert, KeyboardAvoidingView, Linking, Platform, Pressable, Text, View } from 'react-native';
 import { CircleAlert, CircleCheck, ExternalLink, MapPin, Minus, Plus, ShieldCheck, ShoppingCart, Trash2, Truck } from 'lucide-react-native';
-import { BikeImage, Button, Card, Field, Hairline, Note, Pad, Row, Screen, Segmented, StatusHeader, STROKE, T, TopBar } from '../components/ui';
+import { Banner, BikeImage, Button, Card, Field, Hairline, Note, Pad, Row, Screen, Segmented, StatusHeader, STROKE, T, TopBar } from '../components/ui';
 import { Select, STATES } from '../components/Select';
 import { font, useTheme } from '../theme';
 import { useNav } from '../navigation';
 import { api } from '../lib/api';
 import { supabase } from '../lib/supabase';
 import { BNPL, outrightDeliveryFee } from '../lib/bnpl';
-import { clearCart, removeFromCart, updateCartQty, useCart } from '../lib/cart';
+import { clearCart, maxQtyFor, removeFromCart, syncCartWithStock, updateCartQty, useCart } from '../lib/cart';
+import { useCheckOnReturn } from '../lib/useCheckOnReturn';
 import { isBikeOutOfStock, useLiveBikes } from '../lib/stockStream';
 import { clearDrafts, useClearDraftsOnLeave, useDraft } from '../lib/resume';
 import { naira } from '../lib/format';
@@ -28,6 +29,8 @@ export default function CartScreen() {
   const liveBikes = useLiveBikes(rawItems.map(x => x.bike));
   const liveById = new Map(liveBikes.map(b => [b.id, b]));
   const items = rawItems.map(x => ({ ...x, bike: liveById.get(x.bike.id) ?? x.bike }));
+  // Someone else bought, or a bike sold out: bring the cart down to what's left, and say so.
+  const [stockNote, setStockNote] = useState<string | null>(null);
 
   const d = 'cart.checkout';
   useClearDraftsOnLeave(d);
@@ -46,6 +49,14 @@ export default function CartScreen() {
       if (phone) setForm(f => (f.phone ? f : { ...f, phone: phone.replace(/^\+?234/, '0') }));
     }).catch(() => {});
   }, []);
+
+  useEffect(() => {
+    if (order) return; // already checking out: the server holds these bikes
+    const changed = syncCartWithStock(liveBikes);
+    if (changed.length) {
+      setStockNote(changed.map(x => (x.now > 0 ? `Only ${x.now} ${x.name} left now` : `${x.name} sold out`)).join('. ') + '. We updated your cart.');
+    }
+  }, [liveBikes, order]);
 
   const fee = order?.fee ?? outrightDeliveryFee(delivery, form.state);
   const total = order?.total ?? subtotal + fee;
@@ -103,14 +114,15 @@ export default function CartScreen() {
       setStage('waiting');
       await Linking.openURL(pay.data.authorizationUrl);
     } catch (e: any) {
-      Alert.alert("Couldn't start the payment", e.message);
+      Alert.alert(e.code === 'NOT_ENOUGH_STOCK' || e.code === 'OUT_OF_STOCK' ? 'Not enough in stock' : "Couldn't start the payment", e.message);
     } finally {
       setBusy(false);
     }
   };
 
-  const verify = async () => {
-    if (!reference) return;
+  /** quiet: checked automatically on coming back from Paystack, so no "not paid yet" alert. */
+  const verify = async (quiet = false) => {
+    if (!reference || busy) return;
     setBusy(true);
     try {
       const res = await api<{ data: { status: string } }>(`/api/payments/verify?reference=${encodeURIComponent(reference)}`);
@@ -119,16 +131,18 @@ export default function CartScreen() {
         clearDrafts(d);
         setStage('success');
       } else if (['abandoned', 'ongoing', 'pending'].includes(res.data.status)) {
-        Alert.alert('Not paid yet', 'Paystack hasn’t received your payment. Finish paying in the browser, then come back.');
+        if (!quiet) Alert.alert('Not paid yet', 'Paystack hasn’t received your payment. Finish paying in the browser, then come back.');
       } else {
         setStage('failed');
       }
     } catch (e: any) {
-      Alert.alert("Couldn't check your payment", e.message);
+      if (!quiet) Alert.alert("Couldn't check your payment", e.message);
     } finally {
       setBusy(false);
     }
   };
+  // Back from Paystack: check straight away.
+  useCheckOnReturn(stage === 'waiting', () => { verify(true); });
 
   if (stage === 'success') {
     return (
@@ -192,7 +206,7 @@ export default function CartScreen() {
         footer={
           stage === 'waiting' ? (
             <>
-              <Button title="I've paid" onPress={verify} loading={busy} />
+              <Button title="I've paid" onPress={() => verify()} loading={busy} />
               <Button variant="text" icon={ExternalLink} title="Open checkout again" onPress={() => url && Linking.openURL(url)} />
             </>
           ) : (
@@ -201,18 +215,20 @@ export default function CartScreen() {
         }
       >
         <Pad>
+          {stockNote ? <View style={{ marginTop: 8 }}><Banner tone="warn">{stockNote}</Banner></View> : null}
           <T v="overline" style={{ marginTop: 8, marginBottom: 10 }}>Items in your cart</T>
           <View style={{ gap: 10 }}>
             {items.map(({ bike, quantity }) => {
               const unit = Number(bike.price);
               const soldOut = isBikeOutOfStock(bike);
-              const maxQty = typeof bike.stockQuantity === 'number' ? Math.min(10, bike.stockQuantity) : 10;
+              const maxQty = maxQtyFor(bike);
+              const preorder = bike.availability === 'pre_order';
               return (
                 <Card key={bike.id} style={{ padding: 14, flexDirection: 'row', gap: 12, alignItems: 'center' }}>
                   <BikeImage uri={bike.images?.[0]} height={54} radius={12} style={{ width: 66 }} />
                   <View style={{ flex: 1 }}>
                     <T v="headline">{bike.name}</T>
-                    <T v="caption" tabular>{soldOut ? 'Sold out' : `${naira(unit)} each${typeof bike.stockQuantity === 'number' ? ` · ${bike.stockQuantity} left` : ''}`}</T>
+                    <T v="caption" tabular>{soldOut ? 'Sold out' : `${naira(unit)} each · ${preorder ? 'Pre‑order' : typeof bike.stockQuantity === 'number' ? `${bike.stockQuantity} left` : 'In stock'}`}</T>
                     <Text style={{ fontFamily: font.semibold, fontSize: 14, color: c.brandOnSurface, marginTop: 4, fontVariant: ['tabular-nums'] }}>
                       {naira(unit * quantity)}
                     </Text>

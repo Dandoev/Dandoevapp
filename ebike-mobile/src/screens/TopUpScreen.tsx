@@ -10,6 +10,7 @@ import { api, ApiError } from '../lib/api';
 import { useAccount } from '../lib/account';
 import { dayMonthYear, naira, time } from '../lib/format';
 import type { FundingAccount } from '../lib/types';
+import { useCheckOnReturn } from '../lib/useCheckOnReturn';
 
 type Method = 'transfer' | 'card';
 type Stage = 'form' | 'waiting' | 'success' | 'sent';
@@ -36,7 +37,15 @@ export default function TopUpScreen() {
   const [copied, setCopied] = useState(false);
   const [checkout, setCheckout] = useDraft<{ url: string; reference: string } | null>('topup.checkout', null);
 
+  // Safety net: credit any top-up Paystack has received that we missed, then refresh the balance.
+  const syncWallet = async () => {
+    const r = await api<{ data: { credited: number } }>('/api/wallet/sync', { method: 'POST' }).catch(() => null);
+    if (r?.data.credited) account.reload();
+    return r?.data.credited ?? 0;
+  };
+
   useEffect(() => {
+    syncWallet();
     api<{ data: FundingAccount }>('/api/wallet/funding-account')
       .then(r => setFunding(r.data))
       .catch((e: ApiError & { needsPhone?: boolean }) => {
@@ -84,24 +93,30 @@ export default function TopUpScreen() {
     }
   };
 
-  const verify = async () => {
-    if (!checkout) return;
+  /** quiet: checked automatically on coming back to the app, so no "not paid yet" alert. */
+  const verify = async (quiet = false) => {
+    if (!checkout || busy) return;
     setBusy(true);
     try {
       const res = await api<{ data: { status: string } }>(`/api/payments/verify?reference=${encodeURIComponent(checkout.reference)}`);
       if (res.data.status === 'success') { clearDrafts('topup'); setStage('success'); }
       else if (['abandoned', 'ongoing', 'pending'].includes(res.data.status)) {
-        Alert.alert('Not paid yet', 'Paystack hasn’t received your payment. Finish paying in the browser, then come back.');
+        if (!quiet) Alert.alert('Not paid yet', 'Paystack hasn’t received your payment. If you chose bank transfer it can take a few minutes: we add it to your wallet as soon as it arrives.');
       } else {
         Alert.alert("Payment didn't go through", 'Your bank declined it or it was cancelled. You haven’t been charged.');
         setStage('form');
       }
     } catch (e: any) {
-      Alert.alert("Couldn't check your payment", e.message);
+      if (!quiet) Alert.alert("Couldn't check your payment", e.message);
     } finally {
       setBusy(false);
     }
   };
+  // Back in the app (from Paystack, or the bank app after a transfer): check straight away.
+  useCheckOnReturn(stage === 'waiting' || stage === 'form', () => {
+    if (stage === 'waiting') verify(true);
+    else syncWallet();
+  });
 
   if (stage === 'success' || stage === 'sent') {
     const now = new Date();
@@ -126,7 +141,7 @@ export default function TopUpScreen() {
   }
 
   const footer = stage === 'waiting'
-    ? <><Button title="I've paid" onPress={verify} loading={busy} /><Button variant="text" icon={ExternalLink} title="Open checkout again" onPress={() => checkout && Linking.openURL(checkout.url)} /></>
+    ? <><Button title="I've paid" onPress={() => verify()} loading={busy} /><Button variant="text" icon={ExternalLink} title="Open checkout again" onPress={() => checkout && Linking.openURL(checkout.url)} /></>
     : method === 'transfer' && transfer
       ? <Button title="I've sent the money" onPress={() => { clearDrafts('topup'); setStage('sent'); }} />
       : <Button title={amount >= MIN_TOPUP ? `Pay ${naira(amount)} by card` : 'Pay by card'} onPress={payByCard} loading={busy} disabled={amount < MIN_TOPUP} />;

@@ -302,6 +302,8 @@ model Order {
   trackingNumber String?
   loanId         String?
   notes          String?
+  // Pre-order: no stock reserved, any quantity; the company orders the bikes in.
+  isPreorder     Boolean       @default(false)
   createdAt      DateTime      @default(now())
   updatedAt      DateTime      @updatedAt
 

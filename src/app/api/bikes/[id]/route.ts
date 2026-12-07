@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import prisma from '@/lib/prisma';
 import logger from '@/lib/logger';
+import { releaseExpiredOrders } from '@/lib/order-expiry';
 
 /**
  * GET /api/bikes/[id] — one bike for the product page, checkout and BNPL application.
@@ -10,6 +11,8 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ id: 
   const { id } = await params;
   if (!/^[0-9a-f-]{36}$/i.test(id)) return NextResponse.json({ error: 'Bike not found' }, { status: 404 });
 
+  // Bikes held by unpaid orders past their hold time go back on sale before stock is shown.
+  await releaseExpiredOrders().catch(() => null);
   try {
     const bike = await prisma.bike.findUnique({
       where: { id },

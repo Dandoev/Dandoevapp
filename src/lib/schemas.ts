@@ -30,12 +30,14 @@ export const signinSchema = z.object({
 
 export const orderItemSchema = z.object({
   bikeId: z.string().trim().min(1, 'Invalid bike ID').max(100),
-  quantity: z.number().int().min(1).max(10).default(1),
+  // In-stock bikes are limited by the stock left (checked on the server); pre-orders have no limit.
+  quantity: z.number().int().min(1).max(100_000).default(1),
 });
 
 export const createOrderSchema = z.object({
   bikeId: z.string().trim().min(1, 'Invalid bike ID').max(100).optional(),
-  quantity: z.number().int().min(1).max(10).default(1),
+  // In-stock bikes are limited by the stock left (checked on the server); pre-orders have no limit.
+  quantity: z.number().int().min(1).max(100_000).default(1),
   items: z.array(orderItemSchema).min(1).max(20).optional(),
   paymentMethod: z.enum(['card', 'bank_transfer', 'wallet', 'bnpl']),
   /** Home delivery (fee by state, set in Admin → Loan Settings) or free pick-up. */

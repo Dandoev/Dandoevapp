@@ -88,7 +88,7 @@ const SCREENS: Record<RouteName, React.ComponentType> = {
   DeleteAccount: DeleteAccountScreen,
 };
 
-const MIN_SPLASH_MS = 900;
+const MIN_SPLASH_MS = 1800; // long enough for the splash animation to play and settle
 /** Ask for the password or biometric again after the app has been in the background this long. */
 const RELOCK_AFTER_MS = 5 * 60_000;
 

@@ -50,7 +50,17 @@ export default function HomeScreen() {
     >
       <Hero>
         <Pad style={{ paddingBottom: 24 }}>
-          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12, marginTop: 8 }}>
+          {/* Brand and motto */}
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10, marginTop: 6, marginBottom: 18 }}>
+            <View style={{ width: 34, height: 34, borderRadius: 10, backgroundColor: '#fff', alignItems: 'center', justifyContent: 'center' }}>
+              <Image source={require('../../assets/logo-mark.png')} style={{ width: 24, height: 24 }} resizeMode="contain" />
+            </View>
+            <View>
+              <Text style={{ fontFamily: font.bold, fontSize: 18, color: '#fff', letterSpacing: -0.2 }}>DandoEv</Text>
+              <Text style={{ fontFamily: font.semibold, fontSize: 10.5, color: 'rgba(255,255,255,0.65)', letterSpacing: 1.6, marginTop: 1 }}>THE FUTURE IS HERE</Text>
+            </View>
+          </View>
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
             <Avatar label={initials(a?.name) || '•'} onDark />
             <View style={{ flex: 1 }}>
               <Text style={{ fontFamily: font.regular, fontSize: 13, color: 'rgba(255,255,255,0.6)' }}>{a?.loan || a?.application ? greeting() : 'Welcome'}</Text>

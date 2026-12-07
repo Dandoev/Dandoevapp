@@ -31,7 +31,7 @@ const apply = process.argv.includes('--apply');
     }
   }
   const shared = [...byHash.entries()].filter(([, ids]) => ids.length > 1);
-  console.log(`accounts with a BVN or NIN: ${users.length} | fingerprints to ${apply ? 'written' : 'write'}: ${updates}`);
+  console.log(`accounts with a BVN or NIN: ${users.length} | fingerprints ${apply ? 'written' : 'to write'}: ${updates}`);
   console.log(`numbers already shared by more than one account: ${shared.length}`);
   for (const [k, ids] of shared) console.log(`  ${k.startsWith('bvn') ? 'BVN' : 'NIN'} shared by: ${ids.join(', ')}`);
   await prisma.$disconnect();

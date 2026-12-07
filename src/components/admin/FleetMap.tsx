@@ -194,9 +194,17 @@ export default function FleetMap({ points, height = 520 }: { points: FleetPoint[
       bounds.extend(position);
     }
 
+    // Bikes at (nearly) the same place: fitting the map to them would zoom all the way in
+    // (only building outlines show), so stay at street level instead.
+    const lats = points.map((p) => p.latitude);
+    const lngs = points.map((p) => p.longitude);
+    const spanDeg = points.length ? Math.max(Math.max(...lats) - Math.min(...lats), Math.max(...lngs) - Math.min(...lngs)) : 0;
     if (points.length === 1) {
       map.setCenter(bounds.getCenter());
       map.setZoom(13);
+    } else if (points.length > 1 && spanDeg < 0.003) { // within ~300 m
+      map.setCenter(bounds.getCenter());
+      map.setZoom(15);
     } else if (points.length > 1) {
       map.fitBounds(bounds, 40);
     }

@@ -12,7 +12,7 @@ export const GET = withRoles(
   async (req: NextRequest, ctx: ApiContext) => {
     const { searchParams } = new URL(req.url);
     const page = parseInt(searchParams.get('page') || '1');
-    const limit = parseInt(searchParams.get('limit') || '20');
+    const limit = Math.min(500, Math.max(1, parseInt(searchParams.get('limit') || '200')));
     const role = searchParams.get('role') as UserRole | null;
     const customerStatus = searchParams.get('customerStatus') as CustomerStatus | null;
     const kycStatus = searchParams.get('kycStatus') as KycStatus | null;
@@ -21,7 +21,8 @@ export const GET = withRoles(
     const skip = (page - 1) * limit;
 
     try {
-      const where: any = {};
+      // Accounts that were deleted (personal data erased) are not listed.
+      const where: any = { NOT: { email: { endsWith: '@deleted.invalid' } } };
       if (role) where.role = role;
       if (customerStatus) where.customerStatus = customerStatus;
       if (kycStatus) where.kycStatus = kycStatus;
@@ -56,9 +57,19 @@ export const GET = withRoles(
         prisma.user.count({ where }),
       ]);
 
+      // The real numbers for the cards at the top of Users.
+      const live = { NOT: { email: { endsWith: '@deleted.invalid' } } };
+      const [customers, staff, bnplActive, suspended] = await Promise.all([
+        prisma.user.count({ where: { ...live, role: 'customer' } }),
+        prisma.user.count({ where: { ...live, role: { not: 'customer' } } }),
+        prisma.user.count({ where: { ...live, role: 'customer', loans: { some: { status: { in: ['approved', 'active'] } } } } }),
+        prisma.user.count({ where: { ...live, customerStatus: 'suspended' } }),
+      ]);
+
       return NextResponse.json({
         success: true,
-        data: users,
+        data: users.map((u) => ({ ...u, email: /@phone\.dandoev\./.test(u.email) ? null : u.email })),
+        summary: { customers, staff, bnplActive, suspended },
         pagination: {
           total,
           page,

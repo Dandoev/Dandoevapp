@@ -10,6 +10,7 @@ import BikeModal from '@/components/admin/BikeModal';
 import NotificationsPanel from '@/components/admin/NotificationsPanel';
 import { CreditChecksPanel } from '@/components/admin/CreditCheckPanel';
 import LoanSettingsPanel from '@/components/admin/LoanSettingsPanel';
+import InvoiceSettingsPanel from '@/components/admin/InvoiceSettingsPanel';
 import LoanPlanPanel from '@/components/admin/LoanPlanPanel';
 import GuarantorReview from '@/components/admin/GuarantorReview';
 import ApplicationDetails from '@/components/admin/ApplicationDetails';
@@ -460,6 +461,19 @@ export default function AdminDashboard() {
         } catch (e) {}
     };
 
+    /** Open the application's invoice (issuing it first for applications approved before invoices). */
+    const openInvoice = async (loanId: string) => {
+        const tab = window.open('', '_blank'); // opened now so the browser doesn't block it
+        let r = await fetch(`/api/admin/loans/${loanId}/invoice`, { credentials: 'same-origin' });
+        if (r.status === 404) {
+            if (!confirm('This application has no invoice yet. Issue it now from the details on file?')) { tab?.close(); return; }
+            r = await fetch(`/api/admin/loans/${loanId}/invoice`, { method: 'POST', credentials: 'same-origin' });
+        }
+        const d = await r.json().catch(() => ({}));
+        if (!r.ok || !d.data?.viewUrl) { tab?.close(); alert(d.error || 'Could not open the invoice.'); return; }
+        if (tab) tab.location.href = d.data.viewUrl; else window.location.href = d.data.viewUrl;
+    };
+
     const handleLoanAction = async (loanId: string, action: 'approve' | 'reject') => {
         if (!confirm(`Are you sure you want to ${action} this application?`)) return;
         
@@ -882,6 +896,9 @@ export default function AdminDashboard() {
                                             className="btn btn-sm btn-danger">✕ Reject</button>
                                         <button className="btn btn-sm btn-outline">📄 Request Docs</button>
                                         <button className="btn btn-sm btn-ghost" onClick={() => setDetailsLoanId(loan.id)}>View Details</button>
+                                        {['approved', 'active', 'completed'].includes(loan.status) && (
+                                            <button className="btn btn-sm btn-outline" onClick={() => openInvoice(loan.id)}>🧾 Invoice</button>
+                                        )}
                                     </div>
                                 </div>
                             )})}
@@ -1578,6 +1595,7 @@ export default function AdminDashboard() {
                 {activeTab === 'loan-settings' && (
                     <div className="animate-fade-in">
                         <LoanSettingsPanel />
+                        <InvoiceSettingsPanel />
                     </div>
                 )}
 

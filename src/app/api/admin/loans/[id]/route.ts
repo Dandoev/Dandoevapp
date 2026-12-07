@@ -8,6 +8,7 @@ import { generateSchedule } from '@/lib/loan-engine';
 import { type TxClient } from '@/lib/prisma-types';
 import { broadcastStockUpdates, releaseBikeStock, type StockUpdateEvent } from '@/lib/inventory';
 import { approvalBlockers } from '@/lib/loan-approval';
+import { invoiceViewUrl, issueInvoice } from '@/lib/invoices';
 
 // ---- Valid state transitions ----
 const ALLOWED_TRANSITIONS: Record<string, string[]> = {
@@ -90,7 +91,7 @@ export const PATCH = withRoles(
             return NextResponse.json({ error: `Loan is not eligible for approval: ${blockers.join('; ')}`, blockers }, { status: 409 });
           }
           if (!hardware) {
-            return NextResponse.json({ error: 'Enter the bike serial, chassis / frame and primary battery numbers of the bike allocated.' }, { status: 400 });
+            return NextResponse.json({ error: 'Enter the chassis / frame, battery and charger numbers of the bike allocated.' }, { status: 400 });
           }
         }
 
@@ -106,11 +107,11 @@ export const PATCH = withRoles(
               approvedBy: action === 'approve' ? ctx.user.sub : null,
               approvedAt: action === 'approve' ? new Date() : null,
               ...(action === 'approve' && hardware ? {
-                bikeSerialNumber: hardware.bikeSerialNumber,
+                bikeSerialNumber: hardware.bikeSerialNumber || null,
                 chassisNumber: hardware.chassisNumber,
                 batteryNumber1: hardware.batteryNumber1,
                 batteryNumber2: hardware.batteryNumber2 || null,
-                chargerNumber: hardware.chargerNumber || null,
+                chargerNumber: hardware.chargerNumber,
               } : {}),
             },
           });
@@ -148,7 +149,7 @@ export const PATCH = withRoles(
             resourceId: id,
             details: [
               `Loan ${action}ed.`,
-              action === 'approve' && hardware ? `Bike ${hardware.bikeSerialNumber}, chassis ${hardware.chassisNumber}, battery ${hardware.batteryNumber1}.` : '',
+              action === 'approve' && hardware ? `Chassis ${hardware.chassisNumber}, battery ${hardware.batteryNumber1}, charger ${hardware.chargerNumber}.` : '',
               blockers.length ? `Underwriter override despite: ${blockers.join('; ')}.` : '',
               adminNotes || '',
             ].filter(Boolean).join(' '),
@@ -172,10 +173,23 @@ export const PATCH = withRoles(
 
         log.info({ loanId: id, action, by: ctx.user.sub }, `Loan ${action}ed`);
 
+        // ---- Invoice (DEV-INV-…): filled in from the application and the bike allocated ----
+        let invoice: { id: string; viewUrl: string } | null = null;
+        if (action === 'approve') {
+          try {
+            const invoiceId = await issueInvoice(id, ctx.user.sub);
+            invoice = { id: invoiceId, viewUrl: invoiceViewUrl(invoiceId, 1) };
+          } catch (error: any) {
+            // The approval stands; staff can issue the invoice again from the application card.
+            log.error({ error: error.message, loanId: id }, 'Issuing the invoice failed');
+          }
+        }
+
         return NextResponse.json({
           success: true,
           message: `Loan ${action}ed successfully`,
           data: updatedLoan,
+          invoice,
         });
       } catch (error) {
         log.error({ error, loanId: id }, 'Loan action error');

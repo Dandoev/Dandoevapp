@@ -11,6 +11,7 @@ import type { Bike as BikeT, CreditCheckInfo, Loan } from '../lib/types';
 import { everyLabel } from '../lib/bnpl';
 import { BankCheckCard } from '../components/BankCheckCard';
 import { GuarantorLinks } from '../components/GuarantorLinks';
+import * as WebBrowser from 'expo-web-browser';
 
 /** 3.24 Under review · 3.25 Approved · 3.26 Not approved */
 export default function ApplicationStatusScreen() {
@@ -62,9 +63,19 @@ export default function ApplicationStatusScreen() {
     </Card>
   );
 
+  /** The rider's copy of the invoice issued on approval (view, save as PDF or share). */
+  const openInvoice = async () => {
+    try {
+      const { data } = await api<{ data: { viewUrl: string } }>(`/api/loans/${loan.id}/invoice`);
+      await WebBrowser.openBrowserAsync(data.viewUrl);
+    } catch (e) {
+      Alert.alert("Couldn't open your invoice", e instanceof Error ? e.message : 'Please try again.');
+    }
+  };
+
   if (loan.status === 'approved' || loan.status === 'active') {
     return (
-      <Screen topBar={<TopBar onClose={home} />} footer={<Button title="Back to home" onPress={home} />}>
+      <Screen topBar={<TopBar onClose={home} />} footer={<><Button title="View my invoice" variant="secondary" onPress={openInvoice} /><Button title="Back to home" onPress={home} /></>}>
         <Pad style={{ paddingTop: 20 }}>
           <StatusHeader icon={CircleCheck} tone="pos" title="You're approved">
             {loan.disbursedAt

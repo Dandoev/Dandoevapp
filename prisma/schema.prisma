@@ -241,6 +241,7 @@ model User {
   smileIdJobs       SmileIdJob[]
   addressVerifications AddressVerification[]
   receipts          Receipt[]
+  invoices          Invoice[]
 
   @@index([email])
   @@index([role])
@@ -385,6 +386,7 @@ model Loan {
   recoveryCase RecoveryCase?
   locationCheckpoints LocationCheckpoint[]
   receipts     Receipt[]
+  invoice      Invoice?
 
   @@index([userId])
   @@index([status])
@@ -1177,4 +1179,26 @@ model CreditCheck {
   @@index([loanId, createdAt])
   @@index([monoAccountId])
   @@map("credit_checks")
+}
+
+// BNPL invoice issued when an application is approved (DEV-INV-000001): rider, bike,
+// plan and the physical bike allocated. Everything printed, and which fields and
+// signature lines were shown, is frozen in snapshot at issue time.
+model Invoice {
+  id         String    @id @default(uuid())
+  number     Int       @unique @default(autoincrement())
+  loanId     String    @unique
+  userId     String
+  snapshot   Json
+  issuedBy   String
+  issuedAt   DateTime  @default(now())
+  emailedAt  DateTime?
+  voidedAt   DateTime?
+  voidReason String?
+
+  loan Loan @relation(fields: [loanId], references: [id])
+  user User @relation(fields: [userId], references: [id])
+
+  @@index([userId])
+  @@map("invoices")
 }

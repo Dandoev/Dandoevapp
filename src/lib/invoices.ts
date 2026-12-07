@@ -1,0 +1,211 @@
+// ============================================================
+// BNPL invoices (DEV-INV-000001), issued when staff approve an application.
+// Filled in from the application (rider, bike, plan) plus the physical bike staff
+// allocated (chassis, battery, charger…). Everything printed, and which fields and
+// signature lines were switched on, is frozen in `snapshot`: an invoice never changes.
+// The rider gets their copy through a signed link (no login needed in a browser).
+// ============================================================
+import crypto from 'crypto';
+import prisma from './prisma';
+import logger from './logger';
+import { sendEmail } from './resend';
+import { frequencyOf } from './loan-terms';
+import { getInvoiceSettings, INVOICE_FIELDS, type InvoiceField, type InvoiceSettings } from './invoice-settings';
+
+export const formatInvoiceNumber = (n: number) => `DEV-INV-${String(n).padStart(6, '0')}`;
+
+export interface InvoiceSnapshot {
+  invoiceNumber: string;
+  issuedAt: string;
+  approvedBy: string;
+  company: InvoiceSettings['company'];
+  display: { fields: Record<string, boolean>; signatures: InvoiceSettings['signatures']; footer: string };
+  customer: { name: string; phone: string | null; email: string | null; address: string | null };
+  bike: { name: string; brand: string; model: string | null; category: string | null; price: number };
+  hardware: { bikeSerialNumber: string | null; chassisNumber: string | null; batteryNumber1: string | null; batteryNumber2: string | null; chargerNumber: string | null };
+  plan: {
+    reference: string; tenureMonths: number; frequency: string; installment: number; numberOfPayments: number | null;
+    downPayment: number; insurance: number; processingFee: number; deliveryFee: number; totalRepayable: number;
+  };
+  notes: string | null;
+}
+
+// ---- Signed links for the rider's copy ----
+
+const LINK_DAYS = 7;
+function linkSecret(): string {
+  const s = process.env.INVOICE_LINK_SECRET || process.env.FIELD_ENCRYPTION_KEY || process.env.SUPABASE_SERVICE_ROLE_KEY;
+  if (!s) throw new Error('No secret available to sign invoice links');
+  return s;
+}
+const sign = (id: string, exp: number) => crypto.createHmac('sha256', linkSecret()).update(`invoice:${id}:${exp}`).digest('base64url');
+
+/** A link to view (and print / save as PDF) this invoice, valid for 7 days. */
+export function invoiceViewUrl(invoiceId: string, days = LINK_DAYS): string {
+  const exp = Math.floor(Date.now() / 1000) + days * 86_400;
+  const base = (process.env.NEXT_PUBLIC_APP_URL || '').replace(/\/+$/, '');
+  return `${base}/api/invoices/${invoiceId}/view?t=${exp}.${sign(invoiceId, exp)}`;
+}
+
+export function verifyInvoiceToken(invoiceId: string, token: string | null): boolean {
+  const [expText, sig] = (token ?? '').split('.');
+  const exp = Number(expText);
+  if (!sig || !Number.isFinite(exp) || exp < Date.now() / 1000) return false;
+  const expected = Buffer.from(sign(invoiceId, exp));
+  const given = Buffer.from(sig);
+  return expected.length === given.length && crypto.timingSafeEqual(expected, given);
+}
+
+// ---- Issuing ----
+
+const isPlaceholderEmail = (e: string | null | undefined) => !e || /@phone\.dandoev\./.test(e);
+
+/**
+ * Issue the invoice for an approved application (once: returns the existing one if issued).
+ * Returns the invoice id.
+ */
+export async function issueInvoice(loanId: string, staffUserId: string): Promise<string> {
+  const existing = await prisma.invoice.findUnique({ where: { loanId }, select: { id: true } });
+  if (existing) return existing.id;
+
+  const [loan, staff, settings] = await Promise.all([
+    prisma.loan.findUnique({
+      where: { id: loanId },
+      select: {
+        id: true, userId: true, tenure: true, repaymentIntervalDays: true, monthlyRepayment: true, numberOfInstallments: true,
+        totalRepayable: true, healthInsuranceFee: true, processingFee: true, deliveryFee: true, downPayment: true, adminNotes: true,
+        bikeSerialNumber: true, chassisNumber: true, batteryNumber1: true, batteryNumber2: true, chargerNumber: true,
+        user: { select: { firstName: true, lastName: true, phone: true, email: true, address: true, city: true, state: true } },
+        bike: { select: { name: true, brand: true, model: true, category: true, price: true } },
+      },
+    }),
+    prisma.user.findUnique({ where: { id: staffUserId }, select: { firstName: true, lastName: true } }),
+    getInvoiceSettings(),
+  ]);
+  if (!loan) throw new Error('Application not found');
+
+  const u = loan.user;
+  const snapshotBase = (number: number): InvoiceSnapshot => ({
+    invoiceNumber: formatInvoiceNumber(number),
+    issuedAt: new Date().toISOString(),
+    approvedBy: staff ? `${staff.firstName} ${staff.lastName}`.trim() : 'DandoEv staff',
+    company: settings.company,
+    display: { fields: settings.fields, signatures: settings.signatures, footer: settings.footer },
+    customer: {
+      name: `${u.firstName} ${u.lastName}`.trim(),
+      phone: u.phone,
+      email: isPlaceholderEmail(u.email) ? null : u.email,
+      address: [u.address, u.city, u.state].filter(Boolean).join(', ') || null,
+    },
+    bike: {
+      name: loan.bike?.name ?? 'Bike', brand: loan.bike?.brand ?? '', model: loan.bike?.model ?? null,
+      category: loan.bike?.category ?? null, price: Number(loan.bike?.price ?? 0),
+    },
+    hardware: {
+      bikeSerialNumber: loan.bikeSerialNumber, chassisNumber: loan.chassisNumber, batteryNumber1: loan.batteryNumber1,
+      batteryNumber2: loan.batteryNumber2, chargerNumber: loan.chargerNumber,
+    },
+    plan: {
+      reference: loan.id.slice(0, 8).toUpperCase(),
+      tenureMonths: loan.tenure,
+      frequency: frequencyOf(loan.repaymentIntervalDays).label,
+      installment: Number(loan.monthlyRepayment ?? 0),
+      numberOfPayments: loan.numberOfInstallments ?? null,
+      downPayment: Number(loan.downPayment ?? 0),
+      insurance: Number(loan.healthInsuranceFee ?? 0),
+      processingFee: Number(loan.processingFee ?? 0),
+      deliveryFee: Number(loan.deliveryFee ?? 0),
+      totalRepayable: Number(loan.totalRepayable ?? 0),
+    },
+    notes: loan.adminNotes ?? null,
+  });
+
+  // The number comes from the database sequence: create, then write the snapshot with it.
+  const invoice = await prisma.$transaction(async (tx) => {
+    const created = await tx.invoice.create({ data: { loanId, userId: loan.userId, issuedBy: staffUserId, snapshot: {} } });
+    return tx.invoice.update({ where: { id: created.id }, data: { snapshot: snapshotBase(created.number) as object } });
+  });
+  logger.info({ loanId, invoice: formatInvoiceNumber(invoice.number) }, 'Invoice issued');
+
+  if (settings.emailRider) {
+    const snap = invoice.snapshot as unknown as InvoiceSnapshot;
+    if (snap.customer.email) {
+      sendEmail(snap.customer.email, `Your ${snap.bike.name} invoice ${snap.invoiceNumber}`, renderInvoiceHtml(snap, { forEmail: true }))
+        .then(() => prisma.invoice.update({ where: { id: invoice.id }, data: { emailedAt: new Date() } }))
+        .catch((error) => logger.warn({ error: error.message, invoiceId: invoice.id }, 'Invoice email failed'));
+    }
+  }
+  return invoice.id;
+}
+
+// ---- Rendering (one template for screen, print and email; every value escaped) ----
+
+const esc = (v: unknown) =>
+  String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]!));
+const naira = (n: number) => `₦${n.toLocaleString('en-NG', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+const longDate = (iso: string) => new Date(iso).toLocaleDateString('en-NG', { year: 'numeric', month: 'long', day: 'numeric' });
+
+export function renderInvoiceHtml(s: InvoiceSnapshot, opts: { forEmail?: boolean; voided?: { at: string; reason: string } } = {}): string {
+  const on = (f: InvoiceField) => s.display.fields[f] !== false;
+  const row = (f: InvoiceField | null, label: string, value: unknown) =>
+    (f && !on(f)) || value === null || value === undefined || value === ''
+      ? ''
+      : `<tr><td style="padding:7px 0;color:#5B6078;width:48%">${esc(label)}</td><td style="padding:7px 0;color:#1A1D3A;font-weight:600;text-align:right">${esc(value)}</td></tr>`;
+  const section = (title: string, rows: string) =>
+    rows ? `<h3 style="margin:22px 0 4px;font-size:12px;letter-spacing:.08em;text-transform:uppercase;color:#2E3192">${esc(title)}</h3>` +
+      `<table role="presentation" style="width:100%;border-collapse:collapse;font-size:14px;border-top:1px solid #E1E3EF">${rows}</table>` : '';
+
+  const c = s.company;
+  const companyLines = [c.address, [c.phone, c.email].filter(Boolean).join(' · '), [c.rcNumber && `RC ${c.rcNumber}`, c.website].filter(Boolean).join(' · ')]
+    .filter(Boolean).map((l) => `<div>${esc(l)}</div>`).join('');
+  const h = s.hardware;
+  const p = s.plan;
+
+  const ownership = on('ownershipClause')
+    ? `<div style="margin-top:20px;padding:12px 14px;border-radius:8px;border-left:4px solid #B42318;background:#FDECEA;font-size:13px;line-height:1.55">` +
+      `<strong>Ownership.</strong> This ${esc(s.bike.name)}${h.chassisNumber ? ` (chassis no. ${esc(h.chassisNumber)})` : ''} remains the property of ${esc(c.name)} until the total repayable and all charges under plan ${esc(p.reference)} have been paid. ` +
+      `The rider may not sell, transfer, pledge or otherwise dispose of it until then.</div>`
+    : '';
+
+  const signatures = s.display.signatures.show && s.display.signatures.lines.length
+    ? `<table role="presentation" style="width:100%;margin-top:34px;border-collapse:separate;border-spacing:16px 0"><tr>${s.display.signatures.lines.map((l) =>
+        `<td style="vertical-align:bottom;font-size:12px;color:#5B6078"><div style="border-bottom:1px solid #1A1D3A;height:42px"></div>` +
+        `<div style="margin-top:6px;font-weight:600;color:#1A1D3A">${esc(l)}</div><div style="margin-top:14px">Name: ____________________</div><div style="margin-top:10px">Date: ____________</div></td>`).join('')}</tr></table>`
+    : '';
+
+  const voided = opts.voided
+    ? `<div style="margin-bottom:16px;padding:12px 16px;border-radius:8px;background:#FDECEA;color:#B42318;font-weight:700">VOID: cancelled on ${esc(longDate(opts.voided.at))}. ${esc(opts.voided.reason)}</div>`
+    : '';
+
+  const printBar = opts.forEmail ? '' :
+    `<div class="no-print" style="max-width:720px;margin:0 auto 12px;text-align:right"><button onclick="window.print()" style="background:#2E3192;color:#fff;border:0;border-radius:8px;padding:10px 18px;font-size:14px;font-weight:600;cursor:pointer">Print / Save as PDF</button></div>`;
+
+  return `<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${esc(s.invoiceNumber)}</title>
+<style>@media print{.no-print{display:none!important}body{background:#fff!important;padding:0!important}.sheet{border:0!important;box-shadow:none!important}}</style></head>
+<body style="margin:0;padding:24px 12px;background:#F7F8FC;font-family:Segoe UI,Helvetica,Arial,sans-serif;color:#1A1D3A">
+${printBar}
+<div class="sheet" style="max-width:720px;margin:0 auto;background:#fff;border:1px solid #E1E3EF;border-radius:12px;padding:32px">
+${voided}
+<table role="presentation" style="width:100%;border-collapse:collapse"><tr>
+<td style="vertical-align:top"><div style="font-size:24px;font-weight:800;color:#2E3192;letter-spacing:.02em">${esc(c.name)}</div><div style="font-size:12px;color:#5B6078;line-height:1.6;margin-top:4px">${companyLines}</div></td>
+<td style="text-align:right;vertical-align:top;font-size:13px;color:#5B6078"><div style="font-size:20px;font-weight:800;color:#1A1D3A">INVOICE</div><strong style="font-size:15px;color:#1A1D3A">${esc(s.invoiceNumber)}</strong><br>${esc(longDate(s.issuedAt))}<br>Plan ref. ${esc(p.reference)}</td>
+</tr></table>
+<h2 style="margin:22px 0 2px;font-size:17px">Buy Now, Pay Later: bike handover</h2>
+${section('Rider', row(null, 'Name', s.customer.name) + row('customerPhone', 'Phone', s.customer.phone) + row('customerEmail', 'Email', s.customer.email) + row('customerAddress', 'Address', s.customer.address))}
+${section('Bike', row(null, 'Bike', `${s.bike.brand} ${s.bike.name}`.trim()) + row('bikeModel', 'Model / category', [s.bike.model, s.bike.category].filter(Boolean).join(' · ')) + row('bikePrice', 'Price', naira(s.bike.price)) +
+  row('bikeSerialNumber', 'Bike serial number', h.bikeSerialNumber) + row('chassisNumber', 'Chassis / frame number', h.chassisNumber) +
+  row('batteryNumber1', 'Battery number', h.batteryNumber1) + row('batteryNumber2', 'Second battery number', h.batteryNumber2) + row('chargerNumber', 'Charger number', h.chargerNumber))}
+${section('Payment plan', row('downPayment', 'Down payment', naira(p.downPayment)) + row('installment', `${p.frequency} payment`, naira(p.installment)) +
+  row('numberOfPayments', 'Number of payments', p.numberOfPayments) + row('tenure', 'Plan length', `${p.tenureMonths} months`) +
+  row('insurance', 'Comprehensive insurance (health & personal accident)', naira(p.insurance)) + row('processingFee', 'Processing fee', naira(p.processingFee)) +
+  (p.deliveryFee > 0 ? row('deliveryFee', 'Delivery fee', naira(p.deliveryFee)) : '') +
+  row('totalRepayable', 'Total repayable', naira(p.totalRepayable)))}
+${on('firstPaymentNote') ? `<p style="margin:10px 0 0;font-size:13px;color:#1A1D3A"><strong>First payment is due on the day you receive your bike</strong>, then ${esc(p.frequency.toLowerCase())} until the plan is paid.</p>` : ''}
+${on('notes') && s.notes ? `<p style="margin:14px 0 0;font-size:13px;color:#5B6078"><strong>Notes:</strong> ${esc(s.notes)}</p>` : ''}
+${ownership}
+${signatures}
+<p style="margin-top:26px;font-size:12px;color:#5B6078;line-height:1.5">${on('approvedBy') ? `Approved by ${esc(s.approvedBy)}. ` : ''}${esc(s.display.footer)}</p>
+</div></body></html>`;
+}
+
+export { INVOICE_FIELDS };

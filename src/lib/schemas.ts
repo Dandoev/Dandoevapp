@@ -132,11 +132,11 @@ export const loanActionSchema = z.object({
   rejectionReason: z.string().max(1000).trim().optional(),
   /** Approve: the physical bike allocated to this plan (bike serial, chassis and main battery are required). */
   hardware: z.object({
-    bikeSerialNumber: z.string().trim().min(2).max(80),
-    chassisNumber: z.string().trim().min(2).max(80),
-    batteryNumber1: z.string().trim().min(2).max(80),
+    chassisNumber: z.string().trim().min(2, 'Enter the chassis / frame number').max(80),
+    batteryNumber1: z.string().trim().min(2, 'Enter the battery number').max(80),
+    chargerNumber: z.string().trim().min(2, 'Enter the charger number').max(80),
     batteryNumber2: z.string().trim().max(80).optional(),
-    chargerNumber: z.string().trim().max(80).optional(),
+    bikeSerialNumber: z.string().trim().max(80).optional(),
   }).optional(),
   /** Underwriter confirms identity, earnings and guarantors were checked by hand: approve despite blockers. */
   override: z.boolean().optional(),

@@ -13,8 +13,9 @@ import LoanSettingsPanel from '@/components/admin/LoanSettingsPanel';
 import InvoiceSettingsPanel from '@/components/admin/InvoiceSettingsPanel';
 import RecordsPanel from '@/components/admin/RecordsPanel';
 import MonoAccountsPanel from '@/components/admin/MonoAccountsPanel';
-import { ACCOUNT_ACTION_ROLES, canSee, isStaffRole, ROLE_LABEL } from '@/lib/admin-access';
+import { ACCOUNT_ACTION_ROLES, canSee, isStaffRole, ROLE_LABEL, type StaffRole } from '@/lib/admin-access';
 import AccountActionModal from '@/components/admin/AccountActionModal';
+import StaffRolesPanel from '@/components/admin/StaffRolesPanel';
 import LoanPlanPanel from '@/components/admin/LoanPlanPanel';
 import GuarantorReview from '@/components/admin/GuarantorReview';
 import ApplicationDetails from '@/components/admin/ApplicationDetails';
@@ -52,11 +53,11 @@ function workedFor(iso: string): string {
 export default function AdminDashboard() {
     const [activeTab, setActiveTab] = useState<Tab>('overview');
     // Who is signed in: decides which sections they see (see lib/admin-access.ts).
-    const [staff, setStaff] = useState<{ name: string; role: string } | null>(null);
+    const [staff, setStaff] = useState<{ id?: string; name: string; role: string } | null>(null);
     useEffect(() => {
         fetch('/api/auth/me', { credentials: 'same-origin' })
             .then((r) => (r.ok ? r.json() : null))
-            .then((d) => { if (d?.user) setStaff({ name: `${d.user.firstName ?? ''} ${d.user.lastName ?? ''}`.trim() || 'Staff', role: d.user.role }); })
+            .then((d) => { if (d?.user) setStaff({ id: d.user.id, name: `${d.user.firstName ?? ''} ${d.user.lastName ?? ''}`.trim() || 'Staff', role: d.user.role }); })
             .catch(() => null);
     }, []);
     const [loans, setLoans] = useState<any[]>([]);
@@ -85,6 +86,8 @@ export default function AdminDashboard() {
     // New API States
     const [adminStats, setAdminStats] = useState<any>(null);
     const [userList, setUserList] = useState<any[]>([]);
+    const [userSummary, setUserSummary] = useState<{ customers: number; staff: number; bnplActive: number; suspended: number } | null>(null);
+    const [userSearch, setUserSearch] = useState('');
     const [reconData, setReconData] = useState<any>({ logs: [], settlements: [] });
     const [kycDocs, setKycDocs] = useState<any[]>([]);
     const [bvnReviews, setBvnReviews] = useState<any[]>([]);
@@ -111,10 +114,11 @@ export default function AdminDashboard() {
 
     const fetchUserList = async () => {
         try {
-            const r = await fetch('/api/admin/users');
+            const r = await fetch('/api/admin/users?limit=500');
             if (r.ok) {
                 const d = await r.json();
                 setUserList(d.data);
+                setUserSummary(d.summary ?? null);
             }
         } catch (e) {}
     };
@@ -571,7 +575,7 @@ export default function AdminDashboard() {
         { id: 'notifications', icon: <Bell size={18} />, label: 'Notifications' },
         { id: 'activity', icon: <Clock size={18} />, label: 'Audit Logs' },
         { id: 'loan-settings', icon: <Scale size={18} />, label: 'Loan Settings' },
-        { id: 'settings', icon: <Lock size={18} />, label: 'Settings' },
+        { id: 'settings', icon: <Lock size={18} />, label: 'Settings (staff & roles)' },
         { id: 'integrations', icon: <KeyRound size={18} />, label: 'Integrations' },
     ];
 
@@ -665,7 +669,7 @@ export default function AdminDashboard() {
                                 {activeTab === 'riders' && 'Confirm customers ride for a delivery or ride-hailing platform'}
                                 {activeTab === 'notifications' && 'Send messages to customers in the app, by push, email or SMS'}
                                 {activeTab === 'activity' && 'System audit trail and security logs'}
-                                {activeTab === 'settings' && 'Manage Global System Parameters'}
+                                {activeTab === 'settings' && 'Staff and their roles: who sees which part of the dashboard'}
                                 {activeTab === 'integrations' && 'API keys for verification, payments and messaging providers'}
                                 {activeTab === 'loan-settings' && 'Payment frequency, interest, fees and savings for new BNPL plans'}
                             </p>
@@ -1162,30 +1166,36 @@ export default function AdminDashboard() {
                     <div className="animate-fade-in">
                         <div className="grid grid-3" style={{ gap: 'var(--space-4)', marginBottom: '2rem' }}>
                             {[
-                                { icon: '👥', label: 'Total', value: '1,247', bg: '#F0EBFF' },
-                                { icon: '✅', label: 'Active BNPL', value: '89', bg: 'var(--success-bg)' },
-                                { icon: '🔴', label: 'Suspended', value: '4', bg: 'var(--danger-bg)' },
+                                { icon: '👥', label: 'Customers', value: userSummary?.customers, bg: '#F0EBFF' },
+                                { icon: '✅', label: 'On a BNPL plan', value: userSummary?.bnplActive, bg: 'var(--success-bg)' },
+                                { icon: '🔴', label: 'Suspended', value: userSummary?.suspended, bg: 'var(--danger-bg)' },
                             ].map(s => (
                                 <div key={s.label} className="stat-card">
                                     <div className="stat-icon" style={{ background: s.bg }}>{s.icon}</div>
-                                    <div className="stat-value">{s.value}</div>
-                                    <div className="stat-label">{s.label} Users</div>
+                                    <div className="stat-value">{s.value ?? '…'}</div>
+                                    <div className="stat-label">{s.label}</div>
                                 </div>
                             ))}
+                        </div>
+                        <div className="flex items-center" style={{ gap: '0.75rem', marginBottom: '1rem', flexWrap: 'wrap' }}>
+                            <input className="form-input" style={{ maxWidth: 360 }} value={userSearch} onChange={(e) => setUserSearch(e.target.value)} placeholder="Search name, phone or email…" />
+                            <span style={{ fontSize: 'var(--text-sm)', color: 'var(--gray-500)' }}>
+                                Showing {userList.filter(u => !userSearch.trim() || `${u.firstName} ${u.lastName} ${u.phone ?? ''} ${u.email ?? ''}`.toLowerCase().includes(userSearch.trim().toLowerCase())).length} of {userList.length} accounts{userSummary ? ` (${userSummary.staff} staff)` : ''}
+                            </span>
                         </div>
                         <div className="table-container" style={{ borderRadius: 'var(--radius-2xl)' }}>
                             <table className="table">
                                 <thead>
-                                    <tr><th>Name</th><th>Email</th><th>Phone</th><th>Status</th><th>KYC</th><th>Joined</th><th>Actions</th></tr>
+                                    <tr><th>Name</th><th>Email</th><th>Phone</th><th>Status</th><th>Role</th><th>Joined</th><th>Actions</th></tr>
                                 </thead>
                                 <tbody>
-                                    {userList.map(u => (
+                                    {userList.filter(u => !userSearch.trim() || `${u.firstName} ${u.lastName} ${u.phone ?? ''} ${u.email ?? ''}`.toLowerCase().includes(userSearch.trim().toLowerCase())).map(u => (
                                         <tr key={u.id}>
                                             <td style={{ fontWeight: 600 }}>{u.firstName} {u.lastName}</td>
-                                            <td>{u.email}</td>
+                                            <td>{u.email ?? <span style={{ color: 'var(--gray-400)' }}>Phone sign-up</span>}</td>
                                             <td>{u.phone}</td>
                                             <td><span className={`badge ${getStatusColor(u.customerStatus)}`}>{capitalize(u.customerStatus)}</span></td>
-                                            <td><span className={`badge ${getStatusColor(u.kycStatus)}`}>{capitalize(u.kycStatus)}</span></td>
+                                            <td>{u.role === 'customer' ? 'Customer' : <span className="badge badge-info">{isStaffRole(u.role) ? ROLE_LABEL[u.role as StaffRole] : u.role}</span>}</td>
                                             <td>{formatDate(u.createdAt)}</td>
                                             <td>
                                                 {staff && (ACCOUNT_ACTION_ROLES as string[]).includes(staff.role) && u.role === 'customer' ? (
@@ -1613,6 +1623,8 @@ export default function AdminDashboard() {
                 )}
 
                 {/* ========== INTEGRATIONS TAB ========== */}
+                {activeTab === 'settings' && <StaffRolesPanel myId={staff?.id} />}
+
                 {activeTab === 'integrations' && (
                     <div className="animate-fade-in">
                         {integrationsError ? (

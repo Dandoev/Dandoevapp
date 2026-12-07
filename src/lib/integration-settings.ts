@@ -34,6 +34,7 @@ export const INTEGRATIONS: IntegrationDef[] = [
     keys: [
       { key: 'NEXT_PUBLIC_MONO_ENVIRONMENT', label: 'Environment (live or sandbox)', secret: false, options: ['live', 'sandbox'], description: 'Matches NEXT_PUBLIC_MONO_ENVIRONMENT.' },
       { key: 'MONO_CONNECT_SECRET_KEY', label: 'Connect secret key (live)', secret: true },
+      { key: 'MONO_MANDATE_TYPE', label: 'Direct debit type', secret: false, options: ['sweep', 'emandate'], description: 'sweep (default): one mandate also covers the customer’s other BVN-linked accounts; Mono debits another account when the main one is short. emandate: one account only. If Mono refuses sweep, a single-account mandate is used.' },
       { key: 'MONO_CONNECT_WEBHOOK_SECRET', label: 'Connect webhook secret', secret: true },
       { key: 'MONO_LOOKUP_SECRET_KEY', label: 'Lookup secret key (live)', secret: true },
       { key: 'MONO_LOOKUP_WEBHOOK_SECRET', label: 'Lookup webhook secret', secret: true },

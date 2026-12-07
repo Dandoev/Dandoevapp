@@ -12,6 +12,8 @@
 // Amounts sent to Mono are in kobo.
 // ============================================================
 import { getMonoSecretKey } from './mono';
+import { getSetting } from './integration-settings';
+import logger from './logger';
 
 const BASE = 'https://api.withmono.com';
 
@@ -57,7 +59,18 @@ export interface MonoMandate {
   message?: string;
 }
 
-/** Start a variable e-mandate. Returns the hosted authorisation link. */
+/**
+ * Mono Sweep (https://docs.mono.co/docs/payments/direct-debit/mono-sweep/overview): one
+ * mandate that also covers the customer's other bank accounts linked to their BVN. Mono
+ * debits the primary account first and, if it is short, an approved linked account.
+ * Used by default; set MONO_MANDATE_TYPE=emandate to use single-account mandates. If Mono
+ * refuses a sweep mandate (e.g. not enabled for the business), a single-account one is used.
+ */
+async function preferredMandateType(): Promise<'sweep' | 'emandate'> {
+  return ((await getSetting('MONO_MANDATE_TYPE'))?.trim().toLowerCase() === 'emandate') ? 'emandate' : 'sweep';
+}
+
+/** Start a variable mandate (sweep by default). Returns the hosted authorisation link. */
 export async function initiateMandate(input: {
   reference: string;
   amountLimitNaira: number;
@@ -66,12 +79,13 @@ export async function initiateMandate(input: {
   description: string;
   redirectUrl: string;
   customer: { name: string; email: string; phone?: string | null; bvn?: string | null; address?: string | null };
-}): Promise<{ monoUrl: string; mandateId: string | null }> {
-  const data = await call<{ id?: string; mono_url?: string; url?: string; mandate_id?: string }>('POST', '/v2/payments/initiate', {
+}): Promise<{ monoUrl: string; mandateId: string | null; mandateType: 'sweep' | 'emandate' }> {
+  const preferred = await preferredMandateType();
+  const start = (mandateType: 'sweep' | 'emandate') => call<{ id?: string; mono_url?: string; url?: string; mandate_id?: string }>('POST', '/v2/payments/initiate', {
     amount: Math.round(input.amountLimitNaira * 100),
     type: 'recurring-debit',
     method: 'mandate',
-    mandate_type: 'emandate',
+    mandate_type: mandateType,
     debit_type: 'variable',
     description: input.description.slice(0, 100),
     reference: input.reference,
@@ -87,9 +101,19 @@ export async function initiateMandate(input: {
     },
     meta: { reference: input.reference },
   });
+  let used = preferred;
+  let data;
+  try {
+    data = await start(preferred);
+  } catch (error) {
+    if (preferred !== 'sweep' || !(error instanceof MonoDebitError) || error.status >= 500) throw error;
+    logger.warn({ error: error.message, reference: input.reference }, 'Mono refused a sweep mandate: using a single-account mandate');
+    used = 'emandate';
+    data = await start('emandate');
+  }
   const monoUrl = data.mono_url || data.url;
   if (!monoUrl) throw new MonoDebitError('Mono did not return an authorisation link.');
-  return { monoUrl, mandateId: data.mandate_id ?? null };
+  return { monoUrl, mandateId: data.mandate_id ?? null, mandateType: used };
 }
 
 export const getMandate = (id: string) => call<MonoMandate>('GET', `/v3/payments/mandates/${encodeURIComponent(id)}`);

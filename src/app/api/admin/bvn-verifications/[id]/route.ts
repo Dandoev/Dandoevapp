@@ -2,6 +2,8 @@ import { NextRequest, NextResponse } from 'next/server';
 import { z } from 'zod';
 import { withRoles, withValidation, type ApiContext } from '@/lib/api-handler';
 import prisma from '@/lib/prisma';
+import { decryptField } from '@/lib/field-encryption';
+import { identityHash, identityTakenByOther } from '@/lib/identity-uniqueness';
 import logger from '@/lib/logger';
 
 const REVIEWER_ROLES = ['super_admin', 'compliance_officer'];
@@ -29,6 +31,10 @@ export const PATCH = withRoles(
       if (v.status !== 'review') {
         return NextResponse.json({ error: `This verification is ${v.status}, not awaiting review.` }, { status: 409 });
       }
+      const plainBvn = (() => { try { return decryptField(v.bvnEncrypted); } catch { return null; } })();
+      if (action === 'approve' && plainBvn && (await identityTakenByOther(v.userId, 'bvn', plainBvn))) {
+        return NextResponse.json({ error: 'This BVN is already verified on another DandoEV account. Reset KYC on, or delete, that account first.' }, { status: 409 });
+      }
 
       await prisma.$transaction(async (tx) => {
         await tx.bvnVerification.update({
@@ -44,8 +50,8 @@ export const PATCH = withRoles(
         await tx.user.update({
           where: { id: v.userId },
           data: action === 'approve'
-            ? { bvnVerified: true, bvnVerifiedAt: new Date() }
-            : { bvnVerified: false, bvn: null },
+            ? { bvnVerified: true, bvnVerifiedAt: new Date(), ...(plainBvn ? { bvnHash: identityHash('bvn', plainBvn) } : {}) }
+            : { bvnVerified: false, bvn: null, bvnHash: null },
         });
 
         // Keep open loan applications in step with the decision.

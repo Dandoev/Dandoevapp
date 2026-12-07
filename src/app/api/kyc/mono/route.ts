@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { bvnHashField, identityTakenByOther } from '@/lib/identity-uniqueness';
 import { withAuth, type ApiContext } from '@/lib/api-handler';
 import { exchangeMonoToken, getMonoIdentity, getMonoStatement } from '@/lib/mono';
 import prisma from '@/lib/prisma';
@@ -36,7 +37,8 @@ export const POST = withAuth(
           monoAccountId: accountId,
           monoStatus: 'linked',
           // Pre-fill BVN if Mono provides it
-          ...(identity.bvn ? { bvn: encryptField(identity.bvn) } : {}),
+          // Not a BVN that belongs to another account (one person, one account).
+          ...(identity.bvn && !(await identityTakenByOther(ctx.user.sub, 'bvn', identity.bvn)) ? { bvn: encryptField(identity.bvn), ...bvnHashField(identity.bvn) } : {}),
         },
       });
 

@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { identityTakenByOther, IdentityInUseError } from '@/lib/identity-uniqueness';
 import { z } from 'zod';
 import { withAuth, withValidation, type ApiContext } from '@/lib/api-handler';
 import { checkRateLimit, rateLimitResponse } from '@/lib/rate-limiter';
@@ -38,6 +39,11 @@ export const POST = withAuth(
     // Each lookup is billed by Mono — limit how often a customer can start one.
     const rl = await checkRateLimit(`bvn-start:${userId}`, { maxRequests: BVN_STARTS_PER_HOUR, windowSeconds: 3600 });
     if (!rl.allowed) return rateLimitResponse(rl);
+
+    // One person, one account: refuse before a (billed) lookup.
+    if (await identityTakenByOther(userId, 'bvn', bvn)) {
+      return NextResponse.json({ error: new IdentityInUseError('bvn').message, code: 'BVN_IN_USE' }, { status: 409 });
+    }
 
     try {
       const { session_id, methods } = await initiateBvnLookup(bvn);

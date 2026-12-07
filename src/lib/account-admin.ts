@@ -136,7 +136,7 @@ async function eraseKyc(userId: string, clearDetails: boolean) {
     await tx.user.update({
       where: { id: userId },
       data: {
-        bvn: null, bvnVerified: false, bvnVerifiedAt: null, ninNumber: null, ninVerified: false, ninVerifiedAt: null, kycStatus: 'pending',
+        bvn: null, bvnHash: null, bvnVerified: false, bvnVerifiedAt: null, ninNumber: null, ninHash: null, ninVerified: false, ninVerifiedAt: null, kycStatus: 'pending',
         // Step 1 (details) is done again too: address and date of birth. Name and phone are the account itself.
         ...(clearDetails ? { dateOfBirth: null, address: null, city: null, state: null } : {}),
       },

@@ -7,6 +7,7 @@ import { decryptField, encryptField } from '@/lib/field-encryption';
 import { initiateMonoProve, MonoLookupError } from '@/lib/mono';
 import { finishMonoProveJob, monoKycEnabled, monoReference, MONO_LIVENESS_CHECKS_PER_DAY } from '@/lib/mono-kyc';
 import prisma from '@/lib/prisma';
+import { identityTakenByOther, IdentityInUseError } from '@/lib/identity-uniqueness';
 import logger from '@/lib/logger';
 
 const startSchema = z.object({
@@ -66,6 +67,10 @@ export const POST = withAuth(
     }
     if (!nin) {
       return NextResponse.json({ error: 'Enter your 11-digit NIN before starting the live selfie.' }, { status: 400 });
+    }
+    // One person, one account: refuse before a (billed) Mono check.
+    if (await identityTakenByOther(userId, 'nin', nin)) {
+      return NextResponse.json({ error: new IdentityInUseError('nin').message, code: 'NIN_IN_USE' }, { status: 409 });
     }
 
     // Close out any earlier incomplete session.

@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { identityTakenByOther, IdentityInUseError, ninHashField } from '@/lib/identity-uniqueness';
 import { z } from 'zod';
 import { withAuth, withValidation, type ApiContext } from '@/lib/api-handler';
 import { checkRateLimit, rateLimitResponse } from '@/lib/rate-limiter';
@@ -48,6 +49,11 @@ export const POST = withAuth(
     const rl = await checkRateLimit(`kyc-level1:${userId}:nin`, { maxRequests: 5, windowSeconds: 86_400 });
     if (!rl.allowed) return rateLimitResponse(rl);
 
+    // One person, one account: refuse before a (billed) lookup.
+    if (await identityTakenByOther(userId, 'nin', number)) {
+      return NextResponse.json({ error: new IdentityInUseError('nin').message, code: 'NIN_IN_USE' }, { status: 409 });
+    }
+
     let result;
     try {
       const knownDob = user.dateOfBirth ? user.dateOfBirth.toISOString().slice(0, 10) : undefined;
@@ -94,6 +100,7 @@ export const POST = withAuth(
         where: { id: userId },
         data: {
           ninNumber: encryptField(number),
+          ...ninHashField(number),
           ninVerified: true,
           ninVerifiedAt: now,
           ...(dob && !user.dateOfBirth ? { dateOfBirth: dob } : {}),

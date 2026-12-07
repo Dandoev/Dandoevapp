@@ -64,6 +64,11 @@ export default function DirectDebitCard() {
           <T v="caption" color={c.ink2}>
             {pending ? 'Your bank is still confirming. Finish the steps if you stopped halfway.' : 'Never miss a week. We take each payment from your bank on the due day.'}
           </T>
+          {!pending ? (
+            <T v="caption" color={c.ink3} style={{ marginTop: 6 }}>
+              This also covers your other bank accounts linked to your BVN (up to 3). If your main account is short on the due day, the payment is taken from one of them instead.
+            </T>
+          ) : null}
         </View>
       </View>
       <Button title={pending ? 'Continue setup' : 'Set up'} onPress={start} loading={busy} style={{ height: 46, marginTop: 14, borderRadius: 13 }} />

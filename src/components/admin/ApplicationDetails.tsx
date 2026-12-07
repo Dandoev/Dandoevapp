@@ -4,6 +4,8 @@ import { useEffect, useState } from 'react';
 import { X } from 'lucide-react';
 import { formatNaira } from '@/lib/utils';
 import GuarantorReview from './GuarantorReview';
+import DocThumb from './DocThumb';
+import MonoProfile from './MonoProfile';
 
 type Step = { label: string; state: string };
 type Details = {
@@ -48,8 +50,10 @@ function Section({ title, children }: { title: string; children: React.ReactNode
 /** Full review of one application: applicant, bike & plan, KYC, documents and guarantors. */
 type BankAccount = { ok: true; bankName: string | null; accountName: string | null; accountLast4: string | null; type: string | null; balance: number | null; dataStatus: string | null } | { ok: false; error: string };
 
-export default function ApplicationDetails({ loanId, onClose, onAccountAction }: {
+export default function ApplicationDetails({ loanId, onClose, onAccountAction, showMonoProfile }: {
     loanId: string; onClose: () => void;
+    /** Super admin only: everything Mono holds for the applicant. */
+    showMonoProfile?: boolean;
     /** Given for staff who may reset KYC / delete the account (super admin, logistics admin). */
     onAccountAction?: (userId: string, action: 'reset_kyc' | 'delete') => void;
 }) {
@@ -118,6 +122,12 @@ export default function ApplicationDetails({ loanId, onClose, onAccountAction }:
                             )}
                         </Section>
 
+                        {showMonoProfile && (
+                            <Section title="Everything Mono holds (super admin)">
+                                <MonoProfile userId={data.applicant.id} />
+                            </Section>
+                        )}
+
                         <Section title="Bike & plan">
                             {data.bike && (
                                 <div className="flex items-center" style={{ gap: '0.75rem', marginBottom: '0.5rem' }}>
@@ -150,10 +160,10 @@ export default function ApplicationDetails({ loanId, onClose, onAccountAction }:
                                 <div key={i} style={{ marginBottom: '0.5rem' }}>
                                     <Row k={w.platform} v={`${label(w.status)} · started ${date(w.startedWorkingAt)}`} />
                                     {w.flags.length > 0 && <div style={{ fontSize: 'var(--text-xs)', color: 'var(--danger)' }}>⚠ {w.flags.join('; ')}</div>}
-                                    <div className="flex" style={{ gap: '0.75rem', fontSize: 'var(--text-sm)', marginTop: '0.25rem' }}>
-                                        {w.activityScreenshot && <a href={w.activityScreenshot} target="_blank" rel="noreferrer" style={{ color: 'var(--primary)', fontWeight: 600 }}>Activity screenshot</a>}
-                                        {w.profileScreenshot && <a href={w.profileScreenshot} target="_blank" rel="noreferrer" style={{ color: 'var(--primary)', fontWeight: 600 }}>Profile screenshot</a>}
-                                        {w.recording && <a href={w.recording} target="_blank" rel="noreferrer" style={{ color: 'var(--primary)', fontWeight: 600 }}>Screen recording</a>}
+                                    <div className="flex" style={{ gap: '0.75rem', flexWrap: 'wrap', marginTop: '0.5rem' }}>
+                                        {w.activityScreenshot && <DocThumb url={w.activityScreenshot} label="Activity screenshot" />}
+                                        {w.profileScreenshot && <DocThumb url={w.profileScreenshot} label="Profile screenshot" />}
+                                        {w.recording && <DocThumb url={w.recording} label="Screen recording" />}
                                     </div>
                                 </div>
                             ))}
@@ -161,17 +171,19 @@ export default function ApplicationDetails({ loanId, onClose, onAccountAction }:
 
                         <Section title="Documents">
                             {data.documents.length === 0 && <div style={{ fontSize: 'var(--text-sm)', color: 'var(--gray-500)' }}>No documents uploaded.</div>}
-                            {data.documents.map((d) => (
-                                <Row key={d.id} k={label(d.type)} v={<>
-                                    <span className={`badge badge-${STATE[d.status]?.badge ?? 'default'}`} style={{ marginRight: 8 }}>{label(d.status)}</span>
-                                    {d.url ? <a href={d.url} target="_blank" rel="noreferrer" style={{ color: 'var(--primary)' }}>View</a> : 'Unavailable'}
-                                </>} />
-                            ))}
-                            <div style={{ fontSize: 'var(--text-xs)', color: 'var(--gray-400)', marginTop: '0.35rem' }}>Links open for 10 minutes.</div>
+                            <div className="flex" style={{ gap: '0.9rem', flexWrap: 'wrap' }}>
+                                {data.documents.map((d) => (
+                                    <div key={d.id} style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 4 }}>
+                                        {d.url ? <DocThumb url={d.url} label={label(d.type)} /> : <span style={{ fontSize: 'var(--text-xs)', color: 'var(--gray-500)' }}>{label(d.type)}: unavailable</span>}
+                                        <span className={`badge badge-${STATE[d.status]?.badge ?? 'default'}`} style={{ fontSize: 10 }}>{label(d.status)}</span>
+                                    </div>
+                                ))}
+                            </div>
+                            <div style={{ fontSize: 'var(--text-xs)', color: 'var(--gray-400)', marginTop: '0.5rem' }}>Click a picture to see it full size. Links last 10 minutes: reopen the details to refresh them.</div>
                         </Section>
 
                         <Section title="Guarantors & direct debit">
-                            <GuarantorReview loanId={loanId} />
+                            <GuarantorReview loanId={loanId} defaultOpen />
                         </Section>
                     </>
                 )}

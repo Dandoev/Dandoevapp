@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { Alert, RefreshControl, Switch, View } from 'react-native';
 import {
-  ArrowLeftRight, Bell, BellRing, FileText, Fingerprint, History, IdCard, KeyRound, LogOut, Plus, ScanFace, Smartphone, Trash2, Truck, User, UserPen,
+  ArrowLeftRight, ArrowUpRight, Bell, BellRing, FileText, Fingerprint, History, IdCard, KeyRound, LogOut, Plus, ScanFace, Smartphone, Trash2, Truck, User, UserPen,
 } from 'lucide-react-native';
 import { Avatar, Card, Cell, Chip, Group, LargeTitle, Pad, SafeTop, Screen, Skeleton, T } from '../components/ui';
 import { useTheme } from '../theme';
@@ -103,6 +103,7 @@ export default function ProfileScreen() {
         <Group>
           <Cell icon={ArrowLeftRight} tone="neu" title="Transactions" subtitle="Download monthly statements" chevron onPress={() => nav.push('Transactions')} />
           <Cell icon={Plus} tone="neu" title="Top up wallet" chevron onPress={() => nav.push('TopUp')} />
+          <Cell icon={ArrowUpRight} tone="neu" title="Withdraw" subtitle="Send wallet money to your bank" chevron onPress={() => nav.push('Withdraw')} />
         </Group>
 
         {section('Security')}

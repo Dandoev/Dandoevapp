@@ -1,76 +1,98 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { withAuth, type ApiContext } from '@/lib/api-handler';
+import { z } from 'zod';
+import { withAuth, getClientIp, type ApiContext } from '@/lib/api-handler';
 import prisma from '@/lib/prisma';
 import logger from '@/lib/logger';
-import { ensureWallet, unlockSavings } from '@/lib/wallet';
+import { checkRateLimit, rateLimitResponse } from '@/lib/rate-limiter';
+import { decryptField, encryptField } from '@/lib/field-encryption';
+import { ensureWallet } from '@/lib/wallet';
+import { MIN_WITHDRAWAL, PayoutError, bankCodeForName, listBanks, nameMatches, payoutFromWallet, resolveAccount } from '@/lib/payouts';
+
+// While a plan is being decided or paid, wallet money is kept for the instalments.
+const HOLDING = ['active', 'approved', 'under_review', 'pending', 'defaulted'] as const;
+
+async function load(userId: string) {
+  const [user, wallet, loan] = await Promise.all([
+    prisma.user.findUnique({ where: { id: userId }, select: { firstName: true, lastName: true, bankName: true, bankAccountNumber: true, bankAccountName: true } }),
+    ensureWallet(prisma, userId),
+    prisma.loan.findFirst({ where: { userId, status: { in: [...HOLDING] } }, select: { status: true } }),
+  ]);
+  let accountNumber: string | null = null;
+  try { accountNumber = user?.bankAccountNumber ? decryptField(user.bankAccountNumber) : null; } catch { accountNumber = null; }
+  return { user, wallet, loan, accountNumber };
+}
+
+/** GET /api/wallet/withdraw — what can be withdrawn and to which saved account. */
+export const GET = withAuth(async (_req: NextRequest, ctx: ApiContext) => {
+  const { user, wallet, loan, accountNumber } = await load(ctx.user.sub);
+  return NextResponse.json({
+    success: true,
+    data: {
+      available: Number(wallet.mainBalance),
+      min: MIN_WITHDRAWAL,
+      savedBank: user?.bankName && accountNumber ? { bankName: user.bankName, accountLast4: accountNumber.slice(-4), accountName: user.bankAccountName } : null,
+      blocked: loan ? 'You have a plan in progress, so your wallet money is kept for your payments. You can withdraw once the plan is finished.' : null,
+    },
+  });
+});
+
+const bodySchema = z.object({
+  amount: z.number().positive(),
+  /** A different account; leave out to use the saved one. It must be in your own name. */
+  bankCode: z.string().regex(/^[\w-]{2,10}$/).optional(),
+  accountNumber: z.string().regex(/^\d{10}$/, 'Type the 10-digit account number.').optional(),
+});
 
 /**
- * POST /api/wallet/withdraw
- * Request a withdrawal from Main Balance.
+ * POST /api/wallet/withdraw { amount, bankCode?, accountNumber? }
+ * Send money from the main wallet to the customer's own bank account (Paystack transfer).
+ * Locked savings are not withdrawn here.
  */
-export const POST = withAuth(
-  async (req: NextRequest, ctx: ApiContext) => {
-    const log = logger.child({ requestId: ctx.requestId, route: 'wallet/withdraw' });
+export const POST = withAuth(async (req: NextRequest, ctx: ApiContext) => {
+  const log = logger.child({ requestId: ctx.requestId, route: 'wallet/withdraw', userId: ctx.user.sub });
+  const parsed = bodySchema.safeParse(await req.json().catch(() => null));
+  if (!parsed.success) return NextResponse.json({ error: parsed.error.issues[0]?.message ?? 'Check the amount.' }, { status: 400 });
+  const { amount, bankCode, accountNumber: newNumber } = parsed.data;
 
-    try {
-      const body = await req.json();
-      const { amount } = body;
+  const rl = await checkRateLimit(`withdraw:${ctx.user.sub}`, { maxRequests: 5, windowSeconds: 3600 });
+  if (!rl.allowed) return rateLimitResponse(rl);
 
-      if (!amount || amount <= 0) {
-        return NextResponse.json({ error: 'Invalid amount' }, { status: 400 });
-      }
+  const { user, wallet, loan, accountNumber: savedNumber } = await load(ctx.user.sub);
+  if (!user) return NextResponse.json({ error: 'Account not found' }, { status: 404 });
+  if (loan) return NextResponse.json({ error: 'You have a plan in progress, so your wallet money is kept for your payments. You can withdraw once the plan is finished.', loanStatus: loan.status }, { status: 403 });
+  if (amount < MIN_WITHDRAWAL) return NextResponse.json({ error: `The smallest withdrawal is ₦${MIN_WITHDRAWAL}.` }, { status: 400 });
+  if (amount > Number(wallet.mainBalance)) return NextResponse.json({ error: 'That is more than your wallet balance.' }, { status: 400 });
 
-      // ---- 1. Check for Active Loan Restriction (Phase 3.2) ----
-      const activeLoan = await prisma.loan.findFirst({
-        where: {
-          userId: ctx.user.sub,
-          status: {
-            // Cannot withdraw if loan is still active/approved/pending review
-            in: ['active', 'approved', 'under_review', 'pending', 'defaulted'],
-          },
-        },
-      });
+  try {
+    const usingNew = !!(bankCode && newNumber);
+    const accountNumber = usingNew ? newNumber! : savedNumber;
+    const code = usingNew ? bankCode! : await bankCodeForName(user.bankName);
+    if (!accountNumber || !code) return NextResponse.json({ error: 'Add the bank account to send it to.', needsBank: true }, { status: 400 });
 
-      if (activeLoan) {
-        log.warn({ userId: ctx.user.sub, loanId: activeLoan.id }, 'Withdrawal denied: Active loan present');
-        return NextResponse.json(
-          { 
-            error: 'Withdrawal restricted. You must complete your active loan before making withdrawals.',
-            loanStatus: activeLoan.status 
-          },
-          { status: 403 }
-        );
-      }
-
-      // ---- 2. Check Balance ----
-      const wallet = await ensureWallet(prisma, ctx.user.sub);
-
-      if (Number(wallet.mainBalance) < amount) {
-        return NextResponse.json(
-          { error: 'Insufficient funds in main wallet' },
-          { status: 400 }
-        );
-      }
-
-      // ---- 3. Process Debit (Simulated payout) ----
-      await prisma.$transaction(async (tx) => {
-        await tx.wallet.update({
-          where: { id: wallet.id },
-          data: { mainBalance: { decrement: amount } },
-        });
-
-        // Insert ledger or payout record logic here
-      });
-
-      log.info({ userId: ctx.user.sub, amount }, 'Withdrawal processed');
-
-      return NextResponse.json({
-        success: true,
-        message: 'Withdrawal requested successfully',
-      });
-    } catch (error) {
-       log.error({ error }, 'Withdrawal error');
-       return NextResponse.json({ error: 'Internal server error' }, { status: 500 });
+    const accountName = await resolveAccount(accountNumber, code);
+    if (!nameMatches(accountName, user.firstName, user.lastName)) {
+      return NextResponse.json({ error: `This account is in the name "${accountName}". You can only withdraw to an account in your own name.` }, { status: 400 });
     }
+    const bankName = usingNew ? (await listBanks()).find((b) => b.code === code)?.name ?? 'Bank' : user.bankName ?? 'Bank';
+    const bank = { code, accountNumber, accountName, name: bankName };
+
+    const result = await payoutFromWallet({ userId: ctx.user.sub, amount, bank, purpose: 'withdrawal', reason: 'DandoEV wallet withdrawal' });
+    // Remember a new account for next time.
+    if (usingNew) {
+      await prisma.user.update({ where: { id: ctx.user.sub }, data: { bankName: bank.name, bankAccountNumber: encryptField(accountNumber), bankAccountName: accountName } });
+    }
+    await prisma.auditLog.create({
+      data: { userId: ctx.user.sub, action: 'wallet_withdrawal', resource: 'wallet', resourceId: wallet.id, ipAddress: getClientIp(req), details: `₦${amount} to ${result.bank} (${result.status}).` },
+    }).catch(() => null);
+    log.info({ amount, status: result.status }, 'Withdrawal sent');
+    return NextResponse.json({
+      success: true,
+      data: result,
+      message: result.status === 'success' ? `₦${amount.toLocaleString('en-NG')} is on its way to ${result.bank}.` : `Your withdrawal to ${result.bank} is being processed. It usually arrives within minutes.`,
+    });
+  } catch (error) {
+    if (error instanceof PayoutError) return NextResponse.json({ error: error.message }, { status: error.status });
+    log.error({ error: (error as Error).message }, 'Withdrawal error');
+    return NextResponse.json({ error: 'We could not send your withdrawal just now. Please try again.' }, { status: 500 });
   }
-);
+});

@@ -9,6 +9,7 @@ import { decryptField, encryptField } from './field-encryption';
 import { fetchMonoProveCustomer, monoEnabled, MonoLookupError, type MonoProveCustomer } from './mono';
 import { enqueueNotification } from './queue';
 import prisma from './prisma';
+import { ninHashField } from './identity-uniqueness';
 
 export const MONO_LIVENESS_CHECKS_PER_DAY = 5;
 
@@ -182,7 +183,7 @@ export async function finishMonoProveJob(
         data: {
           ninVerified: true,
           ninVerifiedAt: new Date(),
-          ...(ninFromProve && /^\d{11}$/.test(ninFromProve) ? { ninNumber: encryptField(ninFromProve) } : {}),
+          ...(ninFromProve && /^\d{11}$/.test(ninFromProve) ? { ninNumber: encryptField(ninFromProve), ...ninHashField(ninFromProve) } : {}),
         },
       });
     }

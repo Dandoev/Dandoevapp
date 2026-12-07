@@ -82,6 +82,10 @@ export const POST = withAuth(async (req: NextRequest, ctx: ApiContext) => {
       return NextResponse.json({ error: error.message, code: error.code }, { status: error.status });
     }
     log.error({ error: error.message }, 'Could not start credit check');
+    // Mono blocks customers who are blacklisted on DandoEv's Mono account: say so instead of "try again".
+    if (/blacklist/i.test(error.message ?? '')) {
+      return NextResponse.json({ error: 'Bank linking is blocked for your account. Please contact DandoEV support so we can fix it.', code: 'mono_blacklisted' }, { status: 403 });
+    }
     return NextResponse.json({ error: "We couldn't open bank linking. Please try again." }, { status: 502 });
   }
 });

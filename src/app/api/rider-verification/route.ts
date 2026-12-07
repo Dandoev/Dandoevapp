@@ -92,14 +92,14 @@ export const POST = withAuth(async (req: NextRequest, ctx: ApiContext) => {
 
   const open = await prisma.riderVerification.findFirst({
     where: { userId, platformId, status: { in: ['pending', 'verified'] } },
-    select: { status: true, expiresAt: true },
+    orderBy: { createdAt: 'desc' },
+    select: { id: true, status: true, expiresAt: true, profileScreenshotPath: true, activityScreenshotPath: true, recordingPath: true },
   });
-  if (open && (open.status === 'pending' || !open.expiresAt || open.expiresAt > new Date())) {
-    return NextResponse.json(
-      { error: open.status === 'pending' ? `Your ${platform.name} verification is already being reviewed.` : `You're already verified as a ${platform.name} rider.` },
-      { status: 409 }
-    );
+  if (open?.status === 'verified' && (!open.expiresAt || open.expiresAt > new Date())) {
+    return NextResponse.json({ error: `You're already verified as a ${platform.name} rider.` }, { status: 409 });
   }
+  // Still being reviewed: the new details replace it (removed once the new ones are saved).
+  const replacing = open?.status === 'pending' ? open : null;
 
   // ---- Upload evidence to private storage ----
   const folder = `rider-verification/${userId}`;
@@ -151,6 +151,12 @@ export const POST = withAuth(async (req: NextRequest, ctx: ApiContext) => {
       },
       select: { id: true, status: true },
     });
+
+    // The earlier submission that was still being reviewed is replaced by this one.
+    if (replacing) {
+      await prisma.riderVerification.deleteMany({ where: { id: replacing.id, status: 'pending' } });
+      await deletePrivateFiles([replacing.profileScreenshotPath, replacing.activityScreenshotPath, replacing.recordingPath]).catch(() => null);
+    }
 
     await prisma.auditLog.create({
       data: {

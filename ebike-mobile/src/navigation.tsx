@@ -41,6 +41,7 @@ export type Routes = {
   KycGuarantors: { bike?: Bike } | undefined;
   VerifyBvn: { bike?: Bike } | undefined;
   TopUp: { amount?: number } | undefined;
+  Withdraw: undefined;
   Transactions: undefined;
   SignInActivity: undefined;
 };

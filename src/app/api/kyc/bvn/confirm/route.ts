@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { identityHash, ninHashField } from '@/lib/identity-uniqueness';
 import { z } from 'zod';
 import { withAuth, withValidation, type ApiContext } from '@/lib/api-handler';
 import { fetchBvnLookupDetails, MonoLookupError } from '@/lib/mono';
@@ -128,8 +129,8 @@ export const POST = withAuth(
       await tx.user.update({
         where: { id: userId },
         data: {
-          ...(verified ? { bvn: v.bvnEncrypted, bvnVerified: true, bvnVerifiedAt: new Date() } : {}), // already encrypted
-          ...(nin && ninMatched ? { ninNumber: encryptField(nin) } : {}),
+          ...(verified ? { bvn: v.bvnEncrypted, bvnHash: identityHash('bvn', decryptField(v.bvnEncrypted)), bvnVerified: true, bvnVerifiedAt: new Date() } : {}), // already encrypted
+          ...(nin && ninMatched ? { ninNumber: encryptField(nin), ...ninHashField(nin) } : {}),
           // The date of birth on the BVN record fills an empty profile date.
           ...(verified && bvnDob && !user.dateOfBirth ? { dateOfBirth: new Date(`${bvnDob}T00:00:00Z`) } : {}),
         },

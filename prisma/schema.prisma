@@ -195,6 +195,9 @@ model User {
   employerAddress   String?
   bvn               String?        // encrypted at app level (src/lib/field-encryption.ts)
   ninNumber         String?        // encrypted at app level
+  // One-way fingerprints of the BVN / NIN (lib/identity-uniqueness.ts): one person, one account.
+  bvnHash           String?
+  ninHash           String?
   bvnVerified       Boolean        @default(false)
   bvnVerifiedAt     DateTime?
   ninVerified       Boolean        @default(false) // NIN found with Bytid and the name matched
@@ -244,6 +247,8 @@ model User {
   invoices          Invoice[]
 
   @@index([email])
+  @@index([bvnHash])
+  @@index([ninHash])
   @@index([role])
   @@index([customerStatus])
   @@index([kycStatus])

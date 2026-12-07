@@ -2,7 +2,8 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 const db = {
   user: null as Record<string, unknown> | null,
-  loans: [] as { id: string; status: string; bike: { name: string } | null }[],
+  loans: [] as { id: string; status: string; bike: { name: string } | null; _count?: { repayments: number } }[],
+  bank: null as { bankName: string; accountNumber: string; accountName: string | null } | null,
   owed: { amount: 0, amountPaid: 0, lateFee: 0 },
   recovery: 0,
 };
@@ -27,6 +28,8 @@ vi.mock('@/lib/storage', () => ({ deletePrivateFiles: async () => {}, deleteStor
 vi.mock('@/lib/account-deletion', () => ({ performAccountDeletion: async () => {} }));
 vi.mock('@/lib/inventory', () => ({ broadcastStockUpdates: async () => {}, releaseBikeStock: async () => null }));
 vi.mock('@/lib/user-profile', () => ({ forgetUserProfile: () => {} }));
+vi.mock('@/lib/account-closure-money', () => ({ refundBank: async () => db.bank, payDebtFromWallet: async () => 0, refundWallet: async () => null }));
+vi.mock('@/lib/payouts', () => ({ PayoutError: class extends Error {} }));
 vi.mock('@/lib/logger', () => ({ default: { info: () => {}, warn: () => {}, error: () => {} } }));
 
 import { previewAccountAction } from '@/lib/account-admin';
@@ -41,6 +44,7 @@ beforeEach(() => {
   db.loans = [];
   db.owed = { amount: 0, amountPaid: 0, lateFee: 0 };
   db.recovery = 0;
+  db.bank = { bankName: 'GTBank', accountNumber: '0123456789', accountName: 'ADA OBI' };
 });
 
 describe('staff reset KYC / delete account', () => {
@@ -57,20 +61,39 @@ describe('staff reset KYC / delete account', () => {
     expect(p.cancelApplications).toEqual([{ id: 'l1', status: 'under_review', bike: 'X2' }]);
   });
 
-  it('a running plan or money owed blocks both actions', async () => {
-    db.loans = [{ id: 'l1', status: 'active', bike: { name: 'X2' } }];
+  it('a running plan or money owed blocks resetting KYC', async () => {
+    db.loans = [{ id: 'l1', status: 'active', bike: { name: 'X2' }, _count: { repayments: 12 } }];
     db.owed = { amount: 50_000, amountPaid: 10_000, lateFee: 0 };
-    for (const action of ['delete', 'reset_kyc'] as const) {
-      const p = (await previewAccountAction('u1', action))!;
-      expect(p.blockers.join(' ')).toMatch(/plan/);
-      expect(p.blockers.join(' ')).toMatch(/owe ₦40,000/);
-    }
+    const p = (await previewAccountAction('u1', 'reset_kyc'))!;
+    expect(p.blockers.join(' ')).toMatch(/plan/);
+    expect(p.blockers.join(' ')).toMatch(/owe ₦40,000/);
   });
 
-  it('wallet money blocks deleting but not resetting KYC', async () => {
+  it('deleting: debt the wallet cannot cover blocks it', async () => {
+    db.loans = [{ id: 'l1', status: 'active', bike: { name: 'X2' }, _count: { repayments: 12 } }];
+    db.owed = { amount: 50_000, amountPaid: 10_000, lateFee: 0 };
+    db.user = customer({ wallet: { mainBalance: 15_000, lockedSaving: 0 } });
+    expect((await previewAccountAction('u1', 'delete', 'super_admin'))!.blockers.join(' ')).toMatch(/owe ₦40,000 .* only ₦15,000: ₦25,000/);
+  });
+
+  it('deleting: the wallet pays the debt first and the rest is refunded (super admin)', async () => {
+    db.loans = [{ id: 'l1', status: 'active', bike: { name: 'X2' }, _count: { repayments: 12 } }];
+    db.owed = { amount: 50_000, amountPaid: 10_000, lateFee: 0 };
+    db.user = customer({ wallet: { mainBalance: 45_000, lockedSaving: 5_000 } });
+    const p = (await previewAccountAction('u1', 'delete', 'super_admin'))!;
+    expect(p.blockers).toEqual([]);
+    expect(p.money).toEqual({ owed: 40_000, walletPays: 40_000, refund: 10_000, refundTo: 'GTBank ••6789 (ADA OBI)' });
+    expect((await previewAccountAction('u1', 'delete', 'operations_admin'))!.blockers.join(' ')).toMatch(/only a super admin/);
+  });
+
+  it('deleting: a refund needs a saved bank account; a plan not started still blocks', async () => {
     db.user = customer({ wallet: { mainBalance: 5000, lockedSaving: 0 } });
-    expect((await previewAccountAction('u1', 'delete'))!.blockers.join(' ')).toMatch(/wallet/i);
+    db.bank = null;
+    expect((await previewAccountAction('u1', 'delete', 'super_admin'))!.blockers.join(' ')).toMatch(/no bank account is saved/);
     expect((await previewAccountAction('u1', 'reset_kyc'))!.blockers).toEqual([]);
+    db.user = customer();
+    db.loans = [{ id: 'l1', status: 'approved', bike: { name: 'X2' }, _count: { repayments: 0 } }];
+    expect((await previewAccountAction('u1', 'delete', 'super_admin'))!.blockers.join(' ')).toMatch(/not started/);
   });
 
   it('staff accounts are not deleted from here', async () => {

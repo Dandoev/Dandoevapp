@@ -2,6 +2,7 @@ import { Job } from 'bullmq';
 import prisma from '../prisma';
 import logger from '../logger';
 import { settleSuccessfulCharge } from '../payment-settlement';
+import { handleTransferEvent } from '../payouts';
 
 export async function processPaymentJob(job: Job) {
   const { eventId, eventType, payload } = job.data as {
@@ -20,7 +21,9 @@ export async function processPaymentJob(job: Job) {
         break;
       
       case 'transfer.success':
-        // Handle disbursements if applicable
+      case 'transfer.failed':
+      case 'transfer.reversed':
+        await handleTransferEvent(eventType, payload);
         break;
 
       default:

@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { verifyPaystackSignature, deduplicateWebhookEvent, updateWebhookEventStatus, PAYSTACK_EVENTS } from '@/lib/webhook';
 import { enqueuePaymentJob } from '@/lib/queue';
 import { settleSuccessfulCharge } from '@/lib/payment-settlement';
+import { handleTransferEvent } from '@/lib/payouts';
 import prisma from '@/lib/prisma';
 import logger from '@/lib/logger';
 
@@ -97,6 +98,18 @@ export async function POST(req: NextRequest) {
       }
       case PAYSTACK_EVENTS.TRANSFER_SUCCESS:
       case PAYSTACK_EVENTS.TRANSFER_FAILED:
+      case 'transfer.reversed': {
+        // Withdrawals and account-closure refunds: settled here; a failed one goes back to the wallet.
+        try {
+          await handleTransferEvent(event.event, event.data as any);
+          await updateWebhookEventStatus(eventId, 'processed').catch(() => null);
+        } catch (err: any) {
+          log.error({ eventId, error: err.message }, 'Transfer event failed: queued for retry');
+          await updateWebhookEventStatus(eventId, 'failed', err.message).catch(() => null);
+          await enqueuePaymentJob({ eventId, eventType: event.event, payload: event.data }).catch(() => null);
+        }
+        break;
+      }
       case PAYSTACK_EVENTS.REFUND_PROCESSED: {
         await enqueuePaymentJob({ eventId, eventType: event.event, payload: event.data });
         break;

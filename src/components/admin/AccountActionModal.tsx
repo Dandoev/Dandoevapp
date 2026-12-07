@@ -10,7 +10,9 @@ type Preview = {
     blockers: string[];
     kyc: { riderChecks: number; documents: number; faceChecks: number; bvnChecks: number; addressChecks: number; guarantors: number };
     wallet: number;
+    money: { owed: number; walletPays: number; refund: number; refundTo: string | null } | null;
 };
+const ngn = (n: number) => `₦${Math.round(n).toLocaleString('en-NG')}`;
 
 const TEXT: Record<Action, { title: string; button: string; what: string[] }> = {
     reset_kyc: {
@@ -40,7 +42,8 @@ export default function AccountActionModal({ userId, action, onClose, onDone }: 
     const [reason, setReason] = useState('');
     const [confirmText, setConfirmText] = useState('');
     const [busy, setBusy] = useState(false);
-    const [done, setDone] = useState<{ cancelled: number; notified: 'sms' | 'email' | null } | null>(null);
+    const [moneyOk, setMoneyOk] = useState(false);
+    const [done, setDone] = useState<{ cancelled: number; notified: 'sms' | 'email' | null; debtPaid?: number; refund?: { amount: number; bank: string; status: string } | null } | null>(null);
     const t = TEXT[action];
 
     useEffect(() => {
@@ -54,7 +57,7 @@ export default function AccountActionModal({ userId, action, onClose, onDone }: 
         setError(null);
         try {
             const r = await fetch(`/api/admin/users/${userId}/account-actions`, {
-                method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action, reason }),
+                method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action, reason, confirmMoney: moneyOk }),
             });
             const d = await r.json().catch(() => ({}));
             if (!r.ok) throw new Error(d.error || 'It did not work.');
@@ -67,7 +70,8 @@ export default function AccountActionModal({ userId, action, onClose, onDone }: 
     };
 
     const needsTyping = action === 'delete';
-    const ready = !!p && p.blockers.length === 0 && reason.trim().length >= 5 && (!needsTyping || confirmText.trim().toUpperCase() === 'DELETE');
+    const hasMoney = !!p?.money && (p.money.walletPays > 0 || p.money.refund > 0);
+    const ready = !!p && p.blockers.length === 0 && reason.trim().length >= 5 && (!needsTyping || confirmText.trim().toUpperCase() === 'DELETE') && (!hasMoney || moneyOk);
     const kycCount = p ? Object.values(p.kyc).reduce((a, b) => a + b, 0) : 0;
 
     return (
@@ -85,6 +89,8 @@ export default function AccountActionModal({ userId, action, onClose, onDone }: 
                         <div className="alert alert-success" style={{ marginBottom: '1rem' }}>
                             {action === 'delete' ? 'Account deleted.' : 'KYC reset.'}
                             {done.cancelled ? ` ${done.cancelled} application(s) cancelled.` : ''}
+                            {done.debtPaid ? ` ${ngn(done.debtPaid)} of debt paid from the wallet.` : ''}
+                            {done.refund ? ` ${ngn(done.refund.amount)} refunded to ${done.refund.bank}${done.refund.status === 'pending' ? ' (Paystack is processing it)' : ''}.` : ''}
                             {done.notified ? ` We told them by ${done.notified === 'sms' ? 'SMS' : 'email'}.` : ' They could not be told (no phone or email on file).'}
                         </div>
                         <button className="btn btn-primary w-full" onClick={onDone}>Done</button>
@@ -122,6 +128,19 @@ export default function AccountActionModal({ userId, action, onClose, onDone }: 
                                             <span className="form-label">Reason (for the audit log)</span>
                                             <textarea className="form-input" rows={2} value={reason} onChange={(e) => setReason(e.target.value)} placeholder={action === 'delete' ? 'e.g. Customer asked by phone to start afresh' : 'e.g. Customer wants to redo KYC with new documents'} />
                                         </label>
+                                        {hasMoney && p.money && (
+                                            <div style={{ border: '1px solid var(--gray-200)', borderRadius: 10, padding: '0.75rem', marginBottom: '0.75rem', fontSize: 'var(--text-sm)' }}>
+                                                <strong>Wallet money ({ngn(p.wallet)})</strong>
+                                                <ul style={{ paddingLeft: '1.1rem', margin: '0.35rem 0', lineHeight: 1.6 }}>
+                                                    {p.money.walletPays > 0 && <li>{ngn(p.money.walletPays)} pays what they owe on their plan (all remaining payments). The plan is then completed.</li>}
+                                                    {p.money.refund > 0 && <li>{ngn(p.money.refund)} is sent to their bank: <strong>{p.money.refundTo}</strong> (Paystack transfer).</li>}
+                                                </ul>
+                                                <label style={{ display: 'flex', gap: 8, alignItems: 'flex-start', cursor: 'pointer' }}>
+                                                    <input type="checkbox" checked={moneyOk} onChange={(e) => setMoneyOk(e.target.checked)} style={{ marginTop: 3 }} />
+                                                    <span>The customer has confirmed and agreed to this.</span>
+                                                </label>
+                                            </div>
+                                        )}
                                         {needsTyping && (
                                             <label style={{ display: 'flex', flexDirection: 'column', gap: 4, marginBottom: '0.75rem' }}>
                                                 <span className="form-label">Type DELETE to confirm</span>

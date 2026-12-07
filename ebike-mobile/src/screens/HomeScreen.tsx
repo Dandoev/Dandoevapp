@@ -61,7 +61,7 @@ export default function HomeScreen() {
             </View>
           </View>
           <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
-            <Avatar label={initials(a?.name) || '•'} onDark />
+            <Avatar label={initials(a?.name) || '•'} onDark uri={a?.photoUrl} />
             <View style={{ flex: 1 }}>
               <Text style={{ fontFamily: font.regular, fontSize: 13, color: 'rgba(255,255,255,0.6)' }}>{a?.loan || a?.application ? greeting() : 'Welcome'}</Text>
               <Text style={{ fontFamily: font.semibold, fontSize: 17, color: '#fff', marginTop: 1 }}>{a?.firstName || 'there'}</Text>

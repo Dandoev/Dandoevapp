@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { withAuth, type ApiContext } from '@/lib/api-handler';
 import prisma from '@/lib/prisma';
 import logger from '@/lib/logger';
+import { viewableUrl } from '@/lib/storage';
 
 /**
  * GET /api/user/dashboard
@@ -22,6 +23,7 @@ export const GET = withAuth(async (req: NextRequest, ctx: ApiContext) => {
           lastName: true,
           kycStatus: true,
           customerStatus: true,
+          profileImageUrl: true,
           wallet: true,
         },
       }),
@@ -79,6 +81,7 @@ export const GET = withAuth(async (req: NextRequest, ctx: ApiContext) => {
         kycStatus: user.kycStatus,
         customerStatus: user.customerStatus,
         wallet: user.wallet,
+        photoUrl: await viewableUrl(user.profileImageUrl, 3600).catch(() => null),
       },
       loan: loanSummary,
       notifications,

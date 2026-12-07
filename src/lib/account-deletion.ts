@@ -123,6 +123,7 @@ export async function performAccountDeletion(
     where: { userId, loanId: null },
     select: { fileUrl: true },
   });
+  const photo = await prisma.user.findUnique({ where: { id: userId }, select: { profileImageUrl: true } });
   const riderEvidence = await prisma.riderVerification.findMany({
     where: { userId },
     select: { profileScreenshotPath: true, activityScreenshotPath: true, recordingPath: true },
@@ -194,6 +195,7 @@ export async function performAccountDeletion(
   await deletePrivateFiles([
     ...removableDocs.map((d) => d.fileUrl),
     ...riderEvidence.flatMap((r) => [r.profileScreenshotPath, r.activityScreenshotPath, r.recordingPath]),
+    photo?.profileImageUrl,
   ]);
   log.info({ docsRemoved: removableDocs.length, filesRemoved }, 'Personal data erased');
 

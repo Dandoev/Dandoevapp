@@ -6,6 +6,7 @@ import { formatNaira } from '@/lib/utils';
 import GuarantorReview from './GuarantorReview';
 import DocThumb from './DocThumb';
 import MonoProfile from './MonoProfile';
+import UserAvatar from './UserAvatar';
 
 type Step = { label: string; state: string };
 type Details = {
@@ -79,9 +80,12 @@ export default function ApplicationDetails({ loanId, onClose, onAccountAction, s
             <div onClick={(e) => e.stopPropagation()}
                 style={{ width: 'min(640px, 100%)', height: '100%', overflowY: 'auto', background: 'var(--white)', padding: 'var(--space-6)', boxShadow: '-8px 0 30px rgba(0,0,0,0.12)' }}>
                 <div className="flex items-start justify-between" style={{ marginBottom: '1.25rem' }}>
-                    <div>
+                    <div className="flex items-center" style={{ gap: 12 }}>
+                        {data && <UserAvatar userId={data.applicant.id} name={data.applicant.name} size={52} />}
+                        <div>
                         <div style={{ fontSize: 'var(--text-xs)', color: 'var(--gray-500)' }}>Application #{loanId.slice(0, 8)}</div>
                         <h2 style={{ fontSize: 'var(--text-xl)', fontWeight: 800 }}>{data?.applicant.name || 'Application'}</h2>
+                        </div>
                     </div>
                     <button className="btn btn-ghost btn-sm" onClick={onClose} aria-label="Close"><X size={18} /></button>
                 </div>

@@ -11,6 +11,7 @@ import NotificationsPanel from '@/components/admin/NotificationsPanel';
 import { CreditChecksPanel } from '@/components/admin/CreditCheckPanel';
 import LoanSettingsPanel from '@/components/admin/LoanSettingsPanel';
 import InvoiceSettingsPanel from '@/components/admin/InvoiceSettingsPanel';
+import RecordsPanel from '@/components/admin/RecordsPanel';
 import LoanPlanPanel from '@/components/admin/LoanPlanPanel';
 import GuarantorReview from '@/components/admin/GuarantorReview';
 import ApplicationDetails from '@/components/admin/ApplicationDetails';
@@ -548,7 +549,7 @@ export default function AdminDashboard() {
         { id: 'fleet', icon: <MapPin size={18} />, label: 'Fleet Map' },
         { id: 'bikes', icon: <Bike size={18} />, label: 'Bikes' },
         { id: 'sales', icon: <ClipboardList size={18} />, label: 'Sales & Receipts' },
-        { id: 'payments', icon: <Wallet size={18} />, label: 'Payments' },
+        { id: 'payments', icon: <Wallet size={18} />, label: 'Payments & Records' },
         { id: 'reconciliation', icon: <Scale size={18} />, label: 'Reconciliation' },
         { id: 'defaults', icon: <AlertTriangle size={18} />, label: 'Defaults' },
         { id: 'reports', icon: <TrendingUp size={18} />, label: 'Reports' },
@@ -630,7 +631,7 @@ export default function AdminDashboard() {
                                 {activeTab === 'applications' && 'Review and manage BNPL applications'}
                                 {activeTab === 'bikes' && 'Manage bike inventory'}
                                 {activeTab === 'sales' && 'Allocate bikes by chassis, issue receipts and complete BNPL ownership'}
-                                {activeTab === 'payments' && 'Track repayments and transactions'}
+                                {activeTab === 'payments' && 'Statement of BNPL payments, outright purchases and BNPL plans'}
                                 {activeTab === 'defaults' && 'Manage defaults and collections'}
                                 {activeTab === 'reports' && 'View analytics and reports'}
                                 {activeTab === 'users' && 'Manage customer accounts'}
@@ -960,45 +961,7 @@ export default function AdminDashboard() {
                 )}
 
                 {/* ========== PAYMENTS TAB ========== */}
-                {activeTab === 'payments' && (
-                    <div className="animate-fade-in">
-                        <div className="grid grid-3" style={{ gap: 'var(--space-4)', marginBottom: '2rem' }}>
-                            {[
-                                { icon: '✅', label: 'Successful', value: '241', bg: 'var(--success-bg)' },
-                                { icon: '❌', label: 'Failed', value: '8', bg: 'var(--danger-bg)' },
-                                { icon: '⏳', label: 'Upcoming', value: '156', bg: 'var(--warning-bg)' },
-                            ].map(s => (
-                                <div key={s.label} className="stat-card">
-                                    <div className="stat-icon" style={{ background: s.bg }}>{s.icon}</div>
-                                    <div className="stat-value">{s.value}</div>
-                                    <div className="stat-label">{s.label} Payments</div>
-                                </div>
-                            ))}
-                        </div>
-                        <div className="table-container" style={{ borderRadius: 'var(--radius-2xl)' }}>
-                            <table className="table">
-                                <thead>
-                                    <tr><th>Customer</th><th>Loan</th><th>Amount</th><th>Due Date</th><th>Status</th><th>Late Fee</th><th>Actions</th></tr>
-                                </thead>
-                                <tbody>
-                                    {loans.map(loan => {
-                                        const uName = loan.user ? `${loan.user.firstName} ${loan.user.lastName}`.trim() : loan.personalInfo ? `${loan.personalInfo.firstName} ${loan.personalInfo.lastName}` : (loan.userName || 'Applicant');
-                                        return (
-                                        <tr key={loan.id}>
-                                            <td style={{ fontWeight: 600 }}>{uName}</td>
-                                            <td>{loan.bikeName}</td>
-                                            <td>{formatNaira(loan.totalAmount || loan.monthlyRepayment || 0)}</td>
-                                            <td>{formatDate(loan.createdAt)}</td>
-                                            <td><span className={`badge ${getStatusColor(loan.status)}`}>{capitalize(loan.status)}</span></td>
-                                            <td>₦0</td>
-                                            <td><button className="btn btn-ghost btn-sm" style={{ fontSize: 'var(--text-xs)' }}>View</button></td>
-                                        </tr>
-                                    )})}
-                                </tbody>
-                            </table>
-                        </div>
-                    </div>
-                )}
+                {activeTab === 'payments' && <RecordsPanel />}
 
                 {/* ========== DEFAULTS TAB ========== */}
                 {activeTab === 'defaults' && (

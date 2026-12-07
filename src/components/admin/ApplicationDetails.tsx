@@ -46,10 +46,20 @@ function Section({ title, children }: { title: string; children: React.ReactNode
 }
 
 /** Full review of one application: applicant, bike & plan, KYC, documents and guarantors. */
+type BankAccount = { ok: true; bankName: string | null; accountName: string | null; accountLast4: string | null; type: string | null; balance: number | null; dataStatus: string | null } | { ok: false; error: string };
+
 export default function ApplicationDetails({ loanId, onClose }: { loanId: string; onClose: () => void }) {
     const [data, setData] = useState<Details | null>(null);
     const [error, setError] = useState<string | null>(null);
+    const [banks, setBanks] = useState<{ accounts: BankAccount[]; checkedAt: string } | 'loading' | null>(null);
+    const loadBanks = () => {
+        setBanks('loading');
+        fetch(`/api/admin/loans/${loanId}/bank-accounts`, { credentials: 'same-origin' })
+            .then((r) => r.json()).then((d) => setBanks(d.data ?? { accounts: [], checkedAt: new Date().toISOString() }))
+            .catch(() => setBanks({ accounts: [], checkedAt: new Date().toISOString() }));
+    };
 
+    useEffect(() => { loadBanks(); }, [loanId]); // eslint-disable-line react-hooks/exhaustive-deps
     useEffect(() => {
         fetch(`/api/admin/loans/${loanId}/details`, { credentials: 'same-origin' })
             .then(async (r) => { const d = await r.json().catch(() => ({})); if (!r.ok) throw new Error(d.error || 'Could not load this application.'); setData(d.data); })
@@ -82,6 +92,21 @@ export default function ApplicationDetails({ loanId, onClose }: { loanId: string
                             <Row k="Home address" v={data.applicant.address ?? '—'} />
                             <Row k="Bank account" v={data.applicant.bank ?? 'Not added yet'} />
                             <Row k="Joined" v={date(data.applicant.joined)} />
+                        </Section>
+
+                        <Section title="Bank accounts (Mono)">
+                            {banks === 'loading' && <div style={{ fontSize: 'var(--text-sm)', color: 'var(--gray-500)' }}>Asking Mono…</div>}
+                            {banks && banks !== 'loading' && banks.accounts.length === 0 && <div style={{ fontSize: 'var(--text-sm)', color: 'var(--gray-500)' }}>No bank account linked with Mono yet.</div>}
+                            {banks && banks !== 'loading' && banks.accounts.map((a, i) => a.ok ? (
+                                <Row key={i} k={`${a.bankName ?? 'Bank'} ••${a.accountLast4 ?? '????'}${a.type ? ` · ${a.type}` : ''}`}
+                                    v={a.balance != null ? <span style={{ color: a.balance < 0 ? 'var(--danger)' : undefined }}>{formatNaira(a.balance)}</span> : 'Balance not available'} />
+                            ) : <Row key={i} k="Linked account" v={a.error} />)}
+                            {banks && banks !== 'loading' && banks.accounts.length > 0 && (
+                                <div className="flex items-center justify-between" style={{ fontSize: 'var(--text-xs)', color: 'var(--gray-400)', marginTop: '0.35rem' }}>
+                                    <span>Balance as Mono last read it.</span>
+                                    <button className="btn btn-ghost btn-sm" onClick={loadBanks}>Refresh</button>
+                                </div>
+                            )}
                         </Section>
 
                         <Section title="Bike & plan">

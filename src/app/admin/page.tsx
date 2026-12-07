@@ -5,13 +5,15 @@ import type { ReactNode } from 'react';
 import Link from 'next/link';
 import { formatNaira, formatDate, capitalize, getStatusColor, timeAgo } from '@/lib/utils';
 import { APP_NAME } from '@/lib/constants';
-import { LayoutDashboard, ClipboardList, Bike, Wallet, AlertTriangle, TrendingUp, Users, Zap, X, Menu, XCircle, Mail, Scale, MessageSquare, UserCheck, Lock, Calendar, CheckCircle, Clock, BarChart2, Star, UserX, MapPin, KeyRound, Bell } from 'lucide-react';
+import { Landmark, LayoutDashboard, ClipboardList, Bike, Wallet, AlertTriangle, TrendingUp, Users, Zap, X, Menu, XCircle, Mail, Scale, MessageSquare, UserCheck, Lock, Calendar, CheckCircle, Clock, BarChart2, Star, UserX, MapPin, KeyRound, Bell } from 'lucide-react';
 import BikeModal from '@/components/admin/BikeModal';
 import NotificationsPanel from '@/components/admin/NotificationsPanel';
 import { CreditChecksPanel } from '@/components/admin/CreditCheckPanel';
 import LoanSettingsPanel from '@/components/admin/LoanSettingsPanel';
 import InvoiceSettingsPanel from '@/components/admin/InvoiceSettingsPanel';
 import RecordsPanel from '@/components/admin/RecordsPanel';
+import MonoAccountsPanel from '@/components/admin/MonoAccountsPanel';
+import { canSee, isStaffRole, ROLE_LABEL } from '@/lib/admin-access';
 import LoanPlanPanel from '@/components/admin/LoanPlanPanel';
 import GuarantorReview from '@/components/admin/GuarantorReview';
 import ApplicationDetails from '@/components/admin/ApplicationDetails';
@@ -25,7 +27,7 @@ const FleetMap = dynamic(() => import('@/components/admin/FleetMap'), {
     loading: () => <div className="text-center py-10 text-gray-400">Loading map…</div>,
 });
 
-type Tab = 'overview' | 'applications' | 'bikes' | 'payments' | 'defaults' | 'reports' | 'users' | 'settings' | 'reconciliation' | 'compliance' | 'riders' | 'sales' | 'integrations' | 'deletions' | 'fleet' | 'activity' | 'notifications' | 'loan-settings';
+type Tab = 'bank-accounts' | 'overview' | 'applications' | 'bikes' | 'payments' | 'defaults' | 'reports' | 'users' | 'settings' | 'reconciliation' | 'compliance' | 'riders' | 'sales' | 'integrations' | 'deletions' | 'fleet' | 'activity' | 'notifications' | 'loan-settings';
 
 /** Applications list filters (loan statuses each one shows). */
 const APP_FILTERS = [
@@ -48,6 +50,14 @@ function workedFor(iso: string): string {
 
 export default function AdminDashboard() {
     const [activeTab, setActiveTab] = useState<Tab>('overview');
+    // Who is signed in: decides which sections they see (see lib/admin-access.ts).
+    const [staff, setStaff] = useState<{ name: string; role: string } | null>(null);
+    useEffect(() => {
+        fetch('/api/auth/me', { credentials: 'same-origin' })
+            .then((r) => (r.ok ? r.json() : null))
+            .then((d) => { if (d?.user) setStaff({ name: `${d.user.firstName ?? ''} ${d.user.lastName ?? ''}`.trim() || 'Staff', role: d.user.role }); })
+            .catch(() => null);
+    }, []);
     const [loans, setLoans] = useState<any[]>([]);
     const [appFilter, setAppFilter] = useState<(typeof APP_FILTERS)[number]['label']>('All');
     const [detailsLoanId, setDetailsLoanId] = useState<string | null>(null);
@@ -550,6 +560,7 @@ export default function AdminDashboard() {
         { id: 'bikes', icon: <Bike size={18} />, label: 'Bikes' },
         { id: 'sales', icon: <ClipboardList size={18} />, label: 'Sales & Receipts' },
         { id: 'payments', icon: <Wallet size={18} />, label: 'Payments & Records' },
+        { id: 'bank-accounts', icon: <Landmark size={18} />, label: 'Bank accounts (Mono)' },
         { id: 'reconciliation', icon: <Scale size={18} />, label: 'Reconciliation' },
         { id: 'defaults', icon: <AlertTriangle size={18} />, label: 'Defaults' },
         { id: 'reports', icon: <TrendingUp size={18} />, label: 'Reports' },
@@ -562,6 +573,13 @@ export default function AdminDashboard() {
     ];
 
     const [sidebarOpen, setSidebarOpen] = useState(false);
+    // Only the sections this staff member's role may see (nothing until we know who they are).
+    const visibleItems = sidebarItems.filter((i) => staff && canSee(staff.role, i.id));
+    const firstVisible = visibleItems[0]?.id;
+    useEffect(() => {
+        if (staff && firstVisible && !canSee(staff.role, activeTab)) setActiveTab(firstVisible);
+    }, [staff, activeTab, firstVisible]);
+    const staffInitials = (staff?.name ?? 'S').split(/s+/).map((p) => p[0]).join('').slice(0, 2).toUpperCase();
 
     return (
         <div style={{ display: 'flex', minHeight: '100vh', background: 'var(--gray-50)' }}>
@@ -580,8 +598,8 @@ export default function AdminDashboard() {
                     </div>
                     <div style={{ fontSize: 'var(--text-xs)', color: 'var(--gray-500)', marginTop: '0.25rem' }}>Admin Dashboard</div>
                 </div>
-                <nav style={{ flex: 1, padding: '1rem 0.75rem', display: 'flex', flexDirection: 'column', gap: '0.25rem' }}>
-                    {sidebarItems.map(item => (
+                <nav style={{ flex: 1, minHeight: 0, overflowY: 'auto', padding: '1rem 0.75rem', display: 'flex', flexDirection: 'column', gap: '0.25rem' }}>
+                    {visibleItems.map(item => (
                         <button key={item.id} onClick={() => { setActiveTab(item.id); setSidebarOpen(false); }}
                             style={{
                                 display: 'flex', alignItems: 'center', gap: '0.75rem',
@@ -607,10 +625,10 @@ export default function AdminDashboard() {
                             width: '36px', height: '36px', borderRadius: 'var(--radius-lg)',
                             background: 'var(--primary-gradient)', display: 'flex', alignItems: 'center', justifyContent: 'center',
                             fontWeight: 700, fontSize: 'var(--text-sm)',
-                        }}>SA</div>
+                        }}>{staffInitials}</div>
                         <div style={{ flex: 1 }}>
-                            <div style={{ fontWeight: 600, fontSize: 'var(--text-sm)' }}>System Admin</div>
-                            <div style={{ fontSize: 'var(--text-xs)', color: 'var(--gray-500)' }}>Super Admin</div>
+                            <div style={{ fontWeight: 600, fontSize: 'var(--text-sm)' }}>{staff?.name ?? '…'}</div>
+                            <div style={{ fontSize: 'var(--text-xs)', color: 'var(--gray-500)' }}>{staff && isStaffRole(staff.role) ? ROLE_LABEL[staff.role] : ''}</div>
                         </div>
                     </div>
                 </div>
@@ -632,6 +650,7 @@ export default function AdminDashboard() {
                                 {activeTab === 'bikes' && 'Manage bike inventory'}
                                 {activeTab === 'sales' && 'Allocate bikes by chassis, issue receipts and complete BNPL ownership'}
                                 {activeTab === 'payments' && 'Statement of BNPL payments, outright purchases and BNPL plans'}
+                                {activeTab === 'bank-accounts' && 'Bank accounts riders connected with Mono, and their balances'}
                                 {activeTab === 'defaults' && 'Manage defaults and collections'}
                                 {activeTab === 'reports' && 'View analytics and reports'}
                                 {activeTab === 'users' && 'Manage customer accounts'}
@@ -962,6 +981,7 @@ export default function AdminDashboard() {
 
                 {/* ========== PAYMENTS TAB ========== */}
                 {activeTab === 'payments' && <RecordsPanel />}
+                {activeTab === 'bank-accounts' && <MonoAccountsPanel onOpenApplication={(id) => setDetailsLoanId(id)} />}
 
                 {/* ========== DEFAULTS TAB ========== */}
                 {activeTab === 'defaults' && (

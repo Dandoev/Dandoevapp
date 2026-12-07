@@ -51,15 +51,14 @@ type BankAccount = { ok: true; bankName: string | null; accountName: string | nu
 export default function ApplicationDetails({ loanId, onClose }: { loanId: string; onClose: () => void }) {
     const [data, setData] = useState<Details | null>(null);
     const [error, setError] = useState<string | null>(null);
-    const [banks, setBanks] = useState<{ accounts: BankAccount[]; checkedAt: string } | 'loading' | null>(null);
-    const loadBanks = () => {
-        setBanks('loading');
+    const [banks, setBanks] = useState<{ accounts: BankAccount[]; checkedAt: string } | 'loading' | null>('loading');
+    const fetchBanks = () =>
         fetch(`/api/admin/loans/${loanId}/bank-accounts`, { credentials: 'same-origin' })
             .then((r) => r.json()).then((d) => setBanks(d.data ?? { accounts: [], checkedAt: new Date().toISOString() }))
             .catch(() => setBanks({ accounts: [], checkedAt: new Date().toISOString() }));
-    };
+    const loadBanks = () => { setBanks('loading'); fetchBanks(); };
 
-    useEffect(() => { loadBanks(); }, [loanId]); // eslint-disable-line react-hooks/exhaustive-deps
+    useEffect(() => { fetchBanks(); }, [loanId]); // eslint-disable-line react-hooks/exhaustive-deps
     useEffect(() => {
         fetch(`/api/admin/loans/${loanId}/details`, { credentials: 'same-origin' })
             .then(async (r) => { const d = await r.json().catch(() => ({})); if (!r.ok) throw new Error(d.error || 'Could not load this application.'); setData(d.data); })

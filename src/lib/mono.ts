@@ -313,9 +313,9 @@ export async function getMonoAccountSummary(accountId: string): Promise<{
   bankName: string | null; accountName: string | null; accountLast4: string | null; type: string | null;
   balance: number | null; currency: string; dataStatus: string | null;
 }> {
-  const res = await monoFetch<{ data?: Record<string, any> }>(`/accounts/${encodeURIComponent(accountId)}`, { signal: AbortSignal.timeout(15_000) });
+  const res = await monoFetch<{ data?: MonoRawAccount & { account?: MonoRawAccount; meta?: { data_status?: string } } }>(`/accounts/${encodeURIComponent(accountId)}`, { signal: AbortSignal.timeout(15_000) });
   const d = res.data ?? {};
-  const a = d.account ?? d; // v2 wraps the account; tolerate the flat shape too
+  const a: MonoRawAccount = d.account ?? d; // v2 wraps the account; tolerate the flat shape too
   const kobo = a.balance ?? a.available_balance ?? null;
   const number = a.account_number ?? a.accountNumber ?? null;
   return {
@@ -327,6 +327,45 @@ export async function getMonoAccountSummary(accountId: string): Promise<{
     currency: a.currency ?? 'NGN',
     dataStatus: d.meta?.data_status ?? null,
   };
+}
+
+/** An account as Mono's v2 API returns it (only the fields we read). */
+interface MonoRawAccount {
+  id?: string; _id?: string; name?: string; account_number?: string; accountNumber?: string; currency?: string;
+  balance?: number | string | null; available_balance?: number | string | null; type?: string; status?: string;
+  institution?: { name?: string }; customer?: { name?: string; email?: string };
+}
+
+export interface MonoConnectedAccount {
+  id: string; name: string | null; accountNumber: string | null; currency: string; balance: number | null;
+  type: string | null; status: string | null; bankName: string | null; customerName: string | null; customerEmail: string | null;
+}
+
+/** Every bank account connected to our Mono app (as on Mono's "Connected accounts"), all pages. */
+export async function listMonoAccounts(maxPages = 10): Promise<{ accounts: MonoConnectedAccount[]; total: number }> {
+  const accounts: MonoConnectedAccount[] = [];
+  let total = 0;
+  for (let page = 1; page <= maxPages; page++) {
+    const res = await monoFetch<{ data?: MonoRawAccount[]; meta?: { total?: number; next?: string | null } }>(`/accounts?page=${page}`, { signal: AbortSignal.timeout(15_000) });
+    for (const a of res.data ?? []) {
+      const kobo = a.balance;
+      accounts.push({
+        id: String(a.id ?? a._id),
+        name: a.name ?? null,
+        accountNumber: a.account_number ?? null,
+        currency: a.currency ?? 'NGN',
+        balance: kobo != null && !Number.isNaN(Number(kobo)) ? Number(kobo) / 100 : null,
+        type: a.type ?? null,
+        status: a.status ?? null,
+        bankName: a.institution?.name ?? null,
+        customerName: a.customer?.name ?? null,
+        customerEmail: a.customer?.email ?? null,
+      });
+    }
+    total = res.meta?.total ?? accounts.length;
+    if (!res.meta?.next) break;
+  }
+  return { accounts, total };
 }
 
 export async function requestCreditworthiness(accountId: string, r: CreditworthinessRequest): Promise<void> {

@@ -1,0 +1,50 @@
+// ============================================================
+// Who sees which part of the admin dashboard. One place to change it.
+// The server APIs check roles too (withRoles); this decides what each role is shown.
+// Only the super admin manages integration keys (API keys), staff and settings.
+// ============================================================
+
+export type StaffRole = 'super_admin' | 'finance_admin' | 'compliance_officer' | 'operations_admin';
+
+export const STAFF_ROLES: StaffRole[] = ['super_admin', 'finance_admin', 'compliance_officer', 'operations_admin'];
+
+export const ROLE_LABEL: Record<StaffRole, string> = {
+  super_admin: 'Super admin',
+  finance_admin: 'Finance admin',
+  compliance_officer: 'Compliance admin',
+  operations_admin: 'Logistics admin',
+};
+
+const ALL: StaffRole[] = STAFF_ROLES;
+const SUPER: StaffRole[] = ['super_admin'];
+
+/** Dashboard sections and the roles that see them. */
+export const SECTION_ACCESS = {
+  overview: ALL,
+  applications: ALL,
+  compliance: ['super_admin', 'compliance_officer'],
+  deletions: ['super_admin', 'compliance_officer'],
+  riders: ['super_admin', 'compliance_officer', 'operations_admin'],
+  fleet: ['super_admin', 'compliance_officer', 'operations_admin'],
+  bikes: ['super_admin', 'operations_admin'],
+  sales: ['super_admin', 'finance_admin', 'operations_admin'],
+  payments: ['super_admin', 'finance_admin'],
+  'bank-accounts': ['super_admin', 'finance_admin'],
+  reconciliation: ['super_admin', 'finance_admin'],
+  defaults: ['super_admin', 'finance_admin'],
+  reports: ['super_admin', 'finance_admin'],
+  notifications: ['super_admin', 'finance_admin', 'operations_admin'],
+  activity: ['super_admin', 'compliance_officer'],
+  'loan-settings': ['super_admin', 'finance_admin'],
+  users: SUPER,
+  settings: SUPER,
+  integrations: SUPER,
+} as const satisfies Record<string, readonly StaffRole[]>;
+
+export type AdminSection = keyof typeof SECTION_ACCESS;
+
+export const isStaffRole = (r: string | null | undefined): r is StaffRole => !!r && (STAFF_ROLES as string[]).includes(r);
+
+export function canSee(role: string | null | undefined, section: AdminSection): boolean {
+  return isStaffRole(role) && (SECTION_ACCESS[section] as readonly StaffRole[]).includes(role);
+}

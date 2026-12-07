@@ -89,7 +89,7 @@ export async function checkDeletionEligibility(userId: string): Promise<Deletion
   if (mainBalance > 0 || lockedSaving > 0) {
     blockers.push({
       code: 'WALLET_BALANCE',
-      message: `Wallet still holds ₦${(mainBalance + lockedSaving).toLocaleString()} that must be paid out first.`,
+      message: `Wallet still holds ₦${(mainBalance + lockedSaving).toLocaleString()} that must be paid out first. Withdraw it to your bank in the app (Payments → Withdraw).`,
     });
   }
 

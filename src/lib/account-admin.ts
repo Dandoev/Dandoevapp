@@ -17,6 +17,8 @@ import { deletePrivateFiles, deleteStoredFiles } from './storage';
 import { performAccountDeletion } from './account-deletion';
 import { broadcastStockUpdates, releaseBikeStock, type StockUpdateEvent } from './inventory';
 import { forgetUserProfile } from './user-profile';
+import { payDebtFromWallet, refundBank, refundWallet } from './account-closure-money';
+import { PayoutError } from './payouts';
 
 export type AccountAction = 'reset_kyc' | 'delete';
 
@@ -33,10 +35,14 @@ export interface AccountActionPreview {
   blockers: string[];
   kyc: { riderChecks: number; documents: number; faceChecks: number; bvnChecks: number; addressChecks: number; guarantors: number };
   wallet: number;
+  /** Delete only: the wallet pays what they owe, the rest is refunded to their bank (super admin). */
+  money: { owed: number; walletPays: number; refund: number; refundTo: string | null } | null;
 }
 
+const ngn = (n: number) => `₦${Math.round(n).toLocaleString('en-NG')}`;
+
 /** What the action would do to this customer, and what stands in the way. */
-export async function previewAccountAction(userId: string, action: AccountAction): Promise<AccountActionPreview | null> {
+export async function previewAccountAction(userId: string, action: AccountAction, actorRole?: string): Promise<AccountActionPreview | null> {
   const user = await prisma.user.findUnique({
     where: { id: userId },
     select: {
@@ -47,7 +53,7 @@ export async function previewAccountAction(userId: string, action: AccountAction
   if (!user) return null;
 
   const [loans, unpaid, recovery, riderChecks, documents, faceChecks, bvnChecks, addressChecks, guarantors] = await Promise.all([
-    prisma.loan.findMany({ where: { userId }, select: { id: true, status: true, bike: { select: { name: true } } } }),
+    prisma.loan.findMany({ where: { userId }, select: { id: true, status: true, bike: { select: { name: true } }, _count: { select: { repayments: true } } } }),
     prisma.repayment.aggregate({ where: { loanRelation: { userId }, status: { in: [...UNPAID] } }, _sum: { amount: true, amountPaid: true, lateFee: true } }),
     prisma.recoveryCase.count({ where: { loan: { userId }, status: { in: ['active', 'on_hold'] } } }).catch(() => 0),
     prisma.riderVerification.count({ where: { userId } }),
@@ -61,12 +67,30 @@ export async function previewAccountAction(userId: string, action: AccountAction
   const blockers: string[] = [];
   if (user.role !== 'customer') blockers.push('This is a staff account. Staff accounts are managed in Users, not deleted here.');
   const running = loans.filter((l) => (RUNNING as readonly string[]).includes(l.status));
-  if (running.length) blockers.push(`They have ${running.length} plan(s) that are ${running.map((l) => l.status).join(', ')}. Finish or close the plan first.`);
-  const owed = Number(unpaid._sum.amount ?? 0) + Number(unpaid._sum.lateFee ?? 0) - Number(unpaid._sum.amountPaid ?? 0);
-  if (owed > 0.5) blockers.push(`They still owe ₦${Math.round(owed).toLocaleString('en-NG')}.`);
-  if (recovery > 0) blockers.push('They have an open debt-recovery case.');
+  const owed = Math.max(0, Number(unpaid._sum.amount ?? 0) + Number(unpaid._sum.lateFee ?? 0) - Number(unpaid._sum.amountPaid ?? 0));
   const wallet = Number(user.wallet?.mainBalance ?? 0) + Number(user.wallet?.lockedSaving ?? 0);
-  if (action === 'delete' && wallet > 0) blockers.push(`Their wallet holds ₦${wallet.toLocaleString('en-NG')}: pay it out or refund it before deleting.`);
+  if (recovery > 0) blockers.push('They have an open debt-recovery case.');
+
+  let money: AccountActionPreview['money'] = null;
+  if (action === 'delete') {
+    // The wallet pays the debt first; a plan is only closed this way if it has started and the wallet covers all of it.
+    const notStarted = running.filter((l) => l._count.repayments === 0);
+    if (notStarted.length) blockers.push(`They have ${notStarted.length} approved plan(s) whose payments have not started yet. Finish or close the plan first.`);
+    if (owed > 0.5 && wallet + 0.5 < owed) blockers.push(`They owe ${ngn(owed)} and their wallet holds only ${ngn(wallet)}: ${ngn(owed - wallet)} is still to be paid.`);
+    const walletPays = Math.min(wallet, owed);
+    const refund = Math.max(0, Math.round((wallet - walletPays) * 100) / 100);
+    let refundTo: string | null = null;
+    if (refund > 0) {
+      const bank = await refundBank(userId);
+      refundTo = bank ? `${bank.bankName} ••${bank.accountNumber.slice(-4)}${bank.accountName ? ` (${bank.accountName})` : ''}` : null;
+      if (!bank) blockers.push(`Their wallet holds ${ngn(refund)} to refund, but no bank account is saved. Ask them to add one, or to withdraw it in the app.`);
+    }
+    if ((walletPays > 0 || refund > 0) && actorRole && actorRole !== 'super_admin') blockers.push('Their wallet has money in it: only a super admin can pay their debt from it and refund the rest.');
+    money = walletPays > 0 || refund > 0 || owed > 0 ? { owed, walletPays, refund, refundTo } : null;
+  } else {
+    if (running.length) blockers.push(`They have ${running.length} plan(s) that are ${running.map((l) => l.status).join(', ')}. Finish or close the plan first.`);
+    if (owed > 0.5) blockers.push(`They still owe ${ngn(owed)}.`);
+  }
 
   const registeredWith: 'phone' | 'email' = isPlaceholderEmail(user.email) ? 'phone' : 'email';
   const notifyVia = registeredWith === 'email' ? 'email' : user.phone ? 'sms' : null;
@@ -78,16 +102,17 @@ export async function previewAccountAction(userId: string, action: AccountAction
     blockers,
     kyc: { riderChecks, documents, faceChecks, bvnChecks, addressChecks, guarantors },
     wallet,
+    money,
   };
 }
 
 /** Tell the customer, the way they registered (SMS for phone, email for email). Never blocks the action. */
-async function notifyCustomer(userId: string, action: AccountAction): Promise<'sms' | 'email' | null> {
+async function notifyCustomer(userId: string, action: AccountAction, extra = ''): Promise<'sms' | 'email' | null> {
   const user = await prisma.user.findUnique({ where: { id: userId }, select: { firstName: true, email: true, phone: true } });
   if (!user) return null;
   const first = user.firstName || 'there';
   const text = action === 'delete'
-    ? `DandoEV: Hello ${first}, your DandoEV account has been closed by our team. You can register again any time in the DandoEV app. Questions? Contact DandoEV support.`
+    ? `DandoEV: Hello ${first}, your DandoEV account has been closed by our team.${extra} You can register again any time in the DandoEV app. Questions? Contact DandoEV support.`
     : `DandoEV: Hello ${first}, your KYC has been reset by our team. Please open the DandoEV app and complete your KYC again to apply for Buy Now, Pay Later.`;
   try {
     if (!isPlaceholderEmail(user.email)) {
@@ -171,14 +196,41 @@ export async function resetCustomerKyc(userId: string, actor: { id: string; ip?:
 }
 
 /** Delete account: erase personal data and login; the customer can register again. */
-export async function deleteCustomerAccount(userId: string, actor: { id: string; ip?: string | null; ua?: string | null }, reason: string) {
-  const preview = await previewAccountAction(userId, 'delete');
+export async function deleteCustomerAccount(
+  userId: string,
+  actor: { id: string; role: string; ip?: string | null; ua?: string | null },
+  reason: string,
+  /** The super admin confirms the customer agreed: debt paid from the wallet, the rest refunded. */
+  confirmMoney = false,
+) {
+  const preview = await previewAccountAction(userId, 'delete', actor.role);
   if (!preview) throw new AccountActionError('Customer not found', 404);
   if (preview.blockers.length) throw new AccountActionError(preview.blockers.join(' '));
 
+  // Money first: if the refund can't be sent, the account is not deleted.
+  let debtPaid = 0;
+  let refund: Awaited<ReturnType<typeof refundWallet>> = null;
+  if (preview.money && (preview.money.walletPays > 0 || preview.money.refund > 0)) {
+    if (!confirmMoney) throw new AccountActionError('Confirm that the customer agreed to how their wallet money is handled.', 400);
+    if (preview.money.walletPays > 0) debtPaid = await payDebtFromWallet(userId);
+    try {
+      refund = await refundWallet(userId, actor.id);
+    } catch (error) {
+      const msg = error instanceof PayoutError ? error.message : (error as Error).message;
+      await prisma.auditLog.create({
+        data: { userId: actor.id, action: 'account_closure_refund_failed', resource: 'user', resourceId: userId, ipAddress: actor.ip ?? null, details: `Debt paid from wallet: ${ngn(debtPaid)}. Refund not sent: ${msg}` },
+      }).catch(() => null);
+      throw new AccountActionError(`${debtPaid > 0 ? `${ngn(debtPaid)} of debt was paid from the wallet, but the ` : 'The '}refund was not sent, so the account was not deleted: ${msg}`, 502);
+    }
+  }
+
   const cancelled = await cancelOpenApplications(userId, `Cancelled: account closed by DandoEV (${reason}).`);
   // Tell them first: their phone and email are erased by the deletion.
-  const notified = await notifyCustomer(userId, 'delete');
+  const moneyNote = [
+    debtPaid > 0 ? ` ${ngn(debtPaid)} from your wallet paid what was left on your plan.` : '',
+    refund ? ` ${ngn(refund.amount)} has been sent to your bank account ${refund.bank}.` : '',
+  ].join('');
+  const notified = await notifyCustomer(userId, 'delete', moneyNote);
   await eraseKyc(userId, false);
   const request = await prisma.accountDeletionRequest.create({
     data: { userId, status: 'completed', adminNotes: `Deleted by staff. Reason: ${reason}`, reviewedBy: actor.id, reviewedAt: new Date(), completedAt: new Date() },
@@ -187,9 +239,9 @@ export async function deleteCustomerAccount(userId: string, actor: { id: string;
   await prisma.auditLog.create({
     data: {
       userId: actor.id, action: 'account_deleted_by_staff', resource: 'user', resourceId: userId, ipAddress: actor.ip ?? null, userAgent: actor.ua ?? null,
-      details: `Account deleted by staff (not requested by the customer). Reason: ${reason}. Applications cancelled: ${cancelled}. Customer told by ${notified ?? 'nothing (no contact)'}.`,
+      details: `Account deleted by staff (not requested by the customer). Reason: ${reason}. Applications cancelled: ${cancelled}. Customer told by ${notified ?? 'nothing (no contact)'}.${debtPaid > 0 ? ` Debt paid from wallet: ${ngn(debtPaid)}.` : ''}${refund ? ` Refunded ${ngn(refund.amount)} to ${refund.bank} (Paystack ${refund.status}, ref ${refund.reference}).` : ''}`,
     },
   });
-  logger.info({ userId, cancelled, notified }, 'Account deleted by staff');
-  return { cancelled, notified };
+  logger.info({ userId, cancelled, notified, debtPaid, refund: refund?.amount ?? 0 }, 'Account deleted by staff');
+  return { cancelled, notified, debtPaid, refund };
 }

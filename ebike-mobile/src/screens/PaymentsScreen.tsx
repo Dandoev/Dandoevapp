@@ -1,6 +1,6 @@
 import React from 'react';
 import { RefreshControl, Text, View } from 'react-native';
-import { ArrowLeftRight, Clock, Plus, WifiOff } from 'lucide-react-native';
+import { ArrowLeftRight, ArrowUpRight, Clock, Plus, WifiOff } from 'lucide-react-native';
 import { Banner, Button, Card, Cell, Chip, ErrorState, Group, LargeTitle, Pad, ProgressRing, SafeTop, Screen, Skeleton, T, IconTile } from '../components/ui';
 import { font, useTheme } from '../theme';
 import { useFocusEffect, useNav } from '../navigation';
@@ -99,6 +99,7 @@ export default function PaymentsScreen() {
         <Group style={{ marginTop: 18 }}>
           <Cell icon={ArrowLeftRight} tone="neu" title="Transactions" subtitle="Every payment, top‑up and saving" chevron onPress={() => nav.push('Transactions')} />
           <Cell icon={Plus} tone="neu" title="Top up wallet" subtitle="Instalments are collected from your wallet" chevron onPress={() => nav.push('TopUp')} />
+          <Cell icon={ArrowUpRight} tone="neu" title="Withdraw" subtitle="Send wallet money to your bank" chevron onPress={() => nav.push('Withdraw')} />
         </Group>
       </Pad>
     </Screen>

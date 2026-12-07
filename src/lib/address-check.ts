@@ -10,7 +10,19 @@
 // ============================================================
 import prisma from './prisma';
 import logger from './logger';
-import { getSetting, googleMapsKey } from './integration-settings';
+import { getSetting } from './integration-settings';
+
+/** Server key first, then the browser key, under any common name it may have been given. */
+const GEOCODING_KEY_NAMES = [
+  'GOOGLE_GEOCODING_API_KEY', 'NEXT_PUBLIC_GOOGLE_MAPS_API_KEY', 'GOOGLE_MAPS_API_KEY', 'NEXT_PUBLIC_GOOGLE_MAPS_KEY', 'GOOGLE_MAPS_KEY', 'GOOGLE_API_KEY',
+];
+async function geocodingKey(): Promise<string | undefined> {
+  for (const n of GEOCODING_KEY_NAMES) {
+    const v = await getSetting(n);
+    if (v) return v;
+  }
+  return undefined;
+}
 
 export type AddressCheck = 'match' | 'same_area' | 'far' | 'not_found' | 'error';
 
@@ -47,7 +59,7 @@ export function classifyDistance(km: number, precision: string, gpsAccuracyMeter
 
 /** Find coordinates for a Nigerian address. Returns null when Google can't place it. */
 export async function geocodeAddress(address: string): Promise<GeocodeResult | null> {
-  const key = await googleMapsKey('server');
+  const key = await geocodingKey();
   if (!key) throw new Error('No Google API key configured for address checks');
 
   const url = new URL('https://maps.googleapis.com/maps/api/geocode/json');

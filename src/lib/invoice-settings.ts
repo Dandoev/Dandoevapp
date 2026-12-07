@@ -35,6 +35,14 @@ export const INVOICE_FIELDS = {
 } as const;
 export type InvoiceField = keyof typeof INVOICE_FIELDS;
 
+/** Only allow relative paths (/...), http(s) URLs, raster data URIs, or empty string (hidden). */
+export function isSafeLogoUrl(value: string): boolean {
+  if (value === '') return true;
+  if (/^\/(?!\/)/.test(value)) return true;
+  if (/^https?:\/\//i.test(value)) return true;
+  return /^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/=]+$/i.test(value);
+}
+
 const companySchema = z.object({
   name: z.string().trim().max(120),
   address: z.string().trim().max(300),
@@ -42,6 +50,13 @@ const companySchema = z.object({
   email: z.string().trim().max(120),
   rcNumber: z.string().trim().max(40),
   website: z.string().trim().max(120),
+  logoUrl: z
+    .string()
+    .trim()
+    .max(1_000_000)
+    .refine(isSafeLogoUrl, 'Logo must be a valid image URL or uploaded image.')
+    .optional()
+    .default('/logo.png'),
 });
 
 export const invoiceSettingsSchema = z.object({
@@ -58,7 +73,7 @@ export const invoiceSettingsSchema = z.object({
 export type InvoiceSettings = z.infer<typeof invoiceSettingsSchema>;
 
 export const DEFAULT_INVOICE_SETTINGS: InvoiceSettings = {
-  company: { name: 'DandoEv Limited', address: '', phone: '', email: '', rcNumber: '', website: 'dandoev.com' },
+  company: { name: 'DandoEv Limited', address: '', phone: '', email: '', rcNumber: '', website: 'dandoev.com', logoUrl: '/logo.png' },
   fields: Object.fromEntries(Object.keys(INVOICE_FIELDS).map((k) => [k, k !== 'customerEmail' && k !== 'notes'])),
   signatures: { show: true, lines: ['Rider', 'For DandoEv (authorised staff)', 'Witness'] },
   footer: 'Keep this invoice with your bike papers. Quote the invoice number when you contact DandoEv.',

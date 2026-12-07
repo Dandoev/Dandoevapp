@@ -257,20 +257,21 @@ async function ensureProductBucket(): Promise<void> {
   if (error && !/already exists/i.test(error.message)) throw new Error(`Could not create the product image bucket: ${error.message}`);
 }
 
-/** Upload one bike photo and return its public URL. Throws UploadRejectedError for bad files. */
-export async function uploadProductImage(buffer: Buffer, bikeId: string): Promise<string> {
+const hasSupabaseServiceCredentials = () =>
+  !!(process.env.NEXT_PUBLIC_SUPABASE_URL && (process.env.SUPABASE_SERVICE_ROLE_KEY || process.env.SUPABASE_SECRET_KEY));
+
+function validatePublicImage(buffer: Buffer): { mimeType: string; ext: string } {
   if (buffer.length === 0) throw new UploadRejectedError('The image is empty.');
   if (buffer.length > PRODUCT_IMAGE_MAX_BYTES) throw new UploadRejectedError('Each image must be 5 MB or smaller.');
   const mimeType = detectFileType(buffer);
   if (!mimeType || KIND_FOR_MIME[mimeType] !== 'image') {
     throw new UploadRejectedError('Please upload JPG, PNG or WebP images.');
   }
-  if (!(process.env.NEXT_PUBLIC_SUPABASE_URL && process.env.SUPABASE_SERVICE_ROLE_KEY)) {
-    throw new Error('Image storage is not configured (Supabase credentials missing).');
-  }
+  return { mimeType, ext: EXTENSION_FOR_MIME[mimeType] };
+}
 
+async function uploadPublicProductObject(buffer: Buffer, path: string, mimeType: string): Promise<string> {
   await ensureProductBucket();
-  const path = `bikes/${bikeId.replace(/[^a-zA-Z0-9-]/g, '')}/${crypto.randomUUID()}.${EXTENSION_FOR_MIME[mimeType]}`;
   const { error } = await supabaseAdmin.storage.from(PRODUCT_BUCKET).upload(path, buffer, {
     contentType: mimeType,
     upsert: false,
@@ -278,6 +279,31 @@ export async function uploadProductImage(buffer: Buffer, bikeId: string): Promis
   });
   if (error) throw new Error(`Image upload failed: ${error.message}`);
   return supabaseAdmin.storage.from(PRODUCT_BUCKET).getPublicUrl(path).data.publicUrl;
+}
+
+/** Upload one bike photo and return its public URL. Throws UploadRejectedError for bad files. */
+export async function uploadProductImage(buffer: Buffer, bikeId: string): Promise<string> {
+  const { mimeType, ext } = validatePublicImage(buffer);
+  if (!hasSupabaseServiceCredentials()) {
+    throw new Error('Image storage is not configured (Supabase credentials missing).');
+  }
+  const path = `bikes/${bikeId.replace(/[^a-zA-Z0-9-]/g, '')}/${crypto.randomUUID()}.${ext}`;
+  return uploadPublicProductObject(buffer, path, mimeType);
+}
+
+const DATA_URL_LOGO_MAX_BYTES = 512 * 1024;
+
+/** Upload an invoice company logo and return its public URL (or a data URI when Supabase storage is unconfigured). */
+export async function uploadCompanyLogo(buffer: Buffer): Promise<string> {
+  const { mimeType, ext } = validatePublicImage(buffer);
+  if (hasSupabaseServiceCredentials()) {
+    const path = `branding/invoice-logo-${crypto.randomUUID()}.${ext}`;
+    return uploadPublicProductObject(buffer, path, mimeType);
+  }
+  if (buffer.length > DATA_URL_LOGO_MAX_BYTES) {
+    throw new UploadRejectedError('Logo storage is not configured; upload an image smaller than 512 KB or configure Supabase storage.');
+  }
+  return `data:${mimeType};base64,${buffer.toString('base64')}`;
 }
 
 /** Delete bike photos previously returned by uploadProductImage (others are ignored). */

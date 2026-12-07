@@ -1,10 +1,10 @@
 'use client';
 
-import { useEffect, useState } from 'react';
-import { Plus, Trash2 } from 'lucide-react';
+import { useEffect, useRef, useState } from 'react';
+import { ImagePlus, Plus, RotateCcw, Trash2 } from 'lucide-react';
 
 type Settings = {
-    company: { name: string; address: string; phone: string; email: string; rcNumber: string; website: string };
+    company: { name: string; address: string; phone: string; email: string; rcNumber: string; website: string; logoUrl: string };
     fields: Record<string, boolean>;
     signatures: { show: boolean; lines: string[] };
     footer: string;
@@ -13,13 +13,16 @@ type Settings = {
 
 const card: React.CSSProperties = { padding: '1.5rem', marginBottom: '1rem' };
 const label: React.CSSProperties = { display: 'flex', flexDirection: 'column', gap: 4 };
+const MAX_LOGO_MB = 5;
 
 /** Admin → Loan Settings → Invoice: what the BNPL invoice (DEV-INV-…) shows. */
 export default function InvoiceSettingsPanel() {
     const [s, setS] = useState<Settings | null>(null);
     const [fields, setFields] = useState<Record<string, string>>({});
     const [busy, setBusy] = useState(false);
+    const [logoBusy, setLogoBusy] = useState(false);
     const [message, setMessage] = useState<{ ok: boolean; text: string } | null>(null);
+    const logoInputRef = useRef<HTMLInputElement>(null);
 
     useEffect(() => {
         fetch('/api/admin/invoice-settings', { credentials: 'same-origin' })
@@ -32,6 +35,40 @@ export default function InvoiceSettingsPanel() {
 
     const company = (k: keyof Settings['company']) => (e: React.ChangeEvent<HTMLInputElement>) => { setS({ ...s, company: { ...s.company, [k]: e.target.value } }); setMessage(null); };
     const line = (i: number, v: string) => setS({ ...s, signatures: { ...s.signatures, lines: s.signatures.lines.map((l, j) => (j === i ? v : l)) } });
+
+    const uploadLogo = async (e: React.ChangeEvent<HTMLInputElement>) => {
+        const file = e.target.files?.[0];
+        e.target.value = '';
+        if (!file) return;
+        if (!['image/jpeg', 'image/png', 'image/webp'].includes(file.type)) {
+            setMessage({ ok: false, text: 'Please upload a PNG, JPG or WebP image for the logo.' });
+            return;
+        }
+        if (file.size > MAX_LOGO_MB * 1024 * 1024) {
+            setMessage({ ok: false, text: `Logo image must be ${MAX_LOGO_MB} MB or smaller.` });
+            return;
+        }
+        setLogoBusy(true);
+        setMessage(null);
+        try {
+            const body = new FormData();
+            body.append('file', file);
+            const r = await fetch('/api/admin/invoice-settings/logo', { method: 'POST', credentials: 'same-origin', body });
+            const d = await r.json().catch(() => ({}));
+            if (!r.ok) throw new Error(d.error || 'Could not upload the logo.');
+            setS((prev) => (prev ? { ...prev, company: { ...prev.company, logoUrl: d.data.logoUrl } } : prev));
+            setMessage({ ok: true, text: 'Logo updated and saved. New invoices use this logo.' });
+        } catch (err) {
+            setMessage({ ok: false, text: (err as Error).message });
+        } finally {
+            setLogoBusy(false);
+        }
+    };
+
+    const setLogoPreview = (logoUrl: string, text: string) => {
+        setS({ ...s, company: { ...s.company, logoUrl } });
+        setMessage({ ok: true, text });
+    };
 
     const save = async () => {
         setBusy(true);
@@ -59,6 +96,36 @@ export default function InvoiceSettingsPanel() {
 
             <div className="card card-elevated" style={card}>
                 <h3 style={{ fontWeight: 700, marginBottom: '1rem' }}>Company details (top of the invoice)</h3>
+                <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '1rem', marginBottom: '1.25rem', paddingBottom: '1rem', borderBottom: '1px solid var(--gray-200)' }}>
+                    <div style={{ width: 160, height: 64, borderRadius: 8, border: '1px solid var(--gray-200)', background: '#fff', display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 6, overflow: 'hidden' }}>
+                        {s.company.logoUrl ? (
+                            // eslint-disable-next-line @next/next/no-img-element
+                            <img src={s.company.logoUrl} alt="Company logo" style={{ maxHeight: 50, maxWidth: 146, width: 'auto', height: 'auto', objectFit: 'contain' }} />
+                        ) : (
+                            <span style={{ fontSize: 'var(--text-xs)', color: 'var(--gray-400)' }}>No logo</span>
+                        )}
+                    </div>
+                    <div style={{ display: 'flex', flexDirection: 'column', gap: '0.4rem' }}>
+                        <span className="form-label" style={{ marginBottom: 0 }}>Company logo</span>
+                        <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.5rem' }}>
+                            <input ref={logoInputRef} type="file" accept="image/png,image/jpeg,image/webp" hidden onChange={uploadLogo} />
+                            <button type="button" className="btn btn-outline btn-sm" onClick={() => logoInputRef.current?.click()} disabled={logoBusy || busy}>
+                                <ImagePlus size={14} /> {logoBusy ? 'Uploading…' : s.company.logoUrl ? 'Change logo' : 'Upload logo'}
+                            </button>
+                            {s.company.logoUrl !== '/logo.png' && (
+                                <button type="button" className="btn btn-ghost btn-sm" onClick={() => setLogoPreview('/logo.png', 'Default logo selected. Click Save invoice settings below to apply.')} disabled={logoBusy || busy}>
+                                    <RotateCcw size={14} /> Use default
+                                </button>
+                            )}
+                            {s.company.logoUrl && (
+                                <button type="button" className="btn btn-ghost btn-sm" onClick={() => setLogoPreview('', 'Logo removed from preview. Click Save invoice settings below to apply.')} disabled={logoBusy || busy}>
+                                    <Trash2 size={14} /> Remove
+                                </button>
+                            )}
+                        </div>
+                        <span style={{ fontSize: 'var(--text-xs)', color: 'var(--gray-500)' }}>PNG, JPG or WebP up to {MAX_LOGO_MB} MB.</span>
+                    </div>
+                </div>
                 <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: '1rem' }}>
                     <label style={label}><span className="form-label">Company name</span><input className="form-input" value={s.company.name} onChange={company('name')} /></label>
                     <label style={label}><span className="form-label">RC number</span><input className="form-input" value={s.company.rcNumber} onChange={company('rcNumber')} placeholder="e.g. 1234567" /></label>

@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useMemo, useState } from 'react';
+import Link from 'next/link';
 import { useParams } from 'next/navigation';
 import { APP_NAME, NIGERIAN_STATES } from '@/lib/constants';
 import { formatNaira } from '@/lib/utils';
@@ -106,7 +107,7 @@ function Certificate({ c }: { c: NonNullable<Invite['certificate']> }) {
                     {row('Timestamp:', <span style={{ fontFamily: 'monospace', fontWeight: 500 }}>{signed}</span>)}
                 </div>
                 <button className="btn btn-outline w-full" onClick={() => window.print()} style={{ marginBottom: '0.75rem' }}>🖨 Print certificate</button>
-                <a className="btn btn-primary w-full" href="/">Return to {APP_NAME} →</a>
+                <Link className="btn btn-primary w-full" href="/">Return to {APP_NAME} →</Link>
             </div>
         </div>
     );

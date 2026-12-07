@@ -62,6 +62,9 @@ export default function AdminDashboard() {
     }, []);
     const [loans, setLoans] = useState<any[]>([]);
     const [appFilter, setAppFilter] = useState<(typeof APP_FILTERS)[number]['label']>('All');
+    // Application cards are folded to one row; clicking opens the full review.
+    const [openLoans, setOpenLoans] = useState<Set<string>>(new Set());
+    const toggleLoan = (id: string) => setOpenLoans((prev) => { const next = new Set(prev); if (next.has(id)) next.delete(id); else next.add(id); return next; });
     const [detailsLoanId, setDetailsLoanId] = useState<string | null>(null);
     const [approveLoanId, setApproveLoanId] = useState<string | null>(null);
     // Reset KYC / delete account on a customer (super admin and logistics admin).
@@ -820,6 +823,10 @@ export default function AdminDashboard() {
                                     </button>
                                 );
                             })}
+                            <button className="btn btn-sm btn-ghost" style={{ marginLeft: 'auto' }}
+                                onClick={() => setOpenLoans(openLoans.size ? new Set() : new Set(visibleLoans.map((l) => l.id)))}>
+                                {openLoans.size ? 'Collapse all' : 'Expand all'}
+                            </button>
                         </div>
 
                         <div className="flex flex-col gap-4">
@@ -829,8 +836,10 @@ export default function AdminDashboard() {
                                 // Phone sign-ups have a placeholder email: show their phone instead.
                                 const uEmail = [loan.user?.email && !/@phone\.dandoev\./.test(loan.user.email) ? loan.user.email : null, loan.user?.phone].filter(Boolean).join(' · ') || loan.personalInfo?.email || loan.userEmail || 'No contact';
                                 return (
-                                <div key={loan.id} className="card card-elevated" style={{ padding: 'var(--space-6)', borderRadius: 'var(--radius-2xl)' }}>
-                                    <div className="flex items-start justify-between" style={{ marginBottom: '1rem' }}>
+                                <div key={loan.id} className="card card-elevated" style={{ padding: openLoans.has(loan.id) ? 'var(--space-6)' : 'var(--space-4) var(--space-6)', borderRadius: 'var(--radius-2xl)' }}>
+                                    <div className="flex items-start justify-between" role="button" tabIndex={0} aria-expanded={openLoans.has(loan.id)}
+                                        onClick={() => toggleLoan(loan.id)} onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); toggleLoan(loan.id); } }}
+                                        style={{ marginBottom: openLoans.has(loan.id) ? '1rem' : '0.5rem', cursor: 'pointer' }}>
                                         <div className="flex items-center gap-4">
                                             <div style={{
                                                 width: '48px', height: '48px', borderRadius: 'var(--radius-full)',
@@ -842,7 +851,10 @@ export default function AdminDashboard() {
                                                 <div style={{ fontSize: 'var(--text-sm)', color: 'var(--gray-500)' }}>{uEmail}</div>
                                             </div>
                                         </div>
-                                        <span className={`badge ${getStatusColor(loan.status)}`}>{capitalize(loan.status)}</span>
+                                        <div className="flex items-center gap-3">
+                                            <span className={`badge ${getStatusColor(loan.status)}`}>{capitalize(loan.status)}</span>
+                                            <span style={{ fontSize: 'var(--text-sm)', color: 'var(--primary)', fontWeight: 600, whiteSpace: 'nowrap' }}>{openLoans.has(loan.id) ? '▴ Hide details' : '▾ Show details'}</span>
+                                        </div>
                                     </div>
 
                                     <div style={{ display: 'grid', gridTemplateColumns: 'repeat(5, 1fr)', gap: '1rem', marginBottom: '1rem' }}>
@@ -851,7 +863,7 @@ export default function AdminDashboard() {
                                             { label: 'Loan Total', value: formatNaira(loan.totalAmount || loan.loanAmount || 0) },
                                             { label: 'Tenure', value: `${loan.tenure || 'N/A'} months` },
                                             { label: 'Delivery', value: loan.deliveryType === 'pickup' ? 'Pick Up' : (loan.deliveryState || 'N/A') },
-                                            { label: 'Risk Score', value: `${loan.riskScore || 85}/100` },
+                                            { label: 'Risk Score', value: loan.riskScore ? `${loan.riskScore}/100` : '—' },
                                         ].map(d => (
                                             <div key={d.label}>
                                                 <div style={{ fontSize: 'var(--text-xs)', color: 'var(--gray-500)', marginBottom: '0.125rem' }}>{d.label}</div>
@@ -860,6 +872,7 @@ export default function AdminDashboard() {
                                         ))}
                                     </div>
 
+                                    {openLoans.has(loan.id) && (<>
                                     {/* Where they applied from vs the address they gave */}
                                     {(() => {
                                         const cp = loan.locationCheckpoints?.[0];
@@ -947,6 +960,7 @@ export default function AdminDashboard() {
                                             </>
                                         )}
                                     </div>
+                                    </>)}
                                 </div>
                             )})}
                         </div>

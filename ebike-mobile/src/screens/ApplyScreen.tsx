@@ -1,9 +1,9 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { clearDrafts, useDraft } from '../lib/resume';
 import { ActivityIndicator, Alert, KeyboardAvoidingView, Platform, Text, View } from 'react-native';
-import { Briefcase, Check, CircleCheck, Fingerprint, UserPen, Landmark, ShieldCheck, Users, Zap } from 'lucide-react-native';
+import { Check, CircleCheck, Fingerprint, UserPen, Landmark, ShieldCheck, Zap } from 'lucide-react-native';
 import {
-  BikeImage, Button, Card, Cell, Checkbox, Field, Group, Hairline, Note, Pad, Pill, Row, Screen, StatusHeader, StepBar, STROKE, T, TopBar,
+  BikeImage, Button, Card, Cell, Checkbox, Field, Group, Hairline, Note, Pad, Row, Screen, StatusHeader, StepBar, T, TopBar,
 } from '../components/ui';
 import { ChoiceTile } from '../components/kyc';
 import { font, useTheme } from '../theme';
@@ -17,27 +17,10 @@ import { BNPL, everyLabel, quotePlan, quoteSavingsPlan } from '../lib/bnpl';
 import { naira } from '../lib/format';
 import { Select } from '../components/Select';
 
-/** Two guarantors: one family member or friend, and one working person. */
-const GUARANTOR_KINDS = [
-  {
-    kind: 'family_friend' as const,
-    title: 'Family member or friend',
-    hint: 'Someone close to you: a parent, brother, sister, spouse or good friend.',
-    relationships: ['Parent', 'Brother / sister', 'Spouse', 'Other relative', 'Friend'],
-  },
-  {
-    kind: 'professional' as const,
-    title: 'Working person',
-    hint: 'Someone with a steady job or business, like a civil servant, company worker or business owner.',
-    relationships: ['Employer / boss', 'Colleague', 'Friend', 'Relative', 'Neighbour'],
-  },
-];
-const JOB_TYPES = ['Civil servant', 'Company staff', 'Business owner', 'Professional (teacher, nurse…)'];
-
 type Bank = { name: string; code: string };
-type Guarantor = { fullName: string; phone: string; email: string; relationship: string; jobType?: string };
 type Finance = { method: '' | 'mono' | 'manual'; bankName: string; bankCode: string; bankAccountNumber: string; bankAccountName: string };
-const STEP_TITLES = ['Bank account', 'Guarantors', 'Review & submit'];
+// Guarantors are added once in KYC (step 6) and copied onto the application by the server.
+const STEP_TITLES = ['Bank account', 'Review & submit'];
 
 type Gate = 'loading' | 'ok' | 'kyc' | 'profile';
 
@@ -61,11 +44,6 @@ export default function ApplyScreen() {
   const [shareLocation, setShareLocation] = useDraft(`${d}.shareLocation`, false);
   // The account number is never stored on the phone: it's typed again.
   const [f, setF] = useDraft<Finance>(`${d}.finance`, { method: '', bankName: '', bankCode: '', bankAccountNumber: '', bankAccountName: '' }, { omit: ['bankAccountNumber', 'bankAccountName'] });
-  // [0] family member or friend, [1] working person
-  const [g, setG] = useDraft<Guarantor[]>(`${d}.guarantors.v2`, [
-    { fullName: '', phone: '', email: '', relationship: '' },
-    { fullName: '', phone: '', email: '', relationship: '', jobType: '' },
-  ]);
   const [gate, setGate] = useState<Gate>('loading');
   const [kyc, setKyc] = useState<KycProgress | null>(null);
   const [me, setMe] = useState<Me | null>(null);
@@ -87,6 +65,8 @@ export default function ApplyScreen() {
     check();
     // Back after the app was closed: the account number wasn't kept, so pick up on the bank step.
     if (step > 0 && f.method === 'manual' && !f.bankAccountNumber) setStep(0);
+    // A draft from the older 3-step form: the review is now step 1.
+    else if (step > 1) setStep(1);
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Already has a bank account on file (e.g. from Mono on an earlier application): no bank step.
@@ -101,15 +81,6 @@ export default function ApplyScreen() {
         if (!/^\d{10}$/.test(f.bankAccountNumber)) e.bankAccountNumber = 'Account numbers are 10 numbers';
         else if (f.bankAccountName.trim().length < 3) e.bankAccountName = f.bankCode ? 'Wait for the account name to show' : 'Type the name on the account';
       }
-    }
-    if (s === 1) {
-      g.forEach((x, i) => {
-        if (x.fullName.trim().split(/\s+/).length < 2) e[`g${i}name`] = 'Type their first and last name';
-        if (x.phone.replace(/\D/g, '').length < 10) e[`g${i}phone`] = 'Type a valid phone number';
-        if (!x.relationship) e[`g${i}rel`] = 'Choose one';
-        if (i === 1 && !x.jobType) e.g1job = 'Choose their kind of work';
-      });
-      if (g[0].phone && g[0].phone.replace(/\D/g, '') === g[1].phone.replace(/\D/g, '')) e.g1phone = 'Use two different people';
     }
     setErrors(e);
     return Object.keys(e).length === 0;
@@ -142,10 +113,6 @@ export default function ApplyScreen() {
           ...(manual ? { bankName: f.bankName.trim(), bankAccountNumber: f.bankAccountNumber, bankAccountName: f.bankAccountName.trim() } : {}),
           ...(applicationLocation ? { applicationLocation } : {}),
           ...(savingsPlan ? { savingsPlan } : {}),
-          guarantors: g.map((x: Guarantor, i: number) => ({
-            fullName: x.fullName.trim(), phone: x.phone.trim(), relationship: x.relationship, email: x.email.trim() || undefined,
-            kind: GUARANTOR_KINDS[i].kind, ...(i === 1 && x.jobType ? { jobType: x.jobType } : {}),
-          })),
         },
       });
       clearDrafts(d);
@@ -191,14 +158,13 @@ export default function ApplyScreen() {
     <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
       <Screen
         topBar={<TopBar title={STEP_TITLES[step]} onBack={back} />}
-        footer={step < 2 ? <Button title="Continue" onPress={next} /> : <Button title="Submit application" onPress={submit} loading={submitting} disabled={!consent} />}
+        footer={step < 1 ? <Button title="Continue" onPress={next} /> : <Button title="Submit application" onPress={submit} loading={submitting} disabled={!consent} />}
       >
         <Pad>
-          <StepBar total={4} current={step + 2} />
+          <StepBar total={3} current={step + 2} />
           {step === 0 ? <Financial f={f} setF={setF} errors={errors} savedBank={savedBank} /> : null}
-          {step === 1 ? <Guarantors g={g} setG={setG} errors={errors} /> : null}
-          {step === 2 ? (
-            <Review bike={bike} quote={quote} f={f} g={g} savedBank={savedBank} consent={consent} setConsent={setConsent}
+          {step === 1 ? (
+            <Review bike={bike} quote={quote} f={f} kyc={kyc} savedBank={savedBank} consent={consent} setConsent={setConsent}
               shareLocation={shareLocation} setShareLocation={setShareLocation} edit={setStep} />
           ) : null}
         </Pad>
@@ -293,53 +259,7 @@ function Financial({ f, setF, errors, savedBank }: { f: Finance; setF: (v: Finan
   );
 }
 
-function Guarantors({ g, setG, errors }: { g: Guarantor[]; setG: (v: Guarantor[]) => void; errors: Record<string, string> }) {
-  const c = useTheme();
-  const u = (i: number, k: keyof Guarantor) => (v: string) => setG(g.map((x, j) => (j === i ? { ...x, [k]: v } : x)));
-  return (
-    <View style={{ marginTop: 22 }}>
-      <T v="title2">Add 2 guarantors</T>
-      <T v="body" style={{ marginTop: 6, marginBottom: 22 }}>
-        People who will support your plan if you can't pay. We send each one a link by SMS to add their NIN, address and work details.
-      </T>
-      {GUARANTOR_KINDS.map((k, i) => {
-        const x = g[i];
-        return (
-          <Card key={k.kind} style={{ padding: 16, marginBottom: 14 }}>
-            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
-              <View style={{ width: 36, height: 36, borderRadius: 18, backgroundColor: c.tint, alignItems: 'center', justifyContent: 'center' }}>
-                {i === 0 ? <Users size={18} color={c.brandOnSurface} strokeWidth={STROKE} /> : <Briefcase size={18} color={c.brandOnSurface} strokeWidth={STROKE} />}
-              </View>
-              <View style={{ flex: 1 }}>
-                <Text style={{ fontFamily: font.medium, fontSize: 12, letterSpacing: 0.6, color: c.ink3 }}>{`GUARANTOR ${i + 1}`}</Text>
-                <T v="headline">{k.title}</T>
-              </View>
-            </View>
-            <T v="caption" style={{ marginTop: 8, marginBottom: 16 }}>{k.hint}</T>
-            <Field label="Full name" value={x.fullName} onChangeText={u(i, 'fullName')} autoComplete="name" error={errors[`g${i}name`]} />
-            <Field label="Phone number" value={x.phone} onChangeText={u(i, 'phone')} keyboardType="phone-pad" placeholder="0803 123 4567" error={errors[`g${i}phone`]} />
-            {i === 1 ? (
-              <>
-                <Label>What work do they do?</Label>
-                <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
-                  {JOB_TYPES.map(j => <Pill key={j} label={j} selected={x.jobType === j} onPress={() => u(i, 'jobType')(j)} />)}
-                </View>
-                {errors.g1job ? <ErrorText>{errors.g1job}</ErrorText> : <View style={{ height: 16 }} />}
-              </>
-            ) : null}
-            <Label>How do you know them?</Label>
-            <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
-              {k.relationships.map(r => <Pill key={r} label={r} selected={x.relationship === r} onPress={() => u(i, 'relationship')(r)} />)}
-            </View>
-            {errors[`g${i}rel`] ? <ErrorText>{errors[`g${i}rel`]}</ErrorText> : null}
-          </Card>
-        );
-      })}
-    </View>
-  );
-}
-
-function Review({ bike, quote, f, g, savedBank, consent, setConsent, shareLocation, setShareLocation, edit }: any) {
+function Review({ bike, quote, f, kyc, savedBank, consent, setConsent, shareLocation, setShareLocation, edit }: any) {
   const c = useTheme();
   const editLink = (s: number) => <Text onPress={() => edit(s)} style={{ fontFamily: font.semibold, fontSize: 14, color: c.brandOnSurface }}>Edit</Text>;
   const done = <Check size={18} color={c.pos} strokeWidth={2.2} />;
@@ -361,7 +281,7 @@ function Review({ bike, quote, f, g, savedBank, consent, setConsent, shareLocati
       <Group style={{ marginTop: 12 }}>
         <Cell leading={done} title="BVN and NIN" subtitle="Checked" />
         <Cell leading={f.method === 'mono' && !savedBank ? <Landmark size={18} color={c.brandOnSurface} /> : done} title="Bank account" subtitle={bank} right={savedBank ? undefined : editLink(0)} />
-        <Cell leading={done} title="Guarantors" subtitle={g.map((x: Guarantor, i: number) => `${x.fullName.split(' ')[0]} (${i === 0 ? 'family / friend' : x.jobType?.split(' (')[0].toLowerCase() ?? 'working'})`).join(', ')} right={editLink(1)} />
+        <Cell leading={done} title="Guarantors" subtitle={kyc?.guarantors?.state === 'verified' ? 'Both have accepted' : 'Added in your KYC: we update you when they answer'} />
       </Group>
       <View style={{ marginTop: 18 }}>
         <Checkbox checked={consent} onChange={setConsent}>

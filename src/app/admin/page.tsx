@@ -3,7 +3,6 @@
 import { useState, useEffect } from 'react';
 import type { ReactNode } from 'react';
 import Link from 'next/link';
-import { mockDashboardStats } from '@/lib/mock-data';
 import { formatNaira, formatDate, capitalize, getStatusColor, timeAgo } from '@/lib/utils';
 import { APP_NAME } from '@/lib/constants';
 import { LayoutDashboard, ClipboardList, Bike, Wallet, AlertTriangle, TrendingUp, Users, Zap, X, Menu, XCircle, Mail, Scale, MessageSquare, UserCheck, Lock, Calendar, CheckCircle, Clock, BarChart2, Star, UserX, MapPin, KeyRound, Bell } from 'lucide-react';
@@ -24,6 +23,15 @@ const FleetMap = dynamic(() => import('@/components/admin/FleetMap'), {
 
 type Tab = 'overview' | 'applications' | 'bikes' | 'payments' | 'defaults' | 'reports' | 'users' | 'settings' | 'reconciliation' | 'compliance' | 'riders' | 'sales' | 'integrations' | 'deletions' | 'fleet' | 'activity' | 'notifications' | 'loan-settings';
 
+/** Applications list filters (loan statuses each one shows). */
+const APP_FILTERS = [
+    { label: 'All', statuses: null },
+    { label: 'Waiting', statuses: ['pending', 'under_review'] },
+    { label: 'Approved', statuses: ['approved', 'active'] },
+    { label: 'Rejected', statuses: ['rejected'] },
+    { label: 'Closed', statuses: ['completed', 'defaulted'] },
+] as const satisfies readonly { label: string; statuses: readonly string[] | null }[];
+
 /** How long since a month, in plain words: "2 years 3 months", "5 months", "under a month". */
 function workedFor(iso: string): string {
   const from = new Date(iso);
@@ -37,6 +45,11 @@ function workedFor(iso: string): string {
 export default function AdminDashboard() {
     const [activeTab, setActiveTab] = useState<Tab>('overview');
     const [loans, setLoans] = useState<any[]>([]);
+    const [appFilter, setAppFilter] = useState<(typeof APP_FILTERS)[number]['label']>('All');
+    const visibleLoans = (() => {
+        const f = APP_FILTERS.find(x => x.label === appFilter);
+        return f?.statuses ? loans.filter(l => (f.statuses as readonly string[]).includes(l.status)) : loans;
+    })();
     const [orders, setOrders] = useState<any[]>([]);
     const [bikes, setBikes] = useState<any[]>([]);
     const [loadingBikes, setLoadingBikes] = useState(false);
@@ -494,8 +507,11 @@ export default function AdminDashboard() {
     const pendingApps = loans.filter(l => l.status === 'under_review' || l.status === 'pending').length;
     const activeLoansCount = loans.filter(l => l.status === 'active' || l.status === 'approved').length;
 
+    // Real figures only (from /api/admin/stats): nothing is filled in with sample data.
     const stats = {
-        ...mockDashboardStats,
+        monthlyRevenue: (adminStats?.monthlyRevenue || []) as { month: string; revenue: number; loans: number }[],
+        topBikes: (adminStats?.topBikes || []) as { name: string; sales: number }[],
+        bikesInStock: adminStats?.bikesInStock || 0,
         totalRevenue: adminStats?.totalRevenue || 0,
         pendingApplications: adminStats?.pendingApplications || 0,
         activeLoans: adminStats?.activeLoans || 0,
@@ -625,18 +641,16 @@ export default function AdminDashboard() {
                         {/* Stats Cards */}
                         <div className="grid grid-4" style={{ gap: 'var(--space-4)', marginBottom: '2rem' }}>
                             {[
-                                { icon: <Users size={22} />, label: 'Total Users', value: stats.totalUsers.toLocaleString(), change: '+12%', bg: '#F0EBFF', positive: true },
-                                { icon: <ClipboardList size={22} />, label: 'Active Loans', value: stats.activeLoans.toString(), change: '+5', bg: 'var(--info-bg)', positive: true },
-                                { icon: <Wallet size={22} />, label: 'Total Revenue', value: formatNaira(stats.totalRevenue), change: '+18%', bg: 'var(--success-bg)', positive: true },
-                                { icon: <AlertTriangle size={22} />, label: 'Default Rate', value: `${stats.defaultRate}%`, change: '-0.5%', bg: 'var(--danger-bg)', positive: true },
+                                { icon: <Users size={22} />, label: 'Total Users', value: stats.totalUsers.toLocaleString(), note: `${stats.bikesInStock} bikes in stock`, bg: '#F0EBFF' },
+                                { icon: <ClipboardList size={22} />, label: 'Active Loans', value: stats.activeLoans.toString(), note: `${stats.pendingApplications} application${stats.pendingApplications === 1 ? '' : 's'} waiting`, bg: 'var(--info-bg)' },
+                                { icon: <Wallet size={22} />, label: 'Total Revenue', value: formatNaira(stats.totalRevenue), note: 'Payments received', bg: 'var(--success-bg)' },
+                                { icon: <AlertTriangle size={22} />, label: 'Default Rate', value: `${stats.defaultRate}%`, note: 'Of decided plans', bg: 'var(--danger-bg)' },
                             ].map(s => (
                                 <div key={s.label} className="stat-card">
                                     <div className="stat-icon" style={{ background: s.bg }}>{s.icon}</div>
                                     <div className="stat-value">{s.value}</div>
                                     <div className="stat-label">{s.label}</div>
-                                    <div className={`stat-change ${s.positive ? 'positive' : 'negative'}`}>
-                                        <TrendingUp size={12} /> {s.change}
-                                    </div>
+                                    <div style={{ fontSize: 'var(--text-xs)', color: 'var(--gray-500)', marginTop: '0.25rem' }}>{s.note}</div>
                                 </div>
                             ))}
                         </div>
@@ -646,13 +660,14 @@ export default function AdminDashboard() {
                             <div className="card card-elevated" style={{ padding: 'var(--space-6)', borderRadius: 'var(--radius-2xl)' }}>
                                 <h3 style={{ fontWeight: 700, marginBottom: '1.5rem' }}>Monthly Revenue</h3>
                                 <div className="flex items-end gap-3" style={{ height: '200px' }}>
+                                    {stats.monthlyRevenue.length === 0 && <div style={{ color: 'var(--gray-500)', margin: 'auto' }}>No payments yet.</div>}
                                     {stats.monthlyRevenue.map(m => {
-                                        const maxRev = Math.max(...stats.monthlyRevenue.map(x => x.revenue));
+                                        const maxRev = Math.max(1, ...stats.monthlyRevenue.map(x => x.revenue));
                                         const height = (m.revenue / maxRev) * 100;
                                         return (
                                             <div key={m.month} style={{ flex: 1, display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '0.375rem' }}>
                                                 <div style={{ fontSize: 'var(--text-xs)', fontWeight: 600, color: 'var(--gray-600)' }}>
-                                                    {formatNaira(m.revenue).replace('NGN', '').trim().split(',')[0]}M
+                                                    {m.revenue >= 1_000_000 ? `₦${(m.revenue / 1_000_000).toFixed(1)}M` : m.revenue >= 1000 ? `₦${Math.round(m.revenue / 1000)}K` : `₦${m.revenue}`}
                                                 </div>
                                                 <div style={{
                                                     width: '100%', height: `${height}%`, minHeight: '20px',
@@ -719,23 +734,28 @@ export default function AdminDashboard() {
                 {/* ========== APPLICATIONS TAB ========== */}
                 {activeTab === 'applications' && (
                     <div className="animate-fade-in">
-                        <div className="flex gap-2" style={{ marginBottom: '1.5rem' }}>
-                            {['All', 'Pending', 'Under Review', 'Approved', 'Rejected'].map(f => (
-                                <button key={f} className="btn btn-sm" style={{
-                                    background: f === 'All' ? 'var(--primary)' : 'var(--white)',
-                                    color: f === 'All' ? 'var(--white)' : 'var(--gray-700)',
-                                    border: '1px solid var(--gray-200)',
-                                }}>
-                                    {f}
-                                </button>
-                            ))}
+                        <div className="flex gap-2" style={{ marginBottom: '1.5rem', flexWrap: 'wrap' }}>
+                            {APP_FILTERS.map(f => {
+                                const count = f.statuses ? loans.filter(l => (f.statuses as readonly string[]).includes(l.status)).length : loans.length;
+                                const on = appFilter === f.label;
+                                return (
+                                    <button key={f.label} className="btn btn-sm" onClick={() => setAppFilter(f.label)} style={{
+                                        background: on ? 'var(--primary)' : 'var(--white)',
+                                        color: on ? 'var(--white)' : 'var(--gray-700)',
+                                        border: '1px solid var(--gray-200)',
+                                    }}>
+                                        {f.label} ({count})
+                                    </button>
+                                );
+                            })}
                         </div>
 
                         <div className="flex flex-col gap-4">
-                            {loans.length === 0 && <div style={{ color: 'var(--gray-500)', textAlign: 'center', padding: '2rem' }}>No BNPL applications found.</div>}
-                            {loans.map(loan => {
-                                const uName = loan.personalInfo ? `${loan.personalInfo.firstName} ${loan.personalInfo.lastName}` : (loan.userName || 'Applicant');
-                                const uEmail = loan.personalInfo?.email || loan.userEmail || 'No Email';
+                            {visibleLoans.length === 0 && <div style={{ color: 'var(--gray-500)', textAlign: 'center', padding: '2rem' }}>{loans.length === 0 ? 'No BNPL applications yet.' : `No ${appFilter.toLowerCase()} applications.`}</div>}
+                            {visibleLoans.map(loan => {
+                                const uName = loan.user ? `${loan.user.firstName} ${loan.user.lastName}`.trim() : loan.personalInfo ? `${loan.personalInfo.firstName} ${loan.personalInfo.lastName}` : (loan.userName || 'Applicant');
+                                // Phone sign-ups have a placeholder email: show their phone instead.
+                                const uEmail = [loan.user?.email && !/@phone\.dandoev\./.test(loan.user.email) ? loan.user.email : null, loan.user?.phone].filter(Boolean).join(' · ') || loan.personalInfo?.email || loan.userEmail || 'No contact';
                                 return (
                                 <div key={loan.id} className="card card-elevated" style={{ padding: 'var(--space-6)', borderRadius: 'var(--radius-2xl)' }}>
                                     <div className="flex items-start justify-between" style={{ marginBottom: '1rem' }}>
@@ -928,7 +948,7 @@ export default function AdminDashboard() {
                                 </thead>
                                 <tbody>
                                     {loans.map(loan => {
-                                        const uName = loan.personalInfo ? `${loan.personalInfo.firstName} ${loan.personalInfo.lastName}` : (loan.userName || 'Applicant');
+                                        const uName = loan.user ? `${loan.user.firstName} ${loan.user.lastName}`.trim() : loan.personalInfo ? `${loan.personalInfo.firstName} ${loan.personalInfo.lastName}` : (loan.userName || 'Applicant');
                                         return (
                                         <tr key={loan.id}>
                                             <td style={{ fontWeight: 600 }}>{uName}</td>
@@ -1037,8 +1057,9 @@ export default function AdminDashboard() {
                             <div className="card card-elevated" style={{ padding: 'var(--space-6)', borderRadius: 'var(--radius-2xl)' }}>
                                 <h3 style={{ fontWeight: 700, marginBottom: '1.5rem' }}>Top Selling Bikes</h3>
                                 <div className="flex flex-col gap-3">
+                                    {stats.topBikes.length === 0 && <div style={{ color: 'var(--gray-500)' }}>No bikes sold yet.</div>}
                                     {stats.topBikes.map((bike, i) => {
-                                        const maxSales = Math.max(...stats.topBikes.map(b => b.sales));
+                                        const maxSales = Math.max(1, ...stats.topBikes.map(b => b.sales));
                                         return (
                                             <div key={bike.name}>
                                                 <div className="flex justify-between" style={{ fontSize: 'var(--text-sm)', marginBottom: '0.375rem' }}>

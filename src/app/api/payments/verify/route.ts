@@ -52,7 +52,9 @@ export const GET = withAuth(
       }
       if (txData.status === 'success') {
         await settleSuccessfulCharge(txData);
-      } else if (transaction && ['failed', 'abandoned', 'reversed'].includes(txData.status) && transaction.status !== 'success') {
+      } else if (transaction && ['failed', 'reversed'].includes(txData.status) && transaction.status !== 'success') {
+        // 'abandoned' only means "not paid yet": the customer can still pay on the same Paystack
+        // page (a bank transfer can take minutes), so it is not marked failed.
         await prisma.paymentTransaction.update({ where: { id: transaction.id }, data: { status: 'failed' } });
       }
 

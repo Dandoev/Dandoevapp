@@ -58,7 +58,7 @@ export default function PlanPickerScreen() {
           <Row label="Down payment" value={naira(0)} />
           <Row label={`Interest · ${BNPL.interestRate}% monthly`} value={naira(q.totalInterest)} />
           <Row label="Processing fee" value={naira(q.processingFee)} />
-          <Row label="Health insurance" value={naira(q.healthInsuranceFee)} />
+          <Row label={`Comprehensive insurance (${BNPL.insurancePercent}%)`} value={naira(q.healthInsuranceFee)} />
           <Row
             label={sq.type === 'none' ? 'Savings (optional)' : `Savings · ${sq.intervalLabel}`}
             value={sq.type === 'none' ? 'Not added' : naira(q.totalSavings)}

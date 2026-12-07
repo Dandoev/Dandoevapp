@@ -67,7 +67,11 @@ export const POST = withAuth(
               email: ctx.user.email,
               amount: Math.round(amount * 100), // Paystack uses kobo (1 NGN = 100 kobo)
               reference: transaction.id,
-              callback_url: callbackUrl || `${process.env.NEXT_PUBLIC_APP_URL}/checkout/callback`,
+              // Paid from the app: Paystack brings the customer back into the app, which checks the payment.
+              callback_url: callbackUrl
+                || ((metadata as Record<string, unknown> | undefined)?.source === 'mobile'
+                  ? `${process.env.NEXT_PUBLIC_APP_URL}/app-return?to=payment-done`
+                  : `${process.env.NEXT_PUBLIC_APP_URL}/checkout/callback`),
               metadata: {
                 transaction_id: transaction.id,
                 user_id: ctx.user.sub,

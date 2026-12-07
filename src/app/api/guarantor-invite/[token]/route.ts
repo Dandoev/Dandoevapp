@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { checkRateLimit, rateLimitResponse, RATE_LIMITS } from '@/lib/rate-limiter';
 import { uploadPrivateFile, UploadRejectedError } from '@/lib/storage';
-import { guarantorKind } from '@/lib/guarantor-invites';
+import { guarantorKind, syncGuarantorAnswer } from '@/lib/guarantor-invites';
 import { lookupNin, monoEnabled, ninFullName } from '@/lib/mono';
 import { namesMatch } from '@/lib/bvn-matching';
 import { encryptField } from '@/lib/field-encryption';
@@ -21,16 +21,19 @@ async function findInvite(token: string) {
   return prisma.guarantor.findUnique({
     where: { inviteToken: token },
     include: {
+      // Empty for a guarantor added in KYC (before any application).
       loan: {
         select: {
           id: true, status: true, tenure: true, monthlyRepayment: true, repaymentIntervalDays: true, userId: true,
           bike: { select: { name: true } },
-          user: { select: { firstName: true, lastName: true } },
         },
       },
+      applicant: { select: { id: true, firstName: true, lastName: true } },
     },
   });
 }
+
+const isClosed = (loan: { status: string } | null) => !!loan && ['rejected', 'completed', 'defaulted'].includes(loan.status);
 
 /** GET /api/guarantor-invite/:token — what the guarantor is being asked to agree to. */
 export async function GET(req: NextRequest, { params }: Params) {
@@ -40,17 +43,17 @@ export async function GET(req: NextRequest, { params }: Params) {
   const g = await findInvite((await params).token);
   if (!g) return NextResponse.json({ error: 'This invite link is not valid.' }, { status: 404 });
   const expired = !!g.inviteExpiresAt && g.inviteExpiresAt < new Date() && g.status === 'invited';
-  const closed = ['rejected', 'completed', 'defaulted'].includes(g.loan.status);
+  const closed = isClosed(g.loan);
 
   return NextResponse.json({
     success: true,
     data: {
       // Only the applicant's first name and initial: the link travels by SMS.
-      applicant: `${g.loan.user.firstName} ${g.loan.user.lastName.charAt(0)}.`,
-      bikeName: g.loan.bike?.name ?? 'DandoEV bike',
-      installmentAmount: Number(g.loan.monthlyRepayment ?? 0),
-      frequency: frequencyOf(g.loan.repaymentIntervalDays).label,
-      tenure: g.loan.tenure,
+      applicant: `${g.applicant.firstName} ${g.applicant.lastName.charAt(0)}.`,
+      bikeName: g.loan?.bike?.name ?? 'DandoEV bike',
+      installmentAmount: Number(g.loan?.monthlyRepayment ?? 0),
+      frequency: g.loan ? frequencyOf(g.loan.repaymentIntervalDays).label : '',
+      tenure: g.loan?.tenure ?? null,
       guarantor: { fullName: g.fullName, relationship: g.relationship, kind: guarantorKind(g), jobType: g.jobType },
       status: g.status,
       expired,
@@ -76,18 +79,19 @@ export async function POST(req: NextRequest, { params }: Params) {
   if (!g) return NextResponse.json({ error: 'This invite link is not valid.' }, { status: 404 });
   if (g.status !== 'invited') return NextResponse.json({ error: 'You have already responded to this request.' }, { status: 409 });
   if (g.inviteExpiresAt && g.inviteExpiresAt < new Date()) return NextResponse.json({ error: 'This link has expired. Ask the customer to send a new one.' }, { status: 410 });
-  if (['rejected', 'completed', 'defaulted'].includes(g.loan.status)) return NextResponse.json({ error: 'This application is closed.' }, { status: 410 });
+  if (isClosed(g.loan)) return NextResponse.json({ error: 'This application is closed.' }, { status: 410 });
 
   const form = await req.formData().catch(() => null);
   if (!form) return NextResponse.json({ error: 'Invalid form.' }, { status: 400 });
   const decision = form.get('decision');
-  const log = logger.child({ route: 'guarantor-invite', guarantorId: g.id, loanId: g.loan.id });
+  const log = logger.child({ route: 'guarantor-invite', guarantorId: g.id, loanId: g.loan?.id ?? null });
   const applicantNotice = (title: string, message: string) =>
-    enqueueNotification({ userId: g.loan.userId, type: 'guarantor_update', title, message, channels: ['push', 'email'] }).catch(() => null);
+    enqueueNotification({ userId: g.applicant.id, type: 'guarantor_update', title, message, channels: ['push', 'email'] }).catch(() => null);
 
   if (decision === 'decline') {
     const done = await prisma.guarantor.updateMany({ where: { id: g.id, status: 'invited' }, data: { status: 'declined', respondedAt: new Date() } });
     if (done.count) {
+      await syncGuarantorAnswer(g.id).catch((error) => log.error({ error: error.message }, 'Guarantor sync failed'));
       await applicantNotice('A guarantor declined', `${g.fullName} declined to be your guarantor. Please add another guarantor in the app.`);
       log.info('Guarantor declined');
     }
@@ -155,7 +159,7 @@ export async function POST(req: NextRequest, { params }: Params) {
   }
 
   // ---- Files: private storage ----
-  const folder = `guarantors/${g.loan.id}/${g.id}`;
+  const folder = `guarantors/${g.loan?.id ?? `kyc-${g.applicant.id}`}/${g.id}`;
   const save = async (file: File, label: string, allowed: ('image' | 'pdf')[]) => {
     const buffer = Buffer.from(await file.arrayBuffer());
     const { stored } = await uploadPrivateFile(buffer, folder, { allowed, maxBytes: 8 * 1024 * 1024, label });
@@ -205,11 +209,9 @@ export async function POST(req: NextRequest, { params }: Params) {
   });
   if (!done.count) return NextResponse.json({ error: 'You have already responded to this request.' }, { status: 409 });
 
-  // No staff review: once every guarantor has accepted with a verified NIN, the loan's guarantors are verified.
-  const all = await prisma.guarantor.findMany({ where: { loanId: g.loan.id }, select: { status: true, ninVerified: true } });
-  if (all.length && all.every((x) => x.status === 'accepted' && x.ninVerified)) {
-    await prisma.loan.update({ where: { id: g.loan.id }, data: { guarantorsVerified: true } });
-  }
+  // Copy the answer to every application using this guarantor. No staff review: once every
+  // guarantor on a loan has accepted with a verified NIN, that loan's guarantors are verified.
+  await syncGuarantorAnswer(g.id).catch((error) => log.error({ error: error.message }, 'Guarantor sync failed'));
 
   await applicantNotice('A guarantor accepted', `${fullName} accepted to be your guarantor.`);
   log.info({ ninVerified, addressProofStatus }, 'Guarantor accepted');

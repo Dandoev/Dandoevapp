@@ -3,10 +3,11 @@
 // ============================================================
 import { z } from 'zod';
 import prisma from './prisma';
-import { DEFAULT_LOAN_TERMS, REPAYMENT_FREQUENCIES, type LoanTerms } from './loan-terms';
+import { DEFAULT_LOAN_TERMS, REPAYMENT_FREQUENCIES, insuranceFor, type LoanTerms } from './loan-terms';
 import { DEFAULT_SAVINGS_PLANS, savingsPlanSettingsSchema, type SavingsPlanSettings } from './savings-plans';
 
 const SAVINGS_PLANS_CONFIG_KEY = 'savings_plan_settings';
+const INSURANCE_CONFIG_KEY = 'insurance_percent';
 
 let cache: { at: number; terms: LoanTerms } | null = null;
 const CACHE_MS = 30_000;
@@ -46,6 +47,17 @@ function fromRow(row: NonNullable<Row>): LoanTerms {
   };
 }
 
+/** Comprehensive insurance % of the bike price (Admin → Loan Settings); 10% until an admin changes it. */
+async function getInsurancePercent(): Promise<number> {
+  try {
+    const row = await prisma.systemConfig.findUnique({ where: { key: INSURANCE_CONFIG_KEY } });
+    const n = row?.value != null ? Number(row.value) : NaN;
+    return Number.isFinite(n) && n >= 0 && n <= 50 ? n : DEFAULT_LOAN_TERMS.insurancePercent!;
+  } catch {
+    return DEFAULT_LOAN_TERMS.insurancePercent!;
+  }
+}
+
 async function getSavingsPlansFromConfig(): Promise<SavingsPlanSettings> {
   try {
     const row = await prisma.systemConfig.findUnique({ where: { key: SAVINGS_PLANS_CONFIG_KEY } });
@@ -61,12 +73,13 @@ async function getSavingsPlansFromConfig(): Promise<SavingsPlanSettings> {
 export async function getLoanTerms(): Promise<LoanTerms & { updatedAt: string | null }> {
   if (cache && Date.now() - cache.at < CACHE_MS) return { ...cache.terms, updatedAt: null };
   try {
-    const [row, savingsPlans] = await Promise.all([
+    const [row, savingsPlans, insurancePercent] = await Promise.all([
       prisma.loanSettings.findUnique({ where: { id: 'default' } }),
       getSavingsPlansFromConfig(),
+      getInsurancePercent(),
     ]);
     const base = row ? fromRow(row) : DEFAULT_LOAN_TERMS;
-    const terms: LoanTerms = { ...base, savingsPlans };
+    const terms: LoanTerms = { ...base, insurancePercent, savingsPlans };
     cache = { at: Date.now(), terms };
     return { ...terms, updatedAt: row?.updatedAt.toISOString() ?? null };
   } catch {
@@ -83,6 +96,7 @@ export const loanTermsSchema = z
     interestRatePercent: z.number().min(0).max(20),
     processingFee: money(1_000_000),
     healthInsuranceFee: money(1_000_000),
+    insurancePercent: z.number().min(0).max(50).optional(),
     savingsPerDay: money(100_000),
     tenureOptions: z.array(z.number().int().min(1).max(36)).min(1).max(8),
     defaultTenure: z.number().int().min(1).max(36),
@@ -114,7 +128,7 @@ export const loanTermsSchema = z
   .refine((t) => t.minLoanAmount <= t.maxLoanAmount, { message: 'The minimum loan must not be more than the maximum.', path: ['minLoanAmount'] });
 
 export async function saveLoanTerms(input: z.infer<typeof loanTermsSchema>, adminId: string): Promise<LoanTerms> {
-  const { savingsPlans, ...rest } = input;
+  const { savingsPlans, insurancePercent, ...rest } = input;
   const data = {
     ...rest,
     // A weekday only applies to weekly and fortnightly plans.
@@ -130,13 +144,20 @@ export async function saveLoanTerms(input: z.infer<typeof loanTermsSchema>, admi
       update: { value: JSON.stringify(savingsPlans) },
     });
   }
+  if (insurancePercent != null) {
+    await prisma.systemConfig.upsert({
+      where: { key: INSURANCE_CONFIG_KEY },
+      create: { key: INSURANCE_CONFIG_KEY, value: String(insurancePercent) },
+      update: { value: String(insurancePercent) },
+    });
+  }
   const latestPlans = savingsPlans ?? (await getSavingsPlansFromConfig());
   cache = null;
-  return { ...fromRow(row), savingsPlans: latestPlans };
+  return { ...fromRow(row), insurancePercent: insurancePercent ?? (await getInsurancePercent()), savingsPlans: latestPlans };
 }
 
-/** The terms copied onto a new loan. */
-export function loanSnapshot(terms: LoanTerms, deliveryFee = 0) {
+/** The terms copied onto a new loan. The insurance is saved as the ₦ amount for this bike's price. */
+export function loanSnapshot(terms: LoanTerms, deliveryFee = 0, principal = 0) {
   return {
     deliveryFee,
     interestRate: terms.interestRatePercent,
@@ -144,7 +165,7 @@ export function loanSnapshot(terms: LoanTerms, deliveryFee = 0) {
     repaymentIntervalDays: terms.repaymentIntervalDays,
     repaymentDayOfWeek: terms.repaymentDayOfWeek,
     processingFee: terms.processingFee,
-    healthInsuranceFee: terms.healthInsuranceFee,
+    healthInsuranceFee: insuranceFor(principal, terms),
     savingsPerDay: terms.savingsPerDay,
     lateFeePercent: terms.lateFeePercent,
     gracePeriodDays: terms.gracePeriodDays,

@@ -11,7 +11,7 @@ type Invite = {
     bikeName: string;
     installmentAmount: number;
     frequency: string;
-    tenure: number;
+    tenure: number | null;
     guarantor: { fullName: string; relationship: string | null; kind: 'family_friend' | 'professional'; jobType: string | null };
     status: string;
     expired: boolean;
@@ -50,7 +50,8 @@ function Notice({ icon, title, text }: { icon: string; title: string; text: stri
 const RELATIONSHIPS = ['Parent', 'Sibling', 'Spouse', 'Child', 'Relative', 'Friend', 'Employer / boss', 'Colleague', 'Neighbour', 'Other'];
 const MAX = 8 * 1024 * 1024;
 
-function FileBox({ id, label, hint, file, onChange, accept, capture = 'environment' }: { id: string; label: string; hint: string; file: File | null; onChange: (f: File | null) => void; accept: string; capture?: 'user' | 'environment' }) {
+/** A document: chosen from the photo gallery or files, or taken with the camera (the phone offers all three). */
+function FileBox({ id, label, hint, file, onChange, accept }: { id: string; label: string; hint: string; file: File | null; onChange: (f: File | null) => void; accept: string }) {
     return (
         <div className="form-group">
             <label className="form-label" htmlFor={id}>{label}</label>
@@ -58,7 +59,7 @@ function FileBox({ id, label, hint, file, onChange, accept, capture = 'environme
                 <div style={{ color: file ? 'var(--gray-800)' : 'var(--gray-500)', fontSize: 'var(--text-sm)' }}>
                     {file ? `📎 ${file.name}` : hint}
                 </div>
-                <input id={id} type="file" accept={accept} capture={capture}
+                <input id={id} type="file" accept={accept}
                     style={{ opacity: 0, position: 'absolute', inset: 0, cursor: 'pointer' }}
                     onChange={e => onChange(e.target.files?.[0] ?? null)} />
             </label>
@@ -170,7 +171,7 @@ export default function GuarantorInvitePage() {
                     <ShieldCheck size={16} /> Guarantor request
                 </div>
                 <p style={{ color: 'var(--gray-700)', fontSize: 'var(--text-sm)', lineHeight: 1.6 }}>
-                    <strong>{invite.applicant}</strong> named you, <strong>{invite.guarantor.fullName}</strong>, as their {invite.guarantor.kind === 'professional' ? <strong>working-person guarantor{invite.guarantor.jobType ? ` (${invite.guarantor.jobType.toLowerCase()})` : ''}</strong> : <strong>family / friend guarantor</strong>} for a <strong>{invite.bikeName}</strong> on a {invite.tenure}-month plan.
+                    <strong>{invite.applicant}</strong> named you, <strong>{invite.guarantor.fullName}</strong>, as their {invite.guarantor.kind === 'professional' ? <strong>working-person guarantor{invite.guarantor.jobType ? ` (${invite.guarantor.jobType.toLowerCase()})` : ''}</strong> : <strong>family / friend guarantor</strong>} for a <strong>{invite.bikeName}</strong>{invite.tenure ? ` on a ${invite.tenure}-month plan` : ' payment plan'}.
                 </p>
                 {invite.installmentAmount > 0 && (
                     <div style={{ background: 'var(--white)', padding: '1rem', borderRadius: 'var(--radius-lg)', marginTop: '1rem' }}>

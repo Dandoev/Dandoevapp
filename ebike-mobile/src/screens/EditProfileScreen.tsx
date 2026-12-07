@@ -109,7 +109,7 @@ export default function EditProfileScreen() {
       <Screen topBar={<TopBar title={kyc ? 'KYC · Your details' : 'Personal details'} onBack={nav.back} />}
         footer={<Button title={kyc ? 'Continue' : thenPlan ? 'Save and choose a plan' : 'Save'} onPress={save} loading={busy} />}>
         <Pad>
-          {kyc ? <StepDots total={5} current={0} /> : null}
+          {kyc ? <StepDots total={6} current={0} /> : null}
           {kyc ? (
             <>
               <T v="title1">{`Add your ${missing.join(' and ')}`}</T>

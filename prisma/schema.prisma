@@ -411,7 +411,11 @@ model Repayment {
 
 model Guarantor {
   id              String          @id @default(uuid())
-  loanId          String
+  // Empty for a guarantor added in KYC (step 6): those belong to the customer and are copied
+  // onto each application, so a guarantor answers once.
+  loanId          String?
+  // On a loan's copy: the KYC guarantor it was copied from (their answers sync to the copy).
+  sourceGuarantorId String?
   applicantUserId String
   userId          String?         @unique // Link to their own User account if they have one
   fullName        String
@@ -444,7 +448,7 @@ model Guarantor {
   consentText     String?         // the wording they agreed to
 
   // Relations
-  loan      Loan @relation(fields: [loanId], references: [id])
+  loan      Loan? @relation(fields: [loanId], references: [id])
   applicant User @relation("ApplicantGuarantors", fields: [applicantUserId], references: [id])
   user      User? @relation("GuarantorUser", fields: [userId], references: [id])
 

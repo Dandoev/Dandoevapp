@@ -6,7 +6,8 @@
 // Plan maths (unchanged rules, now with a configurable frequency):
 //   interest       = principal × monthly rate × months           (flat)
 //   savings        = savings per day × days (months × 30)         (compulsory, locked)
-//   total          = principal + interest + health insurance + processing fee + savings + delivery
+//   insurance      = principal × insurance %  (comprehensive: health & personal accident; 10% by default)
+//   total          = principal + interest + insurance + processing fee + savings + delivery
 //   payments       = days ÷ days between payments  (monthly: one per month)
 //   each payment   = total ÷ payments, rounded up
 // Savings are part of each payment and are moved to the customer's locked savings
@@ -33,7 +34,10 @@ export interface LoanTerms {
   repaymentDayOfWeek: number | null;
   interestRatePercent: number; // flat, per month
   processingFee: number;
+  /** Legacy fixed insurance fee (₦). Only used when insurancePercent is not set (older saved loans). */
   healthInsuranceFee: number;
+  /** Comprehensive insurance (health & personal accident) as a % of the bike price. */
+  insurancePercent?: number;
   savingsPerDay: number;
   tenureOptions: number[]; // months
   defaultTenure: number;
@@ -75,6 +79,7 @@ export const DEFAULT_LOAN_TERMS: LoanTerms = {
   interestRatePercent: 4,
   processingFee: 20000,
   healthInsuranceFee: 60000,
+  insurancePercent: 10,
   savingsPerDay: 1000,
   tenureOptions: [6, 12, 18],
   defaultTenure: 12,
@@ -129,14 +134,19 @@ export interface PlanQuote {
   totalRepayable: number;
 }
 
-type QuoteTerms = Pick<LoanTerms, 'repaymentIntervalDays' | 'interestRatePercent' | 'processingFee' | 'healthInsuranceFee' | 'savingsPerDay'>;
+type QuoteTerms = Pick<LoanTerms, 'repaymentIntervalDays' | 'interestRatePercent' | 'processingFee' | 'healthInsuranceFee' | 'savingsPerDay'> & { insurancePercent?: number };
+
+/** Comprehensive insurance for a plan: a % of the bike price, or the fixed fee saved on an older loan. */
+export const insuranceFor = (principal: number, terms: Pick<QuoteTerms, 'healthInsuranceFee' | 'insurancePercent'>): number =>
+  terms.insurancePercent != null ? Math.round(principal * (terms.insurancePercent / 100)) : terms.healthInsuranceFee;
 
 export function quotePlan(principal: number, tenureMonths: number, terms: QuoteTerms = DEFAULT_LOAN_TERMS, deliveryFee = 0): PlanQuote {
   const interval = terms.repaymentIntervalDays > 0 ? terms.repaymentIntervalDays : 7;
   const totalDays = tenureMonths * 30;
   const totalInterest = Math.round(principal * (terms.interestRatePercent / 100) * tenureMonths);
   const totalSavings = Math.round(totalDays * terms.savingsPerDay);
-  const totalRepayable = principal + totalInterest + terms.healthInsuranceFee + terms.processingFee + totalSavings + deliveryFee;
+  const insurance = insuranceFor(principal, terms);
+  const totalRepayable = principal + totalInterest + insurance + terms.processingFee + totalSavings + deliveryFee;
   const numberOfInstallments = Math.max(1, interval === 30 ? tenureMonths : Math.floor(totalDays / interval));
   return {
     principal,
@@ -145,7 +155,7 @@ export function quotePlan(principal: number, tenureMonths: number, terms: QuoteT
     installmentAmount: Math.ceil(totalRepayable / numberOfInstallments),
     numberOfInstallments,
     totalInterest,
-    healthInsuranceFee: terms.healthInsuranceFee,
+    healthInsuranceFee: insurance,
     processingFee: terms.processingFee,
     totalSavings,
     deliveryFee,

@@ -10,7 +10,7 @@ import { checkApplicationAddress } from '@/lib/address-check';
 import { getLoanTerms, loanSnapshot } from '@/lib/loan-settings';
 import { quotePlan, deliveryFeeFor } from '@/lib/loan-terms';
 import { DEFAULT_SAVINGS_PLANS, quoteSavingsPlan } from '@/lib/savings-plans';
-import { newInviteToken, sendGuarantorInvites, INVITE_DAYS } from '@/lib/guarantor-invites';
+import { copyKycGuarantorsToLoan, newInviteToken, sendGuarantorInvites, INVITE_DAYS } from '@/lib/guarantor-invites';
 import { staffView } from '@/lib/credit-check';
 import { broadcastStockUpdates, OutOfStockError, reserveBikeStock, type StockUpdateEvent } from '@/lib/inventory';
 
@@ -20,7 +20,7 @@ import { broadcastStockUpdates, OutOfStockError, reserveBikeStock, type StockUpd
 export const GET = withAuth(
   async (req: NextRequest, ctx: ApiContext) => {
     try {
-      const isAdmin = ['super_admin', 'finance_admin', 'compliance_officer'].includes(ctx.user.role);
+      const isAdmin = ['super_admin', 'finance_admin', 'compliance_officer', 'operations_admin'].includes(ctx.user.role);
       const loans = await prisma.loan.findMany({
         where: isAdmin ? {} : { userId: ctx.user.sub },
         include: {
@@ -30,6 +30,8 @@ export const GET = withAuth(
           // Staff see where the applicant applied from compared with their stated address.
           ...(isAdmin
             ? {
+                // Who applied (shown on the admin Applications list).
+                user: { select: { id: true, firstName: true, lastName: true, email: true, phone: true } },
                 locationCheckpoints: {
                   where: { source: 'loan_application' as const },
                   orderBy: { recordedAt: 'desc' as const },
@@ -112,9 +114,13 @@ export const POST = withAuth(
               { status: 412 }
             );
           }
-          if (!kyc.kycCompleted) {
+          // Older app versions add the guarantors with the application instead of in KYC step 6.
+          const bringsGuarantors = (data.guarantors?.length ?? 0) >= 2;
+          if (!kyc.kycCompleted && !(kyc.nextStep === 'guarantors' && bringsGuarantors)) {
             return NextResponse.json(
-              { error: 'Please complete your KYC verification (work details, selfie & NIN, BVN, and proof of address) before applying for Buy Now, Pay Later.', code: 'KYC_REQUIRED' },
+              { error: kyc.nextStep === 'guarantors'
+                  ? 'Please add your 2 guarantors (KYC step 6) before applying for Buy Now, Pay Later.'
+                  : 'Please complete your KYC verification (work details, selfie & NIN, BVN, proof of address and guarantors) before applying for Buy Now, Pay Later.', code: 'KYC_REQUIRED' },
               { status: 412 }
             );
           }
@@ -156,7 +162,7 @@ export const POST = withAuth(
                 monthlyRepayment: quote.installmentAmount,
                 totalRepayable: quote.totalRepayable,
                 numberOfInstallments: quote.numberOfInstallments,
-                ...loanSnapshot(effectiveTerms, deliveryFee),
+                ...loanSnapshot(effectiveTerms, deliveryFee, principal),
                 status: 'under_review',
                 // BVN confirmed through Mono; document and selfie checks are still reviewed by staff.
                 kycVerified: applicant?.bvnVerified ?? false,
@@ -189,7 +195,12 @@ export const POST = withAuth(
               data: userUpdate,
             });
 
-            // Create guarantors
+            // Guarantors: the customer's own (added once in KYC) are copied onto the application;
+            // older app versions send them with the application instead.
+            if (!data.guarantors?.length) {
+              const { allVerified } = await copyKycGuarantorsToLoan(tx, ctx.user.sub, loan.id);
+              if (allVerified) await tx.loan.update({ where: { id: loan.id }, data: { guarantorsVerified: true } });
+            }
             if (data.guarantors?.length) {
               await tx.guarantor.createMany({
                 data: data.guarantors.map((g) => ({
@@ -258,8 +269,11 @@ export const POST = withAuth(
 
           await broadcastStockUpdates([stockUpdate]);
 
-          // Text / email each guarantor their link (never blocks the application).
-          await sendGuarantorInvites(result.id).catch((error) => log.error({ error }, 'Guarantor invites failed'));
+          // Guarantors sent with the application (older app versions) get their link now. Guarantors
+          // from KYC were texted when they were added, so they aren't texted again.
+          if (data.guarantors?.length) {
+            await sendGuarantorInvites(result.id).catch((error) => log.error({ error }, 'Guarantor invites failed'));
+          }
 
           // Compare where they applied with the address they gave (never blocks the application).
           if (applicationCheckpointId) {

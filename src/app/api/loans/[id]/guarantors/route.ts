@@ -21,7 +21,7 @@ export const GET = withAuth(async (_req: NextRequest, ctx: ApiContext) => {
       user: { select: { firstName: true, lastName: true } },
       guarantors: {
         orderBy: { createdAt: 'asc' },
-        select: { id: true, fullName: true, kind: true, relationship: true, jobType: true, status: true, inviteToken: true, inviteExpiresAt: true, respondedAt: true },
+        select: { id: true, fullName: true, kind: true, relationship: true, jobType: true, status: true, inviteToken: true, inviteExpiresAt: true, respondedAt: true, sourceGuarantorId: true },
       },
     },
   });

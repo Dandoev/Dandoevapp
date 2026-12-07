@@ -59,7 +59,7 @@ export default function KycRiderScreen() {
       <Screen topBar={<TopBar title="KYC · Your work" onBack={nav.back} />}
         footer={<Button title="Continue" disabled={!platform} onPress={() => setStep(1)} />}>
         <Pad>
-          <StepDots total={5} current={1} />
+          <StepDots total={6} current={1} />
           <T v="title1">Which company do you ride for?</T>
           <T v="body" style={{ marginTop: 8, marginBottom: 20 }}>Tap one. If you ride for more than one, pick the one you use most.</T>
           {q.loading && !q.data ? (
@@ -84,7 +84,7 @@ export default function KycRiderScreen() {
       <Screen topBar={<TopBar title="KYC · Your work" onBack={() => setStep(0)} />}
         footer={<Button title="Send" loading={sending} disabled={!activity || !month || !year} onPress={submit} />}>
         <Pad>
-          <StepDots total={5} current={1} />
+          <StepDots total={6} current={1} />
           <T v="title1">Your work with {platform?.name}</T>
           <T v="body" style={{ marginTop: 8, marginBottom: 20 }}>When did you start, and what does your dashboard show?</T>
           <T v="callout" style={{ marginBottom: 8 }}>When did you start?</T>

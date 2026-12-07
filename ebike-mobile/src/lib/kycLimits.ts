@@ -14,6 +14,8 @@ export function kycStepCounts(k: KycProgress): { done: number; total: number } {
     started(k.level2.state),
     k.level1.bvn === 'verified',
     started(k.level3.state),
+    // Step 6, guarantors (older servers don't send it).
+    ...(k.guarantors ? [started(k.guarantors.state)] : []),
   ];
   return { done: parts.filter(Boolean).length, total: parts.length };
 }
@@ -22,13 +24,14 @@ export function kycStepCounts(k: KycProgress): { done: number; total: number } {
 export function nextScreenFor(
   k: KycProgress,
   bike?: Bike
-): { name: 'EditProfile' | 'KycRider' | 'KycLevel2' | 'VerifyBvn' | 'KycLevel3'; params?: any } | null {
+): { name: 'EditProfile' | 'KycRider' | 'KycLevel2' | 'VerifyBvn' | 'KycLevel3' | 'KycGuarantors'; params?: any } | null {
   switch (k.nextStep) {
     case 'details': return { name: 'EditProfile', params: { kyc: true, ...(bike ? { bike } : {}) } };
     case 'rider': return { name: 'KycRider', params: bike ? { bike } : undefined };
     case 'level2': return { name: 'KycLevel2', params: bike ? { bike } : undefined };
     case 'level1': return { name: 'VerifyBvn', params: bike ? { bike } : undefined };
     case 'level3': return { name: 'KycLevel3', params: bike ? { bike } : undefined };
+    case 'guarantors': return { name: 'KycGuarantors', params: bike ? { bike } : undefined };
     default: return null;
   }
 }

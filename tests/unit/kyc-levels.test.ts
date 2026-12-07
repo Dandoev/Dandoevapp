@@ -8,7 +8,11 @@ const db = {
   docs: [] as { type: string; verificationStatus: 'pending' | 'verified' | 'rejected' }[],
   smile: null as any,
   address: null as any,
+  guarantors: [] as any[],
 };
+
+const accepted = (kind: string) => ({ kind, status: 'accepted', ninVerified: true });
+const TWO_ACCEPTED = [accepted('family_friend'), accepted('professional')];
 
 vi.mock('@/lib/prisma', () => ({
   default: {
@@ -18,6 +22,8 @@ vi.mock('@/lib/prisma', () => ({
     kycDocument: { findMany: async () => db.docs },
     smileIdJob: { findFirst: async () => db.smile },
     addressVerification: { findFirst: async () => db.address },
+    guarantor: { findMany: async () => db.guarantors },
+    loan: { findFirst: async () => null },
   },
 }));
 
@@ -38,6 +44,8 @@ beforeEach(() => {
   db.docs = [];
   db.smile = null;
   db.address = null;
+  // Most scenarios are about the other steps: guarantors (step 6) already done.
+  db.guarantors = TWO_ACCEPTED;
 });
 
 describe('Unified KYC (no levels): details and work', () => {
@@ -189,5 +197,45 @@ describe('Unified KYC: proof of address completes KYC', () => {
     const p = await getKycProgress('u1');
     expect(p.kycCompleted).toBe(false);
     expect(p.kycVerified).toBe(false);
+  });
+});
+
+describe('Unified KYC: guarantors are the last step (6)', () => {
+  beforeEach(() => {
+    db.riders = [rider('verified')];
+    setUser({ bvnVerified: true, ninNumber: 'enc:v1:x', ninVerified: true });
+    db.smile = selfieMatched();
+    db.docs = [{ type: 'utility_bill', verificationStatus: 'verified' }];
+  });
+
+  it('with the other five steps done but no guarantors, guarantors are next', async () => {
+    db.guarantors = [];
+    const p = await getKycProgress('u1');
+    expect(p.guarantors).toEqual({ state: 'not_started', added: 0, accepted: 0, declined: 0 });
+    expect(p.nextStep).toBe('guarantors');
+    expect(p.kycCompleted).toBe(false);
+  });
+
+  it('two guarantors added and texted counts as submitted, not yet verified', async () => {
+    db.guarantors = [{ kind: 'family_friend', status: 'invited', ninVerified: false }, { kind: 'professional', status: 'invited', ninVerified: false }];
+    const p = await getKycProgress('u1');
+    expect(p.guarantors.state).toBe('pending');
+    expect(p.nextStep).toBe('complete');
+    expect(p.kycCompleted).toBe(true);
+    expect(p.kycVerified).toBe(false);
+  });
+
+  it('a guarantor who declined must be replaced', async () => {
+    db.guarantors = [accepted('family_friend'), { kind: 'professional', status: 'declined', ninVerified: false }];
+    const p = await getKycProgress('u1');
+    expect(p.guarantors).toMatchObject({ state: 'needs_info', declined: 1, added: 1 });
+    expect(p.nextStep).toBe('guarantors');
+  });
+
+  it('both accepted with a checked NIN: KYC fully verified', async () => {
+    db.guarantors = TWO_ACCEPTED;
+    const p = await getKycProgress('u1');
+    expect(p.guarantors.state).toBe('verified');
+    expect(p.kycVerified).toBe(true);
   });
 });

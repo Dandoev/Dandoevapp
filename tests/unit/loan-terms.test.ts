@@ -2,7 +2,8 @@ import { describe, it, expect, vi } from 'vitest';
 
 vi.mock('@/lib/prisma', () => ({ default: {} }));
 
-import { DEFAULT_LOAN_TERMS, quotePlan, repaymentDueDates, deliveryFeeFor, fromAmount, perPaymentLabel } from '@/lib/loan-terms';
+import { DEFAULT_LOAN_TERMS, quotePlan, repaymentDueDates, deliveryFeeFor, fromAmount, perPaymentLabel, insuranceFor } from '@/lib/loan-terms';
+import { calculateInstallment } from '@/lib/utils';
 import { savingsPerRepayment } from '@/lib/loan-engine';
 
 describe('quotePlan', () => {
@@ -10,10 +11,25 @@ describe('quotePlan', () => {
     const q = quotePlan(800_000, 12);
     expect(q.repaymentIntervalDays).toBe(7);
     expect(q.numberOfInstallments).toBe(51); // floor(360 / 7)
-    // 800k + 4% × 12 months interest (384k) + 60k + 20k + 360 days × 1k savings
-    expect(q.totalRepayable).toBe(800_000 + 384_000 + 60_000 + 20_000 + 360_000);
+    // 800k + 4% × 12 months interest (384k) + 10% insurance (80k) + 20k + 360 days × 1k savings
+    expect(q.totalRepayable).toBe(800_000 + 384_000 + 80_000 + 20_000 + 360_000);
+    expect(q.healthInsuranceFee).toBe(80_000);
     expect(q.installmentAmount).toBe(Math.ceil(q.totalRepayable / 51));
     expect(q.savingsPerPayment).toBe(7_000);
+  });
+
+  it('charges comprehensive insurance as a % of the bike price', () => {
+    expect(quotePlan(1_000_000, 12).healthInsuranceFee).toBe(100_000);
+    expect(quotePlan(1_000_000, 12, { ...DEFAULT_LOAN_TERMS, insurancePercent: 5 }).healthInsuranceFee).toBe(50_000);
+    expect(insuranceFor(850_000, { healthInsuranceFee: 60_000, insurancePercent: 10 })).toBe(85_000);
+  });
+
+  it("keeps an older loan's saved fixed insurance amount", () => {
+    // A saved loan's terms carry the ₦ amount and no percentage.
+    const saved = { ...DEFAULT_LOAN_TERMS, insurancePercent: undefined, healthInsuranceFee: 60_000 };
+    expect(quotePlan(800_000, 12, saved).healthInsuranceFee).toBe(60_000);
+    expect(calculateInstallment(800_000, 4, 12, { healthInsuranceFee: 60_000 }).healthInsuranceFee).toBe(60_000);
+    expect(calculateInstallment(800_000, 4, 12).healthInsuranceFee).toBe(80_000);
   });
 
   it('adds the delivery fee to the total', () => {

@@ -57,6 +57,8 @@ export const BNPL = {
   interestRate: 4, // % per month, flat
   processingFee: 20000,
   healthInsuranceFee: 60000,
+  /** Comprehensive insurance (health & personal accident), % of the bike price. */
+  insurancePercent: 10,
   dailySavings: 1000,
   savingsPlans: DEFAULT_SAVINGS_PLANS,
   tenureOptions: [6, 12, 18],
@@ -105,6 +107,7 @@ export function loadLoanTerms(): Promise<void> {
         interestRate: Number(t.interestRatePercent),
         processingFee: Number(t.processingFee),
         healthInsuranceFee: Number(t.healthInsuranceFee),
+        ...(t.insurancePercent != null ? { insurancePercent: Number(t.insurancePercent) } : {}),
         dailySavings: Number(t.savingsPerDay),
         ...(t.savingsPlans ? { savingsPlans: t.savingsPlans } : {}),
         tenureOptions: Array.isArray(t.tenureOptions) && t.tenureOptions.length ? t.tenureOptions.map(Number) : BNPL.tenureOptions,
@@ -217,7 +220,8 @@ export function quotePlan(
   const totalDays = tenureMonths * 30;
   const totalInterest = Math.round(principal * (monthlyRate / 100) * tenureMonths);
   const totalSavings = Math.round(totalDays * dailySavings);
-  const totalRepayable = principal + totalInterest + BNPL.healthInsuranceFee + BNPL.processingFee + totalSavings;
+  const insurance = Math.round(principal * (BNPL.insurancePercent / 100));
+  const totalRepayable = principal + totalInterest + insurance + BNPL.processingFee + totalSavings;
   const numberOfInstallments = Math.max(1, interval === 30 ? tenureMonths : Math.floor(totalDays / interval));
   return {
     principal,
@@ -226,7 +230,7 @@ export function quotePlan(
     installmentAmount: Math.ceil(totalRepayable / numberOfInstallments),
     numberOfInstallments,
     totalInterest,
-    healthInsuranceFee: BNPL.healthInsuranceFee,
+    healthInsuranceFee: insurance,
     processingFee: BNPL.processingFee,
     totalSavings,
     savingsPerPayment: Math.round(dailySavings * (interval === 30 ? 30 : interval)),

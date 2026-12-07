@@ -136,8 +136,9 @@ export default function LoanSettingsPanel({ canEdit = true }: { canEdit?: boolea
                             <input className="form-input" type="number" step="0.1" min={0} value={form.interestRatePercent} onChange={num('interestRatePercent')} /></label>
                         <label style={field}><span className="form-label">Processing fee (₦)</span>
                             <input className="form-input" type="number" min={0} value={form.processingFee} onChange={num('processingFee')} /></label>
-                        <label style={field}><span className="form-label">Health insurance (₦)</span>
-                            <input className="form-input" type="number" min={0} value={form.healthInsuranceFee} onChange={num('healthInsuranceFee')} /></label>
+                        <label style={field}><span className="form-label">Comprehensive insurance (% of bike price)</span>
+                            <input className="form-input" type="number" step="0.5" min={0} max={50} value={form.insurancePercent ?? 10} onChange={num('insurancePercent')} />
+                            <span style={hint}>Health &amp; personal accident cover, added to the plan total.</span></label>
                         <label style={field}><span className="form-label">Legacy fallback savings (₦ per day)</span>
                             <input className="form-input" type="number" min={0} value={form.savingsPerDay} onChange={num('savingsPerDay')} />
                             <span style={hint}>Savings are now optional via the 4 plans below.</span></label>

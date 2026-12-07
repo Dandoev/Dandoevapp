@@ -193,7 +193,7 @@ export default function LoanTermsPage() {
                             { label: `No Down Payment`, value: formatNaira(0) },
                             { label: 'Loan Amount', value: formatNaira(loanAmount) },
                             { label: `Interest (${terms.interestRatePercent}% a month)`, value: formatNaira(totalInterest) },
-                            { label: `Health Insurance Fee (Fixed)`, value: formatNaira(healthInsuranceFee || 0) },
+                            { label: `Comprehensive Insurance (${terms.insurancePercent ?? 10}% of bike price)`, value: formatNaira(healthInsuranceFee || 0) },
                             { label: `Processing Fee (Fixed)`, value: formatNaira(processingFee) },
                             {
                                 label: savingsQuote.type === 'none'

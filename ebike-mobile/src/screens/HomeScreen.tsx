@@ -277,7 +277,7 @@ function VerifyCard({ onOpen }: { onOpen: () => void }) {
   if (!k || isKycDone(k)) return null;
   const label = {
     details: 'Your details', rider: 'Work details', level2: 'Selfie and NIN',
-    level1: 'BVN', level3: 'Proof of address',
+    level1: 'BVN', level3: 'Proof of address', guarantors: 'Guarantors',
   }[k.nextStep as Exclude<KycProgress['nextStep'], 'complete'>];
   const counts = kycStepCounts(k);
   return (

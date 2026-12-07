@@ -9,6 +9,7 @@
 //   5. Proof of address  — Mono House Address lookup or utility bill / bank statement (key 'level3')
 // ============================================================
 import prisma from './prisma';
+import { customerGuarantors } from './guarantor-invites';
 import type { DocumentType } from '@prisma/client';
 
 export type StepState = 'not_started' | 'pending' | 'needs_info' | 'verified' | 'rejected' | 'expired';
@@ -38,6 +39,8 @@ export interface KycProgress {
   level1: { state: StepState; bvn: StepState; nin: StepState };
   level2: { state: StepState; nin: StepState; idDocument: StepState; selfie: StepState; method: 'mono' | 'manual' | null };
   level3: { state: StepState; method: 'visit' | 'document' | null };
+  /** Step 6: two guarantors (family/friend + working person). pending = added and texted, verified = both accepted with a checked NIN. */
+  guarantors: { state: StepState; added: number; accepted: number; declined: number };
   /** Highest level verified (legacy compatibility; 3 = all KYC verified). */
   verifiedLevel: 0 | 1 | 2 | 3;
   /** True once all KYC parts are submitted or verified (ready to apply for BNPL). */
@@ -46,7 +49,7 @@ export interface KycProgress {
   kycVerified: boolean;
   riderVerified: boolean;
   /** The next incomplete KYC part, or 'complete' when all are submitted/verified. */
-  nextStep: 'details' | 'rider' | 'level1' | 'level2' | 'level3' | 'complete';
+  nextStep: 'details' | 'rider' | 'level1' | 'level2' | 'level3' | 'guarantors' | 'complete';
 }
 
 const docState = (s: 'pending' | 'verified' | 'rejected' | undefined): StepState =>
@@ -67,7 +70,7 @@ export const isSubmitted = (s: StepState) => s === 'pending' || s === 'verified'
 export async function getKycProgress(userId: string): Promise<KycProgress> {
   const now = new Date();
 
-  const [user, riderVerifications, latestBvn, documents, latestSmile, latestAddress] = await Promise.all([
+  const [user, riderVerifications, latestBvn, documents, latestSmile, latestAddress, guarantorRows] = await Promise.all([
     prisma.user.findUnique({
       where: { id: userId },
       select: { bvnVerified: true, ninNumber: true, ninVerified: true, firstName: true, lastName: true, phone: true, isPhoneVerified: true, dateOfBirth: true, address: true, city: true, state: true },
@@ -95,6 +98,7 @@ export async function getKycProgress(userId: string): Promise<KycProgress> {
       orderBy: { createdAt: 'desc' },
       select: { status: true, isFlagged: true, reviewOutcome: true },
     }),
+    customerGuarantors(prisma, userId),
   ]);
 
   // ---- Level 1, step 1: the rider's details ----
@@ -214,6 +218,18 @@ export async function getKycProgress(userId: string): Promise<KycProgress> {
         ? 'document'
         : null;
 
+  // ---- Step 6: guarantors (last) ----
+  const gAdded = guarantorRows.filter((g) => g.status !== 'declined').length;
+  const gAccepted = guarantorRows.filter((g) => g.status === 'accepted' && g.ninVerified).length;
+  const gDeclined = guarantorRows.filter((g) => g.status === 'declined').length;
+  const guarantorsState: StepState = gAccepted >= 2
+    ? 'verified'
+    : gDeclined > 0
+      ? 'needs_info' // replace the one who declined
+      : gAdded >= 2
+        ? 'pending'
+        : 'not_started';
+
   const l1 = detailsState === 'verified' && isSubmitted(riderState);
   const l2 = l1 && level2 === 'verified' && bvnState === 'verified';
   const l3 = l2 && level3 === 'verified';
@@ -229,7 +245,9 @@ export async function getKycProgress(userId: string): Promise<KycProgress> {
           ? 'level1'
           : !isSubmitted(level3)
             ? 'level3'
-            : 'complete';
+            : !isSubmitted(guarantorsState)
+              ? 'guarantors'
+              : 'complete';
 
   const kycCompleted = nextStep === 'complete';
   const kycVerified =
@@ -237,7 +255,8 @@ export async function getKycProgress(userId: string): Promise<KycProgress> {
     isSubmitted(riderState) &&
     level2 === 'verified' &&
     bvnState === 'verified' &&
-    level3 === 'verified';
+    level3 === 'verified' &&
+    guarantorsState === 'verified';
 
   return {
     details: { state: detailsState, missing },
@@ -254,6 +273,7 @@ export async function getKycProgress(userId: string): Promise<KycProgress> {
           : manualStarted ? 'manual' : null,
     },
     level3: { state: level3, method: level3Method },
+    guarantors: { state: guarantorsState, added: gAdded, accepted: gAccepted, declined: gDeclined },
     verifiedLevel,
     kycCompleted,
     kycVerified,

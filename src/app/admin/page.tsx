@@ -576,8 +576,9 @@ export default function AdminDashboard() {
     ];
 
     const [sidebarOpen, setSidebarOpen] = useState(false);
-    // Only the sections this staff member's role may see (nothing until we know who they are).
-    const visibleItems = sidebarItems.filter((i) => staff && canSee(staff.role, i.id));
+    // Only the sections this staff member's role may see. Until we know who they are (or if that
+    // fails) every section is listed: the server still refuses what a role may not do.
+    const visibleItems = staff ? sidebarItems.filter((i) => canSee(staff.role, i.id)) : sidebarItems;
     const firstVisible = visibleItems[0]?.id;
     useEffect(() => {
         if (staff && firstVisible && !canSee(staff.role, activeTab)) setActiveTab(firstVisible);
@@ -934,6 +935,12 @@ export default function AdminDashboard() {
                                         <button className="btn btn-sm btn-ghost" onClick={() => setDetailsLoanId(loan.id)}>View Details</button>
                                         {['approved', 'active', 'completed'].includes(loan.status) && (
                                             <button className="btn btn-sm btn-outline" onClick={() => openInvoice(loan.id)}>🧾 Invoice</button>
+                                        )}
+                                        {staff && (ACCOUNT_ACTION_ROLES as string[]).includes(staff.role) && loan.user?.id && (
+                                            <>
+                                                <button className="btn btn-sm btn-outline" style={{ marginLeft: 'auto' }} onClick={() => setAccountAction({ userId: loan.user.id, action: 'reset_kyc' })}>↺ Reset KYC</button>
+                                                <button className="btn btn-sm btn-outline" style={{ color: 'var(--danger)', borderColor: 'var(--danger)' }} onClick={() => setAccountAction({ userId: loan.user.id, action: 'delete' })}>🗑 Delete account</button>
+                                            </>
                                         )}
                                     </div>
                                 </div>

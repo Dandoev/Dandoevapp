@@ -21,6 +21,63 @@ export interface CreditCheckView {
 }
 
 const naira = (n: number) => `₦${Math.round(n).toLocaleString('en-NG')}`;
+const MANUAL = 'Reviewed manually';
+
+/**
+ * Staff assess the account themselves when Mono can't (e.g. it is held in a company's name):
+ * look at the statement under "Everything Mono holds", then record the verdict.
+ */
+function ManualReview({ checkId, planMonthly, onCancel, onSaved }: { checkId: string; planMonthly: number; onCancel: () => void; onSaved: () => void }) {
+  const [canAfford, setCanAfford] = useState<boolean | null>(null);
+  const [income, setIncome] = useState('');
+  const [note, setNote] = useState('');
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const monthly = Number(income.replace(/[^\d.]/g, '')) || 0;
+
+  const save = async () => {
+    setSaving(true); setError(null);
+    try {
+      const res = await fetch(`/api/admin/credit-checks/${checkId}/manual`, {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ canAfford, note, ...(monthly > 0 ? { monthlyIncome: monthly } : {}) }),
+      });
+      const d = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(d.error || 'Could not save.');
+      onSaved();
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  return (
+    <div style={{ marginTop: '0.75rem', padding: '0.75rem', background: 'var(--white)', border: '1px solid var(--gray-200)', borderRadius: 10 }}>
+      <div style={{ fontWeight: 700, marginBottom: '0.35rem' }}>Reviewed manually</div>
+      <div style={{ fontSize: 'var(--text-xs)', color: 'var(--gray-500)', marginBottom: '0.6rem' }}>
+        Check their statement under &quot;Everything Mono holds&quot; in the application details, then record what you found. This plan costs {naira(planMonthly)} a month.
+      </div>
+      <div className="flex gap-2" style={{ marginBottom: '0.6rem' }}>
+        <button type="button" className={`btn btn-sm ${canAfford === true ? 'btn-primary' : 'btn-outline'}`} onClick={() => setCanAfford(true)}>✓ Can afford</button>
+        <button type="button" className={`btn btn-sm ${canAfford === false ? 'btn-danger' : 'btn-outline'}`} onClick={() => setCanAfford(false)}>✗ Cannot afford</button>
+      </div>
+      <label style={{ display: 'flex', flexDirection: 'column', gap: 4, marginBottom: '0.6rem' }}>
+        <span className="form-label">Income per month you saw (₦, optional)</span>
+        <input className="form-input" inputMode="numeric" value={income} onChange={(e) => setIncome(e.target.value)} placeholder="e.g. 450000" />
+      </label>
+      <label style={{ display: 'flex', flexDirection: 'column', gap: 4, marginBottom: '0.6rem' }}>
+        <span className="form-label">What you checked</span>
+        <textarea className="form-input" rows={2} value={note} onChange={(e) => setNote(e.target.value)} placeholder="e.g. Company account in the rider's own business name; steady weekly inflows of about ₦110k over 3 months." />
+      </label>
+      {error && <div className="alert alert-danger" style={{ marginBottom: '0.6rem' }}>{error}</div>}
+      <div className="flex gap-2">
+        <button className="btn btn-sm btn-ghost" onClick={onCancel} disabled={saving}>Cancel</button>
+        <button className="btn btn-sm btn-primary" onClick={save} disabled={saving || canAfford === null || note.trim().length < 5}>{saving ? 'Saving…' : 'Save review'}</button>
+      </div>
+    </div>
+  );
+}
 const month = (d: string | null) => (d ? new Date(d).toLocaleDateString('en-NG', { month: 'short', year: 'numeric' }) : '');
 
 /**
@@ -38,8 +95,9 @@ export function CreditCheckPanel({ check, planMonthly, onChanged, showTitle = tr
   onChanged: () => void;
 }) {
   const [busy, setBusy] = useState(false);
+  const [review, setReview] = useState(false);
 
-  const box = (tone: 'success' | 'danger' | 'warning' | 'default', children: React.ReactNode) => (
+  const box =(tone: 'success' | 'danger' | 'warning' | 'default', children: React.ReactNode) => (
     <div style={{
       border: '1px solid var(--gray-200)', borderRadius: 'var(--radius-lg)', padding: '0.75rem 1rem', marginBottom: '0.75rem',
       background: tone === 'success' ? 'rgba(34,197,94,0.06)' : tone === 'danger' ? 'rgba(239,68,68,0.06)' : tone === 'warning' ? 'rgba(245,158,11,0.06)' : 'var(--gray-50)',
@@ -77,10 +135,29 @@ export function CreditCheckPanel({ check, planMonthly, onChanged, showTitle = tr
     return box('warning', <>
       {title}
       <div>{bank}: the check didn&apos;t complete. {check.message}</div>
-      <div className="flex gap-2" style={{ marginTop: '0.5rem' }}>
-        <button className="btn btn-sm btn-outline" disabled={busy} onClick={() => rerun(false)}>Rerun on bank data only</button>
-        <button className="btn btn-sm btn-ghost" disabled={busy} onClick={() => rerun(true)}>Rerun with credit bureau</button>
+      {review ? <ManualReview checkId={check.id} planMonthly={planMonthly} onCancel={() => setReview(false)} onSaved={() => { setReview(false); onChanged(); }} /> : (
+        <div className="flex gap-2" style={{ marginTop: '0.5rem', flexWrap: 'wrap' }}>
+          <button className="btn btn-sm btn-outline" disabled={busy} onClick={() => rerun(false)}>Rerun on bank data only</button>
+          <button className="btn btn-sm btn-ghost" disabled={busy} onClick={() => rerun(true)}>Rerun with credit bureau</button>
+          <button className="btn btn-sm btn-primary" disabled={busy} onClick={() => setReview(true)}>Reviewed manually</button>
+        </div>
+      )}
+    </>);
+  }
+
+  if (check.message?.startsWith(MANUAL)) {
+    return box(check.canAfford ? 'success' : 'danger', <>
+      {title}
+      <div className="flex items-center gap-2" style={{ fontWeight: 700, fontSize: 'var(--text-base)' }}>
+        {check.canAfford ? '✓ Can afford this plan' : '✗ May not afford this plan'}
+        <span className="badge badge-info" style={{ fontSize: 10 }}>Reviewed manually</span>
       </div>
+      <div style={{ color: 'var(--gray-600)', marginTop: '0.25rem' }}>{bank}{check.completedAt ? ` · ${new Date(check.completedAt).toLocaleDateString('en-NG', { day: 'numeric', month: 'short', year: 'numeric' })}` : ''}</div>
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(160px, 1fr))', gap: '0.75rem', marginTop: '0.75rem' }}>
+        {check.monthlyInflow != null && <div><div style={{ fontSize: 'var(--text-xs)', color: 'var(--gray-500)' }}>Income per month (staff)</div><div style={{ fontWeight: 600 }}>{naira(check.monthlyInflow)}</div></div>}
+        <div><div style={{ fontSize: 'var(--text-xs)', color: 'var(--gray-500)' }}>This plan, per month</div><div style={{ fontWeight: 600 }}>{naira(planMonthly)}</div></div>
+      </div>
+      <div style={{ marginTop: '0.5rem', color: 'var(--gray-600)', fontSize: 'var(--text-xs)' }}>{check.message}</div>
     </>);
   }
 

@@ -62,8 +62,30 @@ export const GET = withRoles(['super_admin'], async (req: NextRequest, ctx: ApiC
     data: { userId: ctx.user.sub, action: 'mono_profile_viewed', resource: 'user', resourceId: id, ipAddress: getClientIp(req), details: `Viewed Mono data for ${user.firstName} ${user.lastName}.` },
   }).catch((e) => logger.warn({ error: e.message }, 'Audit log failed'));
 
+  // Nothing from Mono here? The same person may have another DandoEV account that has it.
+  let otherAccounts: { id: string; name: string; contact: string | null; joined: Date; hasBank: boolean; hasIdentityCheck: boolean }[] = [];
+  if (!prove && accounts.length === 0 && user.firstName && user.lastName) {
+    const same = await prisma.user.findMany({
+      where: {
+        id: { not: id }, NOT: { email: { endsWith: '@deleted.invalid' } },
+        firstName: { equals: user.firstName, mode: 'insensitive' }, lastName: { equals: user.lastName, mode: 'insensitive' },
+        OR: [{ monoAccountId: { not: null } }, { creditChecks: { some: { monoAccountId: { not: null } } } }, { smileIdJobs: { some: { provider: 'mono', smileJobId: { not: null } } } }],
+      },
+      select: {
+        id: true, firstName: true, lastName: true, email: true, phone: true, createdAt: true, monoAccountId: true,
+        _count: { select: { creditChecks: { where: { monoAccountId: { not: null } } }, smileIdJobs: { where: { provider: 'mono', smileJobId: { not: null } } } } },
+      },
+      take: 5,
+    });
+    otherAccounts = same.map((u) => ({
+      id: u.id, name: `${u.firstName} ${u.lastName}`.trim(),
+      contact: [u.email && !/@phone\.dandoev\./.test(u.email) ? u.email : null, u.phone].filter(Boolean).join(' · ') || null,
+      joined: u.createdAt, hasBank: !!u.monoAccountId || u._count.creditChecks > 0, hasIdentityCheck: u._count.smileIdJobs > 0,
+    }));
+  }
+
   return NextResponse.json({
     success: true,
-    data: { prove: prove ? { checkedAt: proveJob?.createdAt, ourStatus: proveJob?.status, ...prove } : null, accounts, fetchedAt: new Date().toISOString() },
+    data: { prove: prove ? { checkedAt: proveJob?.createdAt, ourStatus: proveJob?.status, ...prove } : null, accounts, otherAccounts, fetchedAt: new Date().toISOString() },
   });
 });

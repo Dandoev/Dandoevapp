@@ -9,6 +9,7 @@ type Statement = { totalCredits: number; totalDebits: number; recent: { date: st
 type Profile = {
     prove: (Record<string, unknown> & { ok?: boolean; error?: string; data?: Record<string, unknown> }) | null;
     accounts: { accountId: string; summary: Result<Summary>; identity: Result<Record<string, unknown>>; statement: Result<Statement> }[];
+    otherAccounts?: { id: string; name: string; contact: string | null; joined: string; hasBank: boolean; hasIdentityCheck: boolean }[];
     fetchedAt: string;
 };
 
@@ -95,30 +96,52 @@ const Err = ({ what, error }: { what: string; error: string }) => (
 );
 
 /** Super admin: pull everything Mono holds for this customer into DandoEV. Asked on demand; each look is audit-logged. */
-export default function MonoProfile({ userId }: { userId: string }) {
+export default function MonoProfile({ userId: initialUserId }: { userId: string }) {
     const [state, setState] = useState<Profile | 'loading' | { error: string } | null>(null);
+    // Switched to another account of the same customer (see otherAccounts).
+    const [userId, setUserId] = useState(initialUserId);
+    const [switchedTo, setSwitchedTo] = useState<string | null>(null);
 
-    const load = () => {
+    const load = (forId = userId) => {
         setState('loading');
-        fetch(`/api/admin/users/${userId}/mono-profile`, { credentials: 'same-origin' })
+        fetch(`/api/admin/users/${forId}/mono-profile`, { credentials: 'same-origin' })
             .then(async (r) => { const d = await r.json().catch(() => ({})); if (!r.ok) throw new Error(d.error || 'Could not reach Mono.'); setState(d.data); })
             .catch((e) => setState({ error: e.message }));
     };
 
     if (state === null) return (
         <div>
-            <button className="btn btn-sm btn-outline" onClick={load}>Get this customer&apos;s details from Mono</button>
+            <button className="btn btn-sm btn-outline" onClick={() => load()}>Get this customer&apos;s details from Mono</button>
             <div style={{ fontSize: 'var(--text-xs)', color: 'var(--gray-400)', marginTop: '0.35rem' }}>
                 NIN and BVN details, phone, email, date of birth, address, each linked bank account and its recent transactions. Each look is recorded in the audit log.
             </div>
         </div>
     );
     if (state === 'loading') return <div style={{ fontSize: 'var(--text-sm)', color: 'var(--gray-500)' }}>Asking Mono…</div>;
-    if ('error' in state) return <div><Err what="Mono" error={state.error} /><button className="btn btn-ghost btn-sm" onClick={load}>Try again</button></div>;
+    if ('error' in state) return <div><Err what="Mono" error={state.error} /><button className="btn btn-ghost btn-sm" onClick={() => load()}>Try again</button></div>;
 
     const prove = state.prove;
+    const others = state.otherAccounts ?? [];
     return (
         <div>
+            {switchedTo && (
+                <div className="alert alert-info" style={{ marginBottom: '0.75rem', fontSize: 'var(--text-sm)' }}>
+                    Showing {switchedTo}&apos;s other DandoEV account.{' '}
+                    <button className="btn btn-ghost btn-sm" onClick={() => { setUserId(initialUserId); setSwitchedTo(null); load(initialUserId); }}>Back to the first account</button>
+                </div>
+            )}
+            {others.length > 0 && (
+                <div style={{ border: '1px solid var(--warning)', background: 'rgba(245,158,11,0.06)', borderRadius: 10, padding: '0.75rem', marginBottom: '0.9rem', fontSize: 'var(--text-sm)' }}>
+                    <strong>This account has no Mono data, but this customer has another DandoEV account that does.</strong>
+                    {others.map((o) => (
+                        <div key={o.id} className="flex items-center justify-between" style={{ gap: '0.75rem', marginTop: '0.5rem' }}>
+                            <span>{o.name}{o.contact ? ` · ${o.contact}` : ''} · joined {new Date(o.joined).toLocaleDateString('en-NG', { day: 'numeric', month: 'short', year: 'numeric' })}<br />
+                                <span style={{ color: 'var(--gray-500)', fontSize: 'var(--text-xs)' }}>{[o.hasBank && 'bank linked', o.hasIdentityCheck && 'identity checked'].filter(Boolean).join(' · ')}</span></span>
+                            <button className="btn btn-sm btn-primary" onClick={() => { setUserId(o.id); setSwitchedTo(o.name); load(o.id); }}>Open it</button>
+                        </div>
+                    ))}
+                </div>
+            )}
             <div style={{ fontSize: 'var(--text-xs)', fontWeight: 700, color: 'var(--gray-600)', margin: '0.25rem 0' }}>Identity check (Mono Prove: NIN, face, blacklist)</div>
             {!prove && <div style={{ fontSize: 'var(--text-sm)', color: 'var(--gray-500)' }}>This customer has not done the Mono identity check.</div>}
             {prove && prove.ok === false && <Err what="Identity check" error={String(prove.error)} />}
@@ -162,7 +185,7 @@ export default function MonoProfile({ userId }: { userId: string }) {
             ))}
             <div className="flex items-center justify-between" style={{ fontSize: 'var(--text-xs)', color: 'var(--gray-400)', marginTop: '0.5rem' }}>
                 <span>From Mono, {new Date(state.fetchedAt).toLocaleString('en-NG')}.</span>
-                <button className="btn btn-ghost btn-sm" onClick={load}>Refresh</button>
+                <button className="btn btn-ghost btn-sm" onClick={() => load()}>Refresh</button>
             </div>
         </div>
     );

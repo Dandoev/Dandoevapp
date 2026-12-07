@@ -782,6 +782,7 @@ export default function AdminDashboard() {
 
                 {detailsLoanId && (
                     <ApplicationDetails loanId={detailsLoanId} onClose={() => setDetailsLoanId(null)}
+                        showMonoProfile={staff?.role === 'super_admin'}
                         onAccountAction={staff && (ACCOUNT_ACTION_ROLES as string[]).includes(staff.role) ? (userId, action) => setAccountAction({ userId, action }) : undefined} />
                 )}
                 {accountAction && (

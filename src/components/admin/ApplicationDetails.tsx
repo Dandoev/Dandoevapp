@@ -5,6 +5,7 @@ import { X } from 'lucide-react';
 import { formatNaira } from '@/lib/utils';
 import GuarantorReview from './GuarantorReview';
 import DocThumb from './DocThumb';
+import MonoProfile from './MonoProfile';
 
 type Step = { label: string; state: string };
 type Details = {
@@ -49,8 +50,10 @@ function Section({ title, children }: { title: string; children: React.ReactNode
 /** Full review of one application: applicant, bike & plan, KYC, documents and guarantors. */
 type BankAccount = { ok: true; bankName: string | null; accountName: string | null; accountLast4: string | null; type: string | null; balance: number | null; dataStatus: string | null } | { ok: false; error: string };
 
-export default function ApplicationDetails({ loanId, onClose, onAccountAction }: {
+export default function ApplicationDetails({ loanId, onClose, onAccountAction, showMonoProfile }: {
     loanId: string; onClose: () => void;
+    /** Super admin only: everything Mono holds for the applicant. */
+    showMonoProfile?: boolean;
     /** Given for staff who may reset KYC / delete the account (super admin, logistics admin). */
     onAccountAction?: (userId: string, action: 'reset_kyc' | 'delete') => void;
 }) {
@@ -118,6 +121,12 @@ export default function ApplicationDetails({ loanId, onClose, onAccountAction }:
                                 </div>
                             )}
                         </Section>
+
+                        {showMonoProfile && (
+                            <Section title="Everything Mono holds (super admin)">
+                                <MonoProfile userId={data.applicant.id} />
+                            </Section>
+                        )}
 
                         <Section title="Bike & plan">
                             {data.bike && (

@@ -129,7 +129,8 @@ export async function getMonoStatement(
     `/accounts/${accountId}/transactions?period=${period}&paginate=false`
   );
 
-  const txns = res.data;
+  // Mono leaves `data` out entirely when the account has no transactions in the period.
+  const txns = Array.isArray(res.data) ? res.data : [];
   const debits = txns.filter((t) => t.type === 'debit');
   const credits = txns.filter((t) => t.type === 'credit');
 

@@ -281,7 +281,7 @@ export default function BikeDetailPage() {
                                         <div className="flex justify-between"><span style={{ color: 'var(--gray-500)' }}>Down Payment ({bike.bnplMinDownPayment}%)</span><span style={{ fontWeight: 600 }}>{formatNaira(downPayment)}</span></div>
                                         <div className="flex justify-between"><span style={{ color: 'var(--gray-500)' }}>Loan Amount</span><span style={{ fontWeight: 600 }}>{formatNaira(loanAmount)}</span></div>
                                         <div className="flex justify-between"><span style={{ color: 'var(--gray-500)' }}>Processing Fee</span><span style={{ fontWeight: 600 }}>{formatNaira(processingFee)}</span></div>
-                                        <div className="flex justify-between"><span style={{ color: 'var(--gray-500)' }}>Health Insurance</span><span style={{ fontWeight: 600 }}>{formatNaira(healthInsuranceFee)}</span></div>
+                                        <div className="flex justify-between"><span style={{ color: 'var(--gray-500)' }}>Comprehensive Insurance (health &amp; personal accident)</span><span style={{ fontWeight: 600 }}>{formatNaira(healthInsuranceFee)}</span></div>
                                         <div className="flex justify-between items-center">
                                             <span style={{ color: 'var(--gray-500)' }}>
                                                 Savings (Optional){savingsQuote.type !== 'none' ? ` · ${savingsQuote.intervalLabel} (+${savingsQuote.interestRatePercent}%/mo)` : ''}

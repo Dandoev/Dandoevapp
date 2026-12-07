@@ -3,10 +3,10 @@
 import { useEffect } from 'react';
 
 /** Only these app links can be opened from here. */
-const ALLOWED = ['kyc-selfie-done', 'bank-linked', 'kyc-address-done', 'direct-debit-done'];
+const ALLOWED = ['kyc-selfie-done', 'bank-linked', 'kyc-address-done', 'direct-debit-done', 'payment-done'];
 
 /**
- * Mono Prove or Mono Connect sends the customer here when they finish in the app.
+ * Mono Prove, Mono Connect or Paystack (payments started in the app) sends the customer here when they finish.
  * The in-app browser closes as soon as we hand over to dandoev://.
  */
 export default function AppReturnPage() {

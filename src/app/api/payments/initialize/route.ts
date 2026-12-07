@@ -17,7 +17,7 @@ export const POST = withAuth(
       initializePaymentSchema,
       async (req: NextRequest, ctx: ApiContext & { validatedBody: InitializePaymentInput }) => {
         const log = logger.child({ requestId: ctx.requestId, route: 'payments/initialize' });
-        const { orderId, orderIds, loanId, repaymentId, callbackUrl, metadata } = ctx.validatedBody;
+        const { orderId, orderIds, loanId, repaymentId, callbackUrl, metadata, channels } = ctx.validatedBody;
         let amount = ctx.validatedBody.amount;
 
         try {
@@ -67,7 +67,13 @@ export const POST = withAuth(
               email: ctx.user.email,
               amount: Math.round(amount * 100), // Paystack uses kobo (1 NGN = 100 kobo)
               reference: transaction.id,
-              callback_url: callbackUrl || `${process.env.NEXT_PUBLIC_APP_URL}/checkout/callback`,
+              // e.g. "Debit card" chosen in the app: open Paystack straight on the card form.
+              ...(channels?.length ? { channels } : {}),
+              // Paid from the app: Paystack brings the customer back into the app, which checks the payment.
+              callback_url: callbackUrl
+                || ((metadata as Record<string, unknown> | undefined)?.source === 'mobile'
+                  ? `${process.env.NEXT_PUBLIC_APP_URL}/app-return?to=payment-done`
+                  : `${process.env.NEXT_PUBLIC_APP_URL}/checkout/callback`),
               metadata: {
                 transaction_id: transaction.id,
                 user_id: ctx.user.sub,

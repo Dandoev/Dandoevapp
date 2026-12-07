@@ -44,6 +44,7 @@ import KycRiderScreen from './src/screens/KycRiderScreen';
 import KycLevel1Screen from './src/screens/KycLevel1Screen';
 import KycLevel2Screen from './src/screens/KycLevel2Screen';
 import KycLevel3Screen from './src/screens/KycLevel3Screen';
+import KycGuarantorsScreen from './src/screens/KycGuarantorsScreen';
 import SignInActivityScreen from './src/screens/SignInActivityScreen';
 import DeleteAccountScreen from './src/screens/DeleteAccountScreen';
 import { clearResumeState, isSignedOutRoute, loadResumeState, restoredNavStack, saveNavStack } from './src/lib/resume';
@@ -80,6 +81,7 @@ const SCREENS: Record<RouteName, React.ComponentType> = {
   KycLevel1: KycLevel1Screen,
   KycLevel2: KycLevel2Screen,
   KycLevel3: KycLevel3Screen,
+  KycGuarantors: KycGuarantorsScreen,
   SignInActivity: SignInActivityScreen,
   DeleteAccount: DeleteAccountScreen,
 };

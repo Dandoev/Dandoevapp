@@ -163,7 +163,7 @@ export default function KycLevel3Screen() {
           }
         >
           <Pad>
-            <StepDots total={5} current={4} />
+            <StepDots total={6} current={4} />
             <T v="title1">Verify your address</T>
             <T v="body" style={{ marginTop: 8, marginBottom: 18 }}>
               Enter your electricity meter number, DisCo and address so Mono can confirm your home address right away.
@@ -200,7 +200,7 @@ export default function KycLevel3Screen() {
       }
     >
       <Pad>
-        <StepDots total={5} current={4} />
+        <StepDots total={6} current={4} />
         <T v="title1">Photo of a bill</T>
         <T v="body" style={{ marginTop: 8, marginBottom: 18 }}>
           Use an electricity, water or waste bill, or a bank statement from the last 3 months showing your name and address.

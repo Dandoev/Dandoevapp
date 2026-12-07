@@ -49,7 +49,8 @@ export const POST = withRoles(ROLES, async (req: NextRequest, ctx: ApiContext) =
     await deleteProductImages(uploaded); // don't leave orphaned files behind
     if (error instanceof UploadRejectedError) return NextResponse.json({ error: error.message }, { status: 400 });
     logger.error({ error: error.message, bikeId: id }, 'Bike image upload failed');
-    return NextResponse.json({ error: 'Could not upload the images. Please try again.' }, { status: 500 });
+    // Staff only: show the real reason (e.g. storage not configured) so it can be fixed.
+    return NextResponse.json({ error: `Could not upload the images: ${error.message}` }, { status: 500 });
   }
 });
 

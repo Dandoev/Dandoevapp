@@ -268,7 +268,8 @@ export async function requestAssessment(checkId: string) {
     logger.info({ checkId, bureau: check.bureauCheck }, 'Creditworthiness requested from Mono');
   } catch (error: any) {
     logger.error({ checkId, error: error.message }, 'Creditworthiness request failed');
-    await fail(checkId, 'Mono did not accept the assessment request. Try running it again.');
+    // Keep Mono's own reason so staff can see why (e.g. product not enabled, account still syncing).
+    await fail(checkId, `Mono did not accept the assessment request: ${monoReason(error.message)}`);
   }
 }
 
@@ -418,6 +419,18 @@ export async function customerView(loanId: string) {
     accountsAllowed: await maxBankAccounts(),
     accounts,
   };
+}
+
+/** Mono's message from "Mono API error [status]: {json}" (or the raw text, shortened). */
+function monoReason(raw: string): string {
+  const m = /[(d+)]:s*([sS]*)$/.exec(raw ?? '');
+  if (!m) return (raw ?? 'unknown error').slice(0, 200);
+  let text = m[2];
+  try {
+    const j = JSON.parse(m[2]);
+    text = j.message || j.error?.message || j.data?.message || (typeof j.error === 'string' ? j.error : m[2]);
+  } catch { /* not JSON */ }
+  return `${String(text).slice(0, 200)} (HTTP ${m[1]})`;
 }
 
 async function fail(checkId: string, message: string) {

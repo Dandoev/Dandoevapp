@@ -1,6 +1,6 @@
 import { NextResponse } from 'next/server';
 import { withRoles } from '@/lib/api-handler';
-import { getSetting } from '@/lib/integration-settings';
+import { googleMapsKey } from '@/lib/integration-settings';
 
 /**
  * GET /api/admin/maps-config
@@ -8,6 +8,6 @@ import { getSetting } from '@/lib/integration-settings';
  * changed in Admin → Integrations without rebuilding the app.
  */
 export const GET = withRoles(['super_admin', 'operations_admin', 'compliance_officer'], async () => {
-  const apiKey = await getSetting('NEXT_PUBLIC_GOOGLE_MAPS_API_KEY');
+  const apiKey = await googleMapsKey('browser');
   return NextResponse.json({ success: true, data: { apiKey: apiKey ?? null } });
 });

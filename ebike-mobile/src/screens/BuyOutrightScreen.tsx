@@ -10,6 +10,7 @@ import { api } from '../lib/api';
 import { supabase } from '../lib/supabase';
 import { BNPL, outrightDeliveryFee } from '../lib/bnpl';
 import { naira } from '../lib/format';
+import { useCheckOnReturn } from '../lib/useCheckOnReturn';
 
 type Stage = 'details' | 'waiting' | 'success' | 'failed';
 type Delivery = 'home' | 'pickup';
@@ -98,21 +99,24 @@ export default function BuyOutrightScreen() {
     }
   };
 
-  const verify = async () => {
-    if (!reference) return;
+  /** quiet: checked automatically on coming back to the app, so no "not paid yet" alert. */
+  const verify = async (quiet = false) => {
+    if (!reference || busy) return;
     setBusy(true);
     try {
       const res = await api<{ data: { status: string } }>(`/api/payments/verify?reference=${encodeURIComponent(reference)}`);
       if (res.data.status === 'success') { clearDrafts(d); setStage('success'); }
       else if (['abandoned', 'ongoing', 'pending'].includes(res.data.status)) {
-        Alert.alert('Not paid yet', 'Paystack hasn’t received your payment. Finish paying in the browser, then come back.');
+        if (!quiet) Alert.alert('Not paid yet', 'Paystack hasn’t received your payment. Finish paying in the browser, then come back.');
       } else setStage('failed');
     } catch (e: any) {
-      Alert.alert("Couldn't check your payment", e.message);
+      if (!quiet) Alert.alert("Couldn't check your payment", e.message);
     } finally {
       setBusy(false);
     }
   };
+  // Back from Paystack: check straight away.
+  useCheckOnReturn(stage === 'waiting', () => { verify(true); });
 
   if (stage === 'success') {
     return (
@@ -154,7 +158,7 @@ export default function BuyOutrightScreen() {
         scroll
         topBar={<TopBar title="Outright payment" onBack={nav.back} />}
         footer={stage === 'waiting'
-          ? <><Button title="I've paid" onPress={verify} loading={busy} /><Button variant="text" icon={ExternalLink} title="Open checkout again" onPress={() => url && Linking.openURL(url)} /></>
+          ? <><Button title="I've paid" onPress={() => verify()} loading={busy} /><Button variant="text" icon={ExternalLink} title="Open checkout again" onPress={() => url && Linking.openURL(url)} /></>
           : <Button title={delivery === 'home' && !form.state ? 'Continue' : `Pay ${naira(total)}`} onPress={pay} loading={busy} />}
       >
         <Pad>

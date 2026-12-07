@@ -10,6 +10,8 @@ import { creditLockedSavings, creditMainWallet } from './wallet';
 import { savingsPerRepayment } from './loan-engine';
 import { naira, Notice, pushNotices, saveNotice } from './customer-notice';
 import type { TxClient } from './prisma-types';
+import { OutOfStockError, reserveBikeStock } from './inventory';
+import { EXPIRED_NOTE } from './order-expiry';
 
 /** Compulsory savings credited per paid repayment: the loan's savings per day × days between payments. */
 async function savingsForRepayment(tx: TxClient, repaymentId: string): Promise<number> {
@@ -114,6 +116,31 @@ export async function settleSuccessfulCharge(charge: PaystackCharge): Promise<Se
         return { applied: true, kind: 'wallet_topup' } as SettleResult;
       }
       const confirmed = await tx.order.updateMany({ where: { id: { in: orderIds }, status: 'pending' }, data: { status: 'confirmed' } });
+
+      // Paid after the order's hold time ran out (its bikes went back on sale): take the bikes
+      // again if there are enough, otherwise put that order's money in the customer's wallet.
+      const late = await tx.order.findMany({
+        where: { id: { in: orderIds }, status: 'cancelled', notes: EXPIRED_NOTE },
+        select: { id: true, bikeId: true, quantity: true, totalAmount: true, bike: { select: { name: true } } },
+      });
+      for (const o of late) {
+        try {
+          await reserveBikeStock(tx, o.bikeId, o.quantity);
+          await tx.order.update({ where: { id: o.id }, data: { status: 'confirmed', notes: 'Paid after the hold time ran out; bikes reserved again.' } });
+          confirmed.count += 1;
+        } catch (error) {
+          if (!(error instanceof OutOfStockError)) throw error;
+          await tx.order.update({ where: { id: o.id }, data: { notes: `${EXPIRED_NOTE} Paid later, but sold out: ${naira(Number(o.totalAmount))} put in the wallet.` } });
+          await creditMainWallet(tx, transaction.userId, Number(o.totalAmount), transaction.id, 'Order paid after it expired (sold out): refunded to wallet');
+          await saveNotice(tx, {
+            userId: transaction.userId,
+            type: 'order_payment_refunded',
+            title: 'Bike sold out: money in your wallet',
+            message: `Your payment for the ${o.bike.name} arrived after the order had expired, and it has since sold out. We've put ${naira(Number(o.totalAmount))} in your wallet.`,
+          }, outbox);
+          log.warn({ orderId: o.id }, 'Late payment for an expired, sold-out order: credited to wallet');
+        }
+      }
       if (confirmed.count > 0) {
         await saveNotice(tx, {
           userId: transaction.userId,

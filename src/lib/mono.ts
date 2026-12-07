@@ -304,6 +304,31 @@ export interface CreditworthinessRequest {
 }
 
 /** Asks Mono to assess the account. The answer comes later by webhook. */
+/**
+ * The linked account as Mono last read it: bank, account number, and balance (in naira).
+ * Uses the account details endpoint (data from Mono's last sync, as shown in the Mono app),
+ * not a real-time balance refresh.
+ */
+export async function getMonoAccountSummary(accountId: string): Promise<{
+  bankName: string | null; accountName: string | null; accountLast4: string | null; type: string | null;
+  balance: number | null; currency: string; dataStatus: string | null;
+}> {
+  const res = await monoFetch<{ data?: Record<string, any> }>(`/accounts/${encodeURIComponent(accountId)}`, { signal: AbortSignal.timeout(15_000) });
+  const d = res.data ?? {};
+  const a = d.account ?? d; // v2 wraps the account; tolerate the flat shape too
+  const kobo = a.balance ?? a.available_balance ?? null;
+  const number = a.account_number ?? a.accountNumber ?? null;
+  return {
+    bankName: a.institution?.name ?? null,
+    accountName: a.name ?? null,
+    accountLast4: number ? String(number).slice(-4) : null,
+    type: a.type ?? null,
+    balance: typeof kobo === 'number' ? kobo / 100 : kobo != null && !Number.isNaN(Number(kobo)) ? Number(kobo) / 100 : null,
+    currency: a.currency ?? 'NGN',
+    dataStatus: d.meta?.data_status ?? null,
+  };
+}
+
 export async function requestCreditworthiness(accountId: string, r: CreditworthinessRequest): Promise<void> {
   await monoFetch(`/accounts/${encodeURIComponent(accountId)}/creditworthiness`, {
     method: 'POST',

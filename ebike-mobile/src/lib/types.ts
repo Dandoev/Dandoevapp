@@ -184,11 +184,13 @@ export type KycProgress = {
   level1: { state: StepState; bvn: StepState; nin: StepState };
   level2: { state: StepState; nin: StepState; idDocument: StepState; selfie: StepState; method: 'mono' | 'manual' | null };
   level3: { state: StepState; method: 'visit' | 'document' | null };
+  /** Step 6 (last): two guarantors. Missing on older servers. */
+  guarantors?: { state: StepState; added: number; accepted: number; declined: number };
   verifiedLevel: 0 | 1 | 2 | 3;
   kycCompleted?: boolean;
   kycVerified?: boolean;
   riderVerified: boolean;
-  nextStep: 'details' | 'rider' | 'level1' | 'level2' | 'level3' | 'complete';
+  nextStep: 'details' | 'rider' | 'level1' | 'level2' | 'level3' | 'guarantors' | 'complete';
   limits?: {
     level: 0 | 1 | 2 | 3;
     limits: LevelLimit[];

@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import { Alert, Linking, Share, View } from 'react-native';
 import * as Clipboard from 'expo-clipboard';
-import { Copy, MessageCircle, Share2, Users } from 'lucide-react-native';
+import { Copy, MessageCircle, MessageSquare, Share2, Users } from 'lucide-react-native';
 import { Button, Card, Cell, Chip, Hairline, T, type Tone } from './ui';
 import { api } from '../lib/api';
 import { useAsync } from '../lib/useAsync';
@@ -22,11 +22,27 @@ const STATUS: Record<G['status'], { label: string; tone: Tone }> = {
  * The customer's guarantors, each with a link the customer sends themselves. The guarantor
  * opens it, adds their photo, name, NIN and documents, and submits: no app or account needed.
  */
-export function GuarantorLinks({ loanId }: { loanId: string }) {
-  const q = useAsync(() => api<{ data: { guarantors: G[] } }>(`/api/loans/${loanId}/guarantors`).then(r => r.data.guarantors), [loanId]);
+export function GuarantorLinks({ loanId, kyc, refreshKey }: { loanId?: string; kyc?: boolean; refreshKey?: unknown }) {
+  const path = kyc ? '/api/kyc/guarantors' : `/api/loans/${loanId}/guarantors`;
+  const q = useAsync(() => api<{ data: { guarantors: G[] } }>(path).then(r => r.data.guarantors), [path, refreshKey]);
   const [copied, setCopied] = useState<string | null>(null);
+  const [resending, setResending] = useState<string | null>(null);
   const items = q.data ?? [];
   if (q.loading || q.error || !items.length) return null;
+
+  // KYC guarantors: text the link again from our side.
+  const resend = async (g: G) => {
+    setResending(g.id);
+    try {
+      await api('/api/kyc/guarantors', { method: 'POST', body: { action: 'resend', guarantorId: g.id } });
+      Alert.alert('Sent', `We texted ${g.fullName.split(' ')[0]} their link again.`);
+      q.reload();
+    } catch (e: any) {
+      Alert.alert("Couldn't send the text", e.message);
+    } finally {
+      setResending(null);
+    }
+  };
 
   const share = (g: G) => g.shareMessage && Share.share({ message: g.shareMessage }).catch(() => undefined);
   const whatsapp = async (g: G) => {
@@ -44,9 +60,9 @@ export function GuarantorLinks({ loanId }: { loanId: string }) {
 
   return (
     <Card style={{ padding: 18, marginTop: 20 }}>
-      <Cell icon={Users} tone="info" title="Send your guarantors their form" />
+      <Cell icon={Users} tone="info" title={kyc ? 'Your guarantors' : 'Send your guarantors their form'} />
       <T v="body" style={{ marginTop: 4 }}>
-        We've texted each guarantor a link. You can also send it yourself. They add their photo, name, NIN and documents, and submit.
+        We've texted each guarantor a link. You can also send it yourself. They add their photo, NIN and documents from their phone, and submit.
       </T>
       {items.map((g, i) => (
         <View key={g.id}>
@@ -65,7 +81,10 @@ export function GuarantorLinks({ loanId }: { loanId: string }) {
               <Button small variant="secondary" title={copied === g.id ? 'Copied' : 'Copy'} icon={Copy} onPress={() => copy(g)} style={{ flex: 1 }} />
             </View>
           ) : null}
-          {g.status === 'declined' ? <T v="caption" style={{ marginTop: 8 }}>They declined. Contact us to add another guarantor.</T> : null}
+          {kyc && g.inviteLink ? (
+            <Button small variant="text" title="Text the link again" icon={MessageSquare} loading={resending === g.id} onPress={() => resend(g)} style={{ marginTop: 6 }} />
+          ) : null}
+          {g.status === 'declined' ? <T v="caption" style={{ marginTop: 8 }}>{kyc ? 'They declined. Add someone else above.' : 'They declined. Contact us to add another guarantor.'}</T> : null}
         </View>
       ))}
     </Card>

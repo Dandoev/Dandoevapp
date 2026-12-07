@@ -38,6 +38,7 @@ export type Routes = {
   KycLevel1: { kind?: 'bvn' | 'nin'; withSelfie?: boolean; bike?: Bike } | undefined;
   KycLevel2: { bike?: Bike } | undefined;
   KycLevel3: { bike?: Bike } | undefined;
+  KycGuarantors: { bike?: Bike } | undefined;
   VerifyBvn: { bike?: Bike } | undefined;
   TopUp: { amount?: number } | undefined;
   Transactions: undefined;

@@ -24,11 +24,13 @@ export function calculateInstallment(
     principal: number,
     monthlyInterestRate: number,
     tenureMonths: number,
-    terms: Partial<Pick<LoanTerms, 'repaymentIntervalDays' | 'processingFee' | 'healthInsuranceFee' | 'savingsPerDay'>> = {}
+    terms: Partial<Pick<LoanTerms, 'repaymentIntervalDays' | 'processingFee' | 'healthInsuranceFee' | 'insurancePercent' | 'savingsPerDay'>> = {}
 ) {
     return quotePlan(principal, tenureMonths, {
         ...DEFAULT_LOAN_TERMS,
         ...terms,
+        // A loan's own saved insurance amount wins over today's percentage.
+        insurancePercent: terms.insurancePercent ?? (terms.healthInsuranceFee != null ? undefined : DEFAULT_LOAN_TERMS.insurancePercent),
         interestRatePercent: monthlyInterestRate,
     });
 }

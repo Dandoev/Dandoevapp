@@ -148,6 +148,23 @@ export async function getSetting(key: string): Promise<string | undefined> {
   return value?.trim() || undefined;
 }
 
+/**
+ * The Google Maps key, under the name set in Admin → Integrations or any common name it may
+ * have been given on the server (Render): the first one found is used.
+ */
+export async function googleMapsKey(prefer: 'browser' | 'server' = 'browser'): Promise<string | undefined> {
+  const names = [
+    ...(prefer === 'server' ? ['GOOGLE_GEOCODING_API_KEY'] : []),
+    'NEXT_PUBLIC_GOOGLE_MAPS_API_KEY', 'GOOGLE_MAPS_API_KEY', 'NEXT_PUBLIC_GOOGLE_MAPS_KEY', 'GOOGLE_MAPS_KEY', 'GOOGLE_API_KEY',
+    ...(prefer === 'browser' ? ['GOOGLE_GEOCODING_API_KEY'] : []),
+  ];
+  for (const n of names) {
+    const v = await getSetting(n);
+    if (v) return v;
+  }
+  return undefined;
+}
+
 export function clearSettingsCache(): void {
   cache = null;
 }

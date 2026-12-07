@@ -41,13 +41,19 @@ export async function deduplicateWebhookEvent(
   provider: string,
   eventId: string,
   eventType: string,
-  payload: unknown
+  payload: unknown,
+  /** Let an event that was stored but never processed through again (its handler must be idempotent). */
+  retryUnprocessed = false
 ): Promise<boolean> {
   try {
     const existing = await prisma.webhookEvent.findUnique({
       where: { eventId },
     });
 
+    if (existing && retryUnprocessed && existing.status !== 'processed') {
+      logger.info({ eventId, provider, status: existing.status }, 'Webhook event seen before but not processed — processing again');
+      return false;
+    }
     if (existing) {
       logger.info({ eventId, provider }, 'Duplicate webhook event — skipping');
       return true;

@@ -1,15 +1,16 @@
 import React, { useState } from 'react';
 import { Pressable, Share, Text, View } from 'react-native';
-import { Battery, CalendarDays, ChevronLeft, Gauge, Share as ShareIcon, ShoppingCart, Zap } from 'lucide-react-native';
+import { Battery, CalendarDays, ChevronLeft, Gauge, Minus, Plus, Share as ShareIcon, ShoppingCart, Zap } from 'lucide-react-native';
 import { BikeImage, Button, Card, Chip, IconButton, Pad, SafeTop, Screen, STROKE, T } from '../components/ui';
 import { font, useTheme } from '../theme';
 import { useNav, useParams } from '../navigation';
 import { api } from '../lib/api';
 import { BNPL, everyLabel, fromAmount, perLabel, quotePlan } from '../lib/bnpl';
-import { addToCart, useCart } from '../lib/cart';
+import { addToCart, maxQtyFor, useCart } from '../lib/cart';
 import { isBikeOutOfStock, stockBadgeText, useLiveBike } from '../lib/stockStream';
 import { naira } from '../lib/format';
 import { isKycDone, nextScreenFor } from '../lib/kycLimits';
+import { rememberKycBike } from '../lib/kycBike';
 import type { KycProgress } from '../lib/types';
 
 /** 3.7 Bike detail — stage, three key specs, live stock countdown, and payment selection: Buy Now, Pay Later or Outright Payment / Cart. */
@@ -20,16 +21,27 @@ export default function BikeDetailScreen() {
   const bike = useLiveBike(initialBike);
   const { items: cartItems, count: cartCount } = useCart();
   const price = Number(bike.price);
-  const quote = quotePlan(price, BNPL.defaultTenure);
+  // The headline plan is the longest one (lowest payment), matching "or from ₦x" below.
+  const headlineTenure = Math.max(...BNPL.tenureOptions);
+  const quote = quotePlan(price, headlineTenure);
   const outOfStock = isBikeOutOfStock(bike);
   const available = !outOfStock && bike.bnplEligible;
   const inStock = !outOfStock && bike.availability === 'in_stock';
   const stockChip = stockBadgeText(bike);
   const inCartQty = cartItems.find(x => x.bike.id === bike.id)?.quantity ?? 0;
+  // In stock: no more than what's left. Pre-order: no limit (the company orders them in).
+  const preorder = bike.availability === 'pre_order';
+  const cartFull = !preorder && inCartQty >= maxQtyFor(bike);
   const [checkingKyc, setCheckingKyc] = useState(false);
   const [justAdded, setJustAdded] = useState(false);
+  // How many to add: in stock, up to what's left (minus what's already in the cart); pre-order, no limit.
+  const room = Math.max(0, maxQtyFor(bike) - inCartQty);
+  const [qty, setQty] = useState(1);
+  const pickQty = Math.min(qty, Math.max(1, room));
 
   const onBnpl = async () => {
+    // KYC is done for this bike: remember it so the rider can carry on later from Home.
+    rememberKycBike(bike);
     setCheckingKyc(true);
     try {
       const { data: kyc } = await api<{ data: KycProgress }>('/api/kyc/status');
@@ -71,20 +83,42 @@ export default function BikeDetailScreen() {
             <Button
               variant={bike.bnplEligible ? 'secondary' : 'primary'}
               title={inStock ? 'Outright payment' : outOfStock ? 'Out of stock' : 'Pre-order'}
-              disabled={!inStock || checkingKyc}
+              disabled={!(inStock || preorder) || checkingKyc}
               onPress={() => nav.push('BuyOutright', { bike })}
               style={{ flex: 1 }}
             />
           </View>
-          {inStock ? (
+          {(inStock || preorder) && !cartFull ? (
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
+              <Text style={{ fontFamily: font.medium, fontSize: 14, color: c.ink2 }}>Quantity</Text>
+              <Pressable onPress={() => setQty(Math.max(1, pickQty - 1))} disabled={pickQty <= 1} hitSlop={8} accessibilityLabel="Fewer"
+                style={{ width: 36, height: 36, borderRadius: 18, borderWidth: 1, borderColor: c.line, alignItems: 'center', justifyContent: 'center', opacity: pickQty <= 1 ? 0.4 : 1 }}>
+                <Minus size={16} color={c.ink} />
+              </Pressable>
+              <Text style={{ fontFamily: font.semibold, fontSize: 16, color: c.ink, minWidth: 24, textAlign: 'center', fontVariant: ['tabular-nums'] }}>{pickQty}</Text>
+              <Pressable onPress={() => setQty(Math.min(room, pickQty + 1))} disabled={pickQty >= room} hitSlop={8} accessibilityLabel="More"
+                style={{ width: 36, height: 36, borderRadius: 18, borderWidth: 1, borderColor: c.line, alignItems: 'center', justifyContent: 'center', opacity: pickQty >= room ? 0.4 : 1 }}>
+                <Plus size={16} color={c.ink} />
+              </Pressable>
+              <Text style={{ fontFamily: font.regular, fontSize: 12, color: c.ink2, flex: 1, textAlign: 'right' }}>
+                {preorder ? 'Pre‑order: no limit' : `${maxQtyFor(bike)} left${inCartQty ? ` · ${inCartQty} in cart` : ''}`}
+              </Text>
+            </View>
+          ) : null}
+          {inStock || preorder ? (
             <View style={{ flexDirection: 'row', gap: 10 }}>
               <Button
                 small
                 variant="secondary"
                 icon={ShoppingCart}
-                title={justAdded ? `Added to cart (${inCartQty})` : inCartQty > 0 ? `Add another to cart (${inCartQty} in cart)` : 'Add to cart (Outright)'}
+                disabled={cartFull}
+                title={cartFull
+                  ? `All ${inCartQty} left are in your cart`
+                  : justAdded ? `Added to cart (${inCartQty})`
+                  : `Add ${pickQty} to cart${preorder ? ' (pre‑order)' : ''}`}
                 onPress={() => {
-                  addToCart(bike, 1);
+                  if (addToCart(bike, pickQty) === 0) return;
+                  setQty(1);
                   setJustAdded(true);
                   setTimeout(() => setJustAdded(false), 1800);
                 }}
@@ -148,7 +182,7 @@ export default function BikeDetailScreen() {
             <View style={{ marginTop: 14, backgroundColor: c.tint, borderRadius: 16, padding: 16, flexDirection: 'row', gap: 12, alignItems: 'center' }}>
               <CalendarDays size={20} color={c.brandOnSurface} strokeWidth={STROKE} />
               <Text style={{ flex: 1, fontFamily: font.regular, fontSize: 14, lineHeight: 20, color: c.ink }}>
-                <Text style={{ fontFamily: font.semibold }}>₦0 down.</Text> Ride home, then pay {naira(quote.installmentAmount)} {everyLabel()} for {BNPL.defaultTenure} months.
+                <Text style={{ fontFamily: font.semibold }}>₦0 down.</Text> Ride home, then pay {naira(quote.installmentAmount)} {everyLabel()} for {headlineTenure} months.
               </Text>
             </View>
           ) : null}

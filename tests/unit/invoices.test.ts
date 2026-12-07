@@ -1,0 +1,67 @@
+import { describe, it, expect, vi, beforeAll } from 'vitest';
+
+vi.mock('@/lib/prisma', () => ({ default: {} }));
+vi.mock('@/lib/resend', () => ({ sendEmail: async () => {} }));
+vi.mock('@/lib/logger', () => ({ default: { info: () => {}, warn: () => {}, error: () => {}, child: () => ({ info: () => {} }) } }));
+
+import { formatInvoiceNumber, renderInvoiceHtml, invoiceViewUrl, verifyInvoiceToken, type InvoiceSnapshot } from '@/lib/invoices';
+import { DEFAULT_INVOICE_SETTINGS } from '@/lib/invoice-settings';
+
+beforeAll(() => { process.env.INVOICE_LINK_SECRET = 'test-secret'; process.env.NEXT_PUBLIC_APP_URL = 'https://app.test'; });
+
+const snap = (over: Partial<InvoiceSnapshot['display']> = {}): InvoiceSnapshot => ({
+  invoiceNumber: 'DEV-INV-000007',
+  issuedAt: '2026-12-07T10:00:00.000Z',
+  approvedBy: 'Ada Admin',
+  company: { ...DEFAULT_INVOICE_SETTINGS.company, address: '12 Adeola St, Lagos', rcNumber: '1234567' },
+  display: { fields: DEFAULT_INVOICE_SETTINGS.fields, signatures: DEFAULT_INVOICE_SETTINGS.signatures, footer: 'Thanks', ...over },
+  customer: { name: 'Solomon Dunu', phone: '+2348031234567', email: null, address: 'Festac, Lagos' },
+  bike: { name: 'X6', brand: 'DandoEv', model: 'X6/2027', category: 'Commuter', price: 1_500_000 },
+  hardware: { bikeSerialNumber: null, chassisNumber: 'CH-001', batteryNumber1: 'BAT-1', batteryNumber2: null, chargerNumber: 'CHG-9' },
+  plan: { reference: 'D357407A', tenureMonths: 18, frequency: 'Weekly', installment: 34_546, numberOfPayments: 77, downPayment: 0, insurance: 150_000, processingFee: 20_000, deliveryFee: 0, totalRepayable: 2_660_000 },
+  notes: null,
+});
+
+describe('BNPL invoice', () => {
+  it('numbers invoices DEV-INV-000001', () => {
+    expect(formatInvoiceNumber(1)).toBe('DEV-INV-000001');
+    expect(formatInvoiceNumber(1234)).toBe('DEV-INV-001234');
+  });
+
+  it('prints the rider, bike, plan and the hardware staff entered, with signature lines', () => {
+    const html = renderInvoiceHtml(snap());
+    for (const text of ['DEV-INV-000007', 'Solomon Dunu', 'DandoEv X6', 'CH-001', 'BAT-1', 'CHG-9', 'Weekly payment', '₦34,546.00', 'RC 1234567', 'Rider', 'For DandoEv (authorised staff)', 'Witness']) {
+      expect(html).toContain(text);
+    }
+    expect(html).not.toContain('Second battery number'); // none entered
+  });
+
+  it('hides the fields the admin switched off', () => {
+    const html = renderInvoiceHtml(snap({ fields: { ...DEFAULT_INVOICE_SETTINGS.fields, chargerNumber: false, insurance: false, customerPhone: false } }));
+    expect(html).not.toContain('CHG-9');
+    expect(html).not.toContain('Comprehensive insurance');
+    expect(html).not.toContain('+2348031234567');
+    expect(html).toContain('CH-001');
+  });
+
+  it('leaves out the signature lines when switched off', () => {
+    const html = renderInvoiceHtml(snap({ signatures: { show: false, lines: ['Rider'] } }));
+    expect(html).not.toContain('Name: ____');
+  });
+
+  it('escapes what it prints', () => {
+    const s = snap();
+    s.customer.name = '<script>x</script>';
+    expect(renderInvoiceHtml(s)).not.toContain('<script>x</script>');
+  });
+
+  it('signs view links: valid for this invoice only, and not after expiry', () => {
+    const id = '11111111-1111-1111-1111-111111111111';
+    const token = new URL(invoiceViewUrl(id)).searchParams.get('t');
+    expect(verifyInvoiceToken(id, token)).toBe(true);
+    expect(verifyInvoiceToken('22222222-2222-2222-2222-222222222222', token)).toBe(false);
+    expect(verifyInvoiceToken(id, token!.replace(/.$/, (c) => (c === 'A' ? 'B' : 'A')))).toBe(false);
+    const expired = `${Math.floor(Date.now() / 1000) - 10}.${token!.split('.')[1]}`;
+    expect(verifyInvoiceToken(id, expired)).toBe(false);
+  });
+});

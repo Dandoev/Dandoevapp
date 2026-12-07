@@ -30,12 +30,14 @@ export const signinSchema = z.object({
 
 export const orderItemSchema = z.object({
   bikeId: z.string().trim().min(1, 'Invalid bike ID').max(100),
-  quantity: z.number().int().min(1).max(10).default(1),
+  // In-stock bikes are limited by the stock left (checked on the server); pre-orders have no limit.
+  quantity: z.number().int().min(1).max(100_000).default(1),
 });
 
 export const createOrderSchema = z.object({
   bikeId: z.string().trim().min(1, 'Invalid bike ID').max(100).optional(),
-  quantity: z.number().int().min(1).max(10).default(1),
+  // In-stock bikes are limited by the stock left (checked on the server); pre-orders have no limit.
+  quantity: z.number().int().min(1).max(100_000).default(1),
   items: z.array(orderItemSchema).min(1).max(20).optional(),
   paymentMethod: z.enum(['card', 'bank_transfer', 'wallet', 'bnpl']),
   /** Home delivery (fee by state, set in Admin → Loan Settings) or free pick-up. */
@@ -118,6 +120,8 @@ export const initializePaymentSchema = z.object({
   repaymentId: z.string().uuid().optional(),
   callbackUrl: z.string().url().optional(),
   metadata: z.record(z.string(), z.unknown()).optional(),
+  /** Limit the Paystack checkout, e.g. ['card'] when the customer chose "Debit card". */
+  channels: z.array(z.enum(['card', 'bank', 'ussd', 'bank_transfer', 'qr', 'mobile_money'])).min(1).max(6).optional(),
 });
 
 // ---- Admin ----
@@ -126,6 +130,16 @@ export const loanActionSchema = z.object({
   action: z.enum(['approve', 'reject']),
   adminNotes: z.string().max(2000).trim().optional(),
   rejectionReason: z.string().max(1000).trim().optional(),
+  /** Approve: the physical bike allocated to this plan (bike serial, chassis and main battery are required). */
+  hardware: z.object({
+    chassisNumber: z.string().trim().min(2, 'Enter the chassis / frame number').max(80),
+    batteryNumber1: z.string().trim().min(2, 'Enter the battery number').max(80),
+    chargerNumber: z.string().trim().min(2, 'Enter the charger number').max(80),
+    batteryNumber2: z.string().trim().max(80).optional(),
+    bikeSerialNumber: z.string().trim().max(80).optional(),
+  }).optional(),
+  /** Underwriter confirms identity, earnings and guarantors were checked by hand: approve despite blockers. */
+  override: z.boolean().optional(),
 });
 
 // ---- User Profile Update ----

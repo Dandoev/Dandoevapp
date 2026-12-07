@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { z } from 'zod';
 import { withRoles, type ApiContext } from '@/lib/api-handler';
 import { viewableUrl } from '@/lib/storage';
-import { sendGuarantorInvites, inviteUrl, guarantorKind } from '@/lib/guarantor-invites';
+import { sendGuarantorInvites, shareableInviteLink, guarantorKind } from '@/lib/guarantor-invites';
 import { mandateView } from '@/lib/mandate-service';
 import prisma from '@/lib/prisma';
 import logger from '@/lib/logger';
@@ -32,7 +32,7 @@ export const GET = withRoles(['super_admin', 'finance_admin', 'compliance_office
     invitedAt: g.invitedAt,
     respondedAt: g.respondedAt,
     inviteExpired: g.status === 'invited' && !!g.inviteExpiresAt && g.inviteExpiresAt < new Date(),
-    inviteLink: g.status === 'invited' && g.inviteToken ? inviteUrl(g.inviteToken) : null,
+    inviteLink: await shareableInviteLink(g).catch(() => null),
     address: g.address,
     ninLast4: g.ninLast4,
     ninVerified: g.ninVerified,

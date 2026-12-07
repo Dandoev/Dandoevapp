@@ -241,6 +241,7 @@ model User {
   smileIdJobs       SmileIdJob[]
   addressVerifications AddressVerification[]
   receipts          Receipt[]
+  invoices          Invoice[]
 
   @@index([email])
   @@index([role])
@@ -302,6 +303,8 @@ model Order {
   trackingNumber String?
   loanId         String?
   notes          String?
+  // Pre-order: no stock reserved, any quantity; the company orders the bikes in.
+  isPreorder     Boolean       @default(false)
   createdAt      DateTime      @default(now())
   updatedAt      DateTime      @updatedAt
 
@@ -357,6 +360,12 @@ model Loan {
   kycVerified        Boolean    @default(false)
   guarantorsVerified Boolean    @default(false)
   adminNotes         String?
+  // The physical bike allocated on approval (columns already in the database).
+  bikeSerialNumber   String?
+  chassisNumber      String?
+  batteryNumber1     String?
+  batteryNumber2     String?
+  chargerNumber      String?
   rejectionReason    String?
   approvedBy         String?
   approvedAt         DateTime?
@@ -377,6 +386,7 @@ model Loan {
   recoveryCase RecoveryCase?
   locationCheckpoints LocationCheckpoint[]
   receipts     Receipt[]
+  invoice      Invoice?
 
   @@index([userId])
   @@index([status])
@@ -411,7 +421,11 @@ model Repayment {
 
 model Guarantor {
   id              String          @id @default(uuid())
-  loanId          String
+  // Empty for a guarantor added in KYC (step 6): those belong to the customer and are copied
+  // onto each application, so a guarantor answers once.
+  loanId          String?
+  // On a loan's copy: the KYC guarantor it was copied from (their answers sync to the copy).
+  sourceGuarantorId String?
   applicantUserId String
   userId          String?         @unique // Link to their own User account if they have one
   fullName        String
@@ -444,7 +458,7 @@ model Guarantor {
   consentText     String?         // the wording they agreed to
 
   // Relations
-  loan      Loan @relation(fields: [loanId], references: [id])
+  loan      Loan? @relation(fields: [loanId], references: [id])
   applicant User @relation("ApplicantGuarantors", fields: [applicantUserId], references: [id])
   user      User? @relation("GuarantorUser", fields: [userId], references: [id])
 
@@ -1165,4 +1179,26 @@ model CreditCheck {
   @@index([loanId, createdAt])
   @@index([monoAccountId])
   @@map("credit_checks")
+}
+
+// BNPL invoice issued when an application is approved (DEV-INV-000001): rider, bike,
+// plan and the physical bike allocated. Everything printed, and which fields and
+// signature lines were shown, is frozen in snapshot at issue time.
+model Invoice {
+  id         String    @id @default(uuid())
+  number     Int       @unique @default(autoincrement())
+  loanId     String    @unique
+  userId     String
+  snapshot   Json
+  issuedBy   String
+  issuedAt   DateTime  @default(now())
+  emailedAt  DateTime?
+  voidedAt   DateTime?
+  voidReason String?
+
+  loan Loan @relation(fields: [loanId], references: [id])
+  user User @relation(fields: [userId], references: [id])
+
+  @@index([userId])
+  @@map("invoices")
 }

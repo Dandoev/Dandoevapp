@@ -85,11 +85,12 @@ describe('input validation', () => {
     expect(capturedLocationSchema.safeParse({ latitude: 6.5, longitude: -200 }).success).toBe(false);
   });
 
-  it('limits order quantity to 1–10 and supports multi-item carts', () => {
+  it('needs at least 1 of a bike (stock is checked on the server; pre-orders have no limit) and supports multi-item carts', () => {
     const order = { bikeId: crypto.randomUUID(), paymentMethod: 'card', deliveryAddress: '12 Main Street', deliveryCity: 'Lagos', deliveryState: 'Lagos', deliveryPhone: '08031234567' };
     expect(createOrderSchema.safeParse({ ...order, quantity: 1 }).success).toBe(true);
     expect(createOrderSchema.safeParse({ ...order, quantity: 0 }).success).toBe(false);
-    expect(createOrderSchema.safeParse({ ...order, quantity: 11 }).success).toBe(false);
+    expect(createOrderSchema.safeParse({ ...order, quantity: 20 }).success).toBe(true); // e.g. a pre-order
+    expect(createOrderSchema.safeParse({ ...order, quantity: 1.5 }).success).toBe(false);
 
     const cartOrder = {
       items: [
@@ -117,10 +118,10 @@ describe('BNPL instalment maths', () => {
   it('builds the total from price, flat interest, fees and compulsory savings', () => {
     const q = calculateInstallment(1_000_000, 4, 12);
     expect(q.totalInterest).toBe(480_000); // 4% × 12 months
-    expect(q.healthInsuranceFee).toBe(60_000);
+    expect(q.healthInsuranceFee).toBe(100_000); // comprehensive insurance: 10% of ₦1,000,000
     expect(q.processingFee).toBe(20_000);
     expect(q.totalSavings).toBe(360_000); // ₦1,000 × 360 days
-    expect(q.totalRepayable).toBe(1_000_000 + 480_000 + 60_000 + 20_000 + 360_000);
+    expect(q.totalRepayable).toBe(1_000_000 + 480_000 + 100_000 + 20_000 + 360_000);
     expect(q.numberOfInstallments).toBe(51); // weekly by default: floor(360 / 7)
     expect(q.installmentAmount * q.numberOfInstallments).toBeGreaterThanOrEqual(q.totalRepayable); // rounded up, never short
   });

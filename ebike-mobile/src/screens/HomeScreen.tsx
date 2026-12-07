@@ -5,7 +5,8 @@ import { ArrowUpRight, Bell, Check, ChevronRight, CircleHelp, Eye, EyeOff, Lock,
 import { api } from '../lib/api';
 import { useCart } from '../lib/cart';
 import { isKycDone, kycStepCounts } from '../lib/kycLimits';
-import type { KycProgress } from '../lib/types';
+import type { Bike, KycProgress } from '../lib/types';
+import { kycBike } from '../lib/kycBike';
 import {
   Avatar, Banner, BikeImage, Button, Card, Cell, Chip, ErrorState, Group, Hero, Pad, ProgressBar, Screen, Skeleton, STROKE, T,
 } from '../components/ui';
@@ -104,7 +105,7 @@ export default function HomeScreen() {
 
         {!a ? <ErrorState title="Couldn't load your account" message={acc.error?.message ?? ''} onRetry={acc.refresh} /> : (
           <>
-            {!a.loan ? <VerifyCard onOpen={() => nav.push('VerifyIdentity')} /> : null}
+            {!a.loan ? <VerifyCard onOpen={bike => nav.push('VerifyIdentity', { bike })} onBrowse={() => setTab('Shop')} /> : null}
             {a.loan ? <PlanCard a={a} onPay={() => nav.push('PayNow', { loan: a.loan!, repayment: a.nextDue! })} onOpen={() => setTab('Payments')} />
               : a.application ? <ApplicationCard a={a} onOpen={() => nav.push('ApplicationStatus', { loanId: a.application!.id })} />
               : <NewCustomer onBrowse={() => setTab('Shop')} />}
@@ -269,23 +270,43 @@ function NewCustomer({ onBrowse }: { onBrowse: () => void }) {
   );
 }
 
-/** "Complete your KYC": shown until all KYC steps are submitted/verified. */
-function VerifyCard({ onOpen }: { onOpen: () => void }) {
+/**
+ * "Complete your KYC": shown until all KYC steps are submitted/verified. KYC is done for a
+ * bike, so until the rider has picked one it asks them to choose a bike first.
+ */
+function VerifyCard({ onOpen, onBrowse }: { onOpen: (bike: Bike) => void; onBrowse: () => void }) {
   const c = useTheme();
   const [k, setK] = useState<KycProgress | null>(null);
   useFocusEffect(() => { api<{ data: KycProgress }>('/api/kyc/status').then(r => setK(r.data)).catch(() => null); });
   if (!k || isKycDone(k)) return null;
+  const bike = kycBike();
+  if (!bike) {
+    return (
+      <Card onPress={onBrowse} style={{ padding: 18, borderWidth: 1.5, borderColor: c.brandOnSurface }}>
+        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
+          <ShieldCheck size={26} color={c.brandOnSurface} strokeWidth={STROKE} />
+          <View style={{ flex: 1 }}>
+            <T v="headline">Get a bike on Buy Now, Pay Later</T>
+            <T v="caption" style={{ marginTop: 2 }}>Choose your bike first, then complete KYC for it. You only do KYC once.</T>
+          </View>
+          <ChevronRight size={20} color={c.ink3} />
+        </View>
+        <Button small title="Choose a bike" onPress={onBrowse} style={{ marginTop: 14 }} />
+      </Card>
+    );
+  }
+  const open = () => onOpen(bike);
   const label = {
     details: 'Your details', rider: 'Work details', level2: 'Selfie and NIN',
-    level1: 'BVN', level3: 'Proof of address',
+    level1: 'BVN', level3: 'Proof of address', guarantors: 'Guarantors',
   }[k.nextStep as Exclude<KycProgress['nextStep'], 'complete'>];
   const counts = kycStepCounts(k);
   return (
-    <Card onPress={onOpen} style={{ padding: 18, borderWidth: 1.5, borderColor: c.brandOnSurface }}>
+    <Card onPress={open} style={{ padding: 18, borderWidth: 1.5, borderColor: c.brandOnSurface }}>
       <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
         <ShieldCheck size={26} color={c.brandOnSurface} strokeWidth={STROKE} />
         <View style={{ flex: 1 }}>
-          <T v="headline">Complete your KYC</T>
+          <T v="headline">{`Complete your KYC for the ${bike.name}`}</T>
           <T v="caption" style={{ marginTop: 2 }}>
             {counts.done ? `${counts.done} of ${counts.total} completed · Required for BNPL` : 'Required for Buy Now, Pay Later'}
           </T>
@@ -294,7 +315,7 @@ function VerifyCard({ onOpen }: { onOpen: () => void }) {
         <ChevronRight size={20} color={c.ink3} />
       </View>
       <View style={{ marginTop: 14 }}><ProgressBar value={(counts.done / counts.total) * 100} /></View>
-      <Button small title={counts.done === 0 ? 'Start KYC' : 'Continue KYC'} onPress={onOpen} style={{ marginTop: 14 }} />
+      <Button small title={counts.done === 0 ? 'Start KYC' : 'Continue KYC'} onPress={open} style={{ marginTop: 14 }} />
     </Card>
   );
 }

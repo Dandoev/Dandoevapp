@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { verifyPaystackSignature, deduplicateWebhookEvent, updateWebhookEventStatus, PAYSTACK_EVENTS } from '@/lib/webhook';
 import { enqueuePaymentJob } from '@/lib/queue';
+import { settleSuccessfulCharge } from '@/lib/payment-settlement';
 import prisma from '@/lib/prisma';
 import logger from '@/lib/logger';
 
@@ -46,11 +47,13 @@ export async function POST(req: NextRequest) {
     log.info({ eventType: event.event, eventId }, 'Webhook received');
 
     // ---- Deduplicate ----
+    // Payment settlement is idempotent, so a stored event that was never processed is retried.
     const isDuplicate = await deduplicateWebhookEvent(
       'paystack',
       eventId,
       event.event,
-      event.data
+      event.data,
+      true
     );
 
     if (isDuplicate) {
@@ -78,8 +81,18 @@ export async function POST(req: NextRequest) {
             log.error({ error: err.message }, 'Failed to save Paystack auth code');
           }
         }
-        // Enqueue for async processing (repayment/order confirmation)
-        await enqueuePaymentJob({ eventId, eventType: event.event, payload: event.data });
+        // Settle straight away (repayment, order, wallet top-up, transfer into a customer's
+        // account). Bank transfers into a dedicated account are only ever settled here, so this
+        // must not depend on the background worker. The queue is only a fallback.
+        try {
+          const result = await settleSuccessfulCharge(data);
+          await updateWebhookEventStatus(eventId, 'processed').catch(() => null);
+          log.info({ eventId, result }, 'Charge settled from webhook');
+        } catch (err: any) {
+          log.error({ eventId, error: err.message }, 'Settling charge failed: queued for retry');
+          await updateWebhookEventStatus(eventId, 'failed', err.message).catch(() => null);
+          await enqueuePaymentJob({ eventId, eventType: event.event, payload: event.data }).catch(() => null);
+        }
         break;
       }
       case PAYSTACK_EVENTS.TRANSFER_SUCCESS:

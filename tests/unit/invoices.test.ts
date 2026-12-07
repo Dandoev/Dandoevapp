@@ -5,7 +5,7 @@ vi.mock('@/lib/resend', () => ({ sendEmail: async () => {} }));
 vi.mock('@/lib/logger', () => ({ default: { info: () => {}, warn: () => {}, error: () => {}, child: () => ({ info: () => {} }) } }));
 
 import { formatInvoiceNumber, renderInvoiceHtml, invoiceViewUrl, verifyInvoiceToken, type InvoiceSnapshot } from '@/lib/invoices';
-import { DEFAULT_INVOICE_SETTINGS } from '@/lib/invoice-settings';
+import { DEFAULT_INVOICE_SETTINGS, invoiceSettingsSchema, isSafeLogoUrl } from '@/lib/invoice-settings';
 
 beforeAll(() => { process.env.INVOICE_LINK_SECRET = 'test-secret'; process.env.NEXT_PUBLIC_APP_URL = 'https://app.test'; });
 
@@ -63,5 +63,52 @@ describe('BNPL invoice', () => {
     expect(verifyInvoiceToken(id, token!.replace(/.$/, (c) => (c === 'A' ? 'B' : 'A')))).toBe(false);
     const expired = `${Math.floor(Date.now() / 1000) - 10}.${token!.split('.')[1]}`;
     expect(verifyInvoiceToken(id, expired)).toBe(false);
+  });
+
+  it('renders the default company logo on the invoice and resolves it to an absolute URL in emails', () => {
+    const html = renderInvoiceHtml(snap());
+    expect(html).toContain('<img src="/logo.png"');
+
+    const emailHtml = renderInvoiceHtml(snap(), { forEmail: true });
+    expect(emailHtml).toContain('<img src="https://app.test/logo.png"');
+  });
+
+  it('renders a custom logo, omits it when cleared, and blocks unsafe logo URLs', () => {
+    const custom = snap();
+    custom.company = { ...custom.company, logoUrl: 'https://cdn.example.com/custom-logo.png' };
+    expect(renderInvoiceHtml(custom)).toContain('<img src="https://cdn.example.com/custom-logo.png"');
+
+    const removed = snap();
+    removed.company = { ...removed.company, logoUrl: '' };
+    expect(renderInvoiceHtml(removed)).not.toContain('<img ');
+
+    const unsafe = snap();
+    unsafe.company = { ...unsafe.company, logoUrl: 'javascript:alert(1)' };
+    expect(renderInvoiceHtml(unsafe)).not.toContain('<img ');
+
+    const legacy = snap();
+    delete legacy.company.logoUrl;
+    expect(renderInvoiceHtml(legacy)).toContain('<img src="/logo.png"');
+  });
+
+  it('validates logoUrl in invoiceSettingsSchema and defaults omitted logoUrl to /logo.png', () => {
+    expect(isSafeLogoUrl('/logo.png')).toBe(true);
+    expect(isSafeLogoUrl('https://cdn.example.com/logo.webp')).toBe(true);
+    expect(isSafeLogoUrl('data:image/png;base64,iVBORw0KGgo=')).toBe(true);
+    expect(isSafeLogoUrl('data:image/svg+xml;base64,PHN2Zz4=')).toBe(false);
+    expect(isSafeLogoUrl('javascript:alert(1)')).toBe(false);
+    expect(isSafeLogoUrl('//evil.example/logo.png')).toBe(false);
+
+    const parsed = invoiceSettingsSchema.parse({
+      ...DEFAULT_INVOICE_SETTINGS,
+      company: { name: 'DandoEv Limited', address: '', phone: '', email: '', rcNumber: '', website: 'dandoev.com' },
+    });
+    expect(parsed.company.logoUrl).toBe('/logo.png');
+
+    const rejected = invoiceSettingsSchema.safeParse({
+      ...DEFAULT_INVOICE_SETTINGS,
+      company: { ...DEFAULT_INVOICE_SETTINGS.company, logoUrl: 'javascript:alert(1)' },
+    });
+    expect(rejected.success).toBe(false);
   });
 });

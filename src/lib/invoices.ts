@@ -10,7 +10,7 @@ import prisma from './prisma';
 import logger from './logger';
 import { sendEmail } from './resend';
 import { frequencyOf } from './loan-terms';
-import { getInvoiceSettings, INVOICE_FIELDS, type InvoiceField, type InvoiceSettings } from './invoice-settings';
+import { getInvoiceSettings, isSafeLogoUrl, INVOICE_FIELDS, type InvoiceField, type InvoiceSettings } from './invoice-settings';
 
 export const formatInvoiceNumber = (n: number) => `DEV-INV-${String(n).padStart(6, '0')}`;
 
@@ -18,7 +18,7 @@ export interface InvoiceSnapshot {
   invoiceNumber: string;
   issuedAt: string;
   approvedBy: string;
-  company: InvoiceSettings['company'];
+  company: Omit<InvoiceSettings['company'], 'logoUrl'> & { logoUrl?: string };
   display: { fields: Record<string, boolean>; signatures: InvoiceSettings['signatures']; footer: string };
   customer: { name: string; phone: string | null; email: string | null; address: string | null };
   bike: { name: string; brand: string; model: string | null; category: string | null; price: number };
@@ -145,6 +145,17 @@ const esc = (v: unknown) =>
 const naira = (n: number) => `₦${n.toLocaleString('en-NG', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 const longDate = (iso: string) => new Date(iso).toLocaleDateString('en-NG', { year: 'numeric', month: 'long', day: 'numeric' });
 
+function resolveInvoiceLogoSrc(logoUrl: string | undefined, forEmail?: boolean): string | null {
+  const raw = (logoUrl === undefined ? '/logo.png' : logoUrl).trim();
+  if (!raw || !isSafeLogoUrl(raw)) return null;
+  if (raw.startsWith('/')) {
+    if (!forEmail) return raw;
+    const base = (process.env.NEXT_PUBLIC_APP_URL || '').replace(/\/+$/, '');
+    return base ? `${base}${raw}` : null;
+  }
+  return raw;
+}
+
 export function renderInvoiceHtml(s: InvoiceSnapshot, opts: { forEmail?: boolean; voided?: { at: string; reason: string } } = {}): string {
   const on = (f: InvoiceField) => s.display.fields[f] !== false;
   const row = (f: InvoiceField | null, label: string, value: unknown) =>
@@ -156,6 +167,10 @@ export function renderInvoiceHtml(s: InvoiceSnapshot, opts: { forEmail?: boolean
       `<table role="presentation" style="width:100%;border-collapse:collapse;font-size:14px;border-top:1px solid #E1E3EF">${rows}</table>` : '';
 
   const c = s.company;
+  const logoSrc = resolveInvoiceLogoSrc(c.logoUrl, opts.forEmail);
+  const logoHtml = logoSrc
+    ? `<div style="margin-bottom:8px"><img src="${esc(logoSrc)}" alt="${esc(c.name || 'Company logo')}" style="max-height:56px;max-width:180px;width:auto;height:auto;display:block;object-fit:contain" /></div>`
+    : '';
   const companyLines = [c.address, [c.phone, c.email].filter(Boolean).join(' · '), [c.rcNumber && `RC ${c.rcNumber}`, c.website].filter(Boolean).join(' · ')]
     .filter(Boolean).map((l) => `<div>${esc(l)}</div>`).join('');
   const h = s.hardware;
@@ -187,7 +202,7 @@ ${printBar}
 <div class="sheet" style="max-width:720px;margin:0 auto;background:#fff;border:1px solid #E1E3EF;border-radius:12px;padding:32px">
 ${voided}
 <table role="presentation" style="width:100%;border-collapse:collapse"><tr>
-<td style="vertical-align:top"><div style="font-size:24px;font-weight:800;color:#2E3192;letter-spacing:.02em">${esc(c.name)}</div><div style="font-size:12px;color:#5B6078;line-height:1.6;margin-top:4px">${companyLines}</div></td>
+<td style="vertical-align:top">${logoHtml}<div style="font-size:24px;font-weight:800;color:#2E3192;letter-spacing:.02em">${esc(c.name)}</div><div style="font-size:12px;color:#5B6078;line-height:1.6;margin-top:4px">${companyLines}</div></td>
 <td style="text-align:right;vertical-align:top;font-size:13px;color:#5B6078"><div style="font-size:20px;font-weight:800;color:#1A1D3A">INVOICE</div><strong style="font-size:15px;color:#1A1D3A">${esc(s.invoiceNumber)}</strong><br>${esc(longDate(s.issuedAt))}<br>Plan ref. ${esc(p.reference)}</td>
 </tr></table>
 <h2 style="margin:22px 0 2px;font-size:17px">Buy Now, Pay Later: bike handover</h2>

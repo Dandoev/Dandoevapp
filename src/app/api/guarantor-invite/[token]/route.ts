@@ -24,7 +24,7 @@ async function findInvite(token: string) {
       // Empty for a guarantor added in KYC (before any application).
       loan: {
         select: {
-          id: true, status: true, tenure: true, monthlyRepayment: true, repaymentIntervalDays: true, userId: true,
+          id: true, status: true, tenure: true, monthlyRepayment: true, repaymentIntervalDays: true, userId: true, loanAmount: true,
           bike: { select: { name: true } },
         },
       },
@@ -59,6 +59,17 @@ export async function GET(req: NextRequest, { params }: Params) {
       expired,
       closed,
       consentText: CONSENT,
+      // Once accepted: the co-signing certificate shown to the guarantor.
+      certificate: g.status === 'accepted' ? {
+        reference: g.id.toUpperCase(),
+        applicant: `${g.applicant.firstName} ${g.applicant.lastName}`.trim(),
+        guarantor: g.fullName,
+        relationship: g.relationship,
+        asset: g.loan?.bike?.name ?? null,
+        principal: g.loan ? Number(g.loan.loanAmount) : null,
+        identity: g.ninVerified ? 'NIN verified with Mono (NIMC)' : 'NIN received, being checked',
+        signedAt: (g.acceptedAt ?? g.respondedAt)?.toISOString() ?? null,
+      } : null,
     },
   });
 }

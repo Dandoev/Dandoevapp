@@ -159,6 +159,8 @@ export function detectFileType(buffer: Buffer): string | null {
   if (buffer.toString('ascii', 0, 4) === 'RIFF' && buffer.toString('ascii', 8, 12) === 'WEBP') return 'image/webp';
   if (buffer.toString('ascii', 4, 8) === 'ftyp') {
     const brand = buffer.toString('ascii', 8, 12);
+    // iPhone photos (HEIC/HEIF) share the MP4 container: they are images, not videos.
+    if (/^(heic|heix|heim|heis|hevc|hevx|mif1|msf1)$/.test(brand)) return 'image/heic';
     return brand.startsWith('qt') ? 'video/quicktime' : 'video/mp4';
   }
   return null;
@@ -181,6 +183,9 @@ export async function uploadPrivateFile(
   }
 
   const mimeType = detectFileType(buffer);
+  if (mimeType === 'image/heic') {
+    throw new UploadRejectedError(`${opts.label}: this photo is in iPhone's HEIC format. Update the DandoEV app, or take a screenshot of it and upload that.`);
+  }
   const kind = mimeType ? KIND_FOR_MIME[mimeType] : undefined;
   if (!mimeType || !kind || !opts.allowed.includes(kind)) {
     const names = opts.allowed.map((k) => (k === 'image' ? 'JPG/PNG image' : k === 'pdf' ? 'PDF' : 'MP4/MOV video')).join(' or ');

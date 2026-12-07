@@ -15,12 +15,17 @@ export async function getPhoto(source: 'camera' | 'library', opts: { front?: boo
     quality: 0.5,
     base64: true,
     allowsEditing: !!opts.crop,
+    // iPhones keep photos as HEIC, which the server and web browsers can't read: always get JPEG.
+    preferredAssetRepresentationMode: ImagePicker.UIImagePickerPreferredAssetRepresentationMode.Compatible,
     cameraType: opts.front ? ImagePicker.CameraType.front : ImagePicker.CameraType.back,
   };
   const res = source === 'camera' ? await ImagePicker.launchCameraAsync(o) : await ImagePicker.launchImageLibraryAsync(o);
   const a = res.canceled ? null : res.assets[0];
   if (!a) return null;
-  return { uri: a.uri, base64: a.base64 ?? null, name: a.fileName ?? `photo-${Date.now()}.jpg`, type: a.mimeType ?? 'image/jpeg' };
+  // Name and type match the JPEG we now get (a picked HEIC keeps its .heic name otherwise).
+  const name = (a.fileName ?? `photo-${Date.now()}.jpg`).replace(/.(heic|heif)$/i, '.jpg');
+  const type = !a.mimeType || /hei[cf]/i.test(a.mimeType) ? 'image/jpeg' : a.mimeType;
+  return { uri: a.uri, base64: a.base64 ?? null, name, type };
 }
 
 /** "Take a photo" / "Choose from photos" sheet. */

@@ -17,6 +17,10 @@ type Invite = {
     expired: boolean;
     closed: boolean;
     consentText: string;
+    certificate: {
+        reference: string; applicant: string; guarantor: string; relationship: string | null;
+        asset: string | null; principal: number | null; identity: string; signedAt: string | null;
+    } | null;
 };
 
 const page: React.CSSProperties = { minHeight: '100vh', background: 'var(--gray-50)' };
@@ -64,6 +68,46 @@ function FileBox({ id, label, hint, file, onChange, accept }: { id: string; labe
                     onChange={e => onChange(e.target.files?.[0] ?? null)} />
             </label>
             {file && file.size > MAX && <div style={{ color: 'var(--danger)', fontSize: 'var(--text-xs)', marginTop: 4 }}>That file is larger than 8 MB.</div>}
+        </div>
+    );
+}
+
+/** After accepting: the co-signing certificate (can be printed or saved as PDF). */
+function Certificate({ c }: { c: NonNullable<Invite['certificate']> }) {
+    const row = (k: string, v: React.ReactNode, color?: string) => (
+        <div style={{ display: 'flex', justifyContent: 'space-between', gap: '1rem', padding: '0.7rem 0', borderTop: '1px solid var(--gray-100)', fontSize: 'var(--text-sm)' }}>
+            <span style={{ color: 'var(--gray-500)' }}>{k}</span>
+            <span style={{ fontWeight: 700, textAlign: 'right', color: color ?? 'var(--gray-900)' }}>{v}</span>
+        </div>
+    );
+    const signed = c.signedAt ? new Date(c.signedAt).toUTCString().replace('GMT', 'GMT') : '—';
+    return (
+        <div style={{ minHeight: '100vh', background: 'var(--gray-50)', padding: '1.5rem 1rem' }}>
+            <div className="card card-elevated" style={{ maxWidth: 480, margin: '0 auto', padding: 'var(--space-6)', borderRadius: 'var(--radius-2xl)', textAlign: 'center' }}>
+                {/* eslint-disable-next-line @next/next/no-img-element */}
+                <img src="/logo.png" alt={APP_NAME} style={{ height: 72, margin: '0 auto 0.75rem', objectFit: 'contain' }} />
+                <div style={{ background: 'var(--gray-100)', borderRadius: 'var(--radius-full)', padding: '0.5rem 1rem', fontFamily: 'monospace', fontSize: 'var(--text-xs)', fontWeight: 700, color: 'var(--gray-700)', wordBreak: 'break-all' }}>
+                    REF #{c.reference}
+                </div>
+                <h1 style={{ fontSize: 'var(--text-2xl)', fontWeight: 800, margin: '1.25rem 0 0.5rem', lineHeight: 1.2 }}>Digital Co-Signing Executed</h1>
+                <p style={{ color: 'var(--gray-600)', lineHeight: 1.6, fontSize: 'var(--text-sm)' }}>
+                    Your identity and guarantor undertaking for <strong>{c.applicant}</strong> have been securely recorded under {APP_NAME}&apos;s NDPR data protection standards.
+                </p>
+                <div style={{ border: '1px solid var(--gray-200)', borderRadius: 'var(--radius-xl)', padding: '0.25rem 1rem 0.5rem', margin: '1.25rem 0', textAlign: 'left' }}>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', padding: '0.75rem 0', fontSize: 'var(--text-xs)', letterSpacing: '0.06em' }}>
+                        <span style={{ color: 'var(--gray-500)', fontWeight: 700 }}>CERTIFICATE SPECIFICATION</span>
+                        <span style={{ color: 'var(--success)', fontWeight: 800, fontFamily: 'monospace' }}>LEGALLY BINDING</span>
+                    </div>
+                    {row('Verified Guarantor:', c.guarantor)}
+                    {row('Relationship:', c.relationship ?? '—')}
+                    {row('Financed Asset:', c.asset ?? 'DandoEV bike plan', 'var(--primary)')}
+                    {c.principal ? row('Financed Principal:', formatNaira(c.principal)) : null}
+                    {row('Identity Verification:', c.identity, 'var(--success)')}
+                    {row('Timestamp:', <span style={{ fontFamily: 'monospace', fontWeight: 500 }}>{signed}</span>)}
+                </div>
+                <button className="btn btn-outline w-full" onClick={() => window.print()} style={{ marginBottom: '0.75rem' }}>🖨 Print certificate</button>
+                <a className="btn btn-primary w-full" href="/">Return to {APP_NAME} →</a>
+            </div>
         </div>
     );
 }
@@ -119,7 +163,8 @@ export default function GuarantorInvitePage() {
 
     if (loadError) return <Notice icon="🔗" title="Link not valid" text={loadError} />;
     if (!invite) return <Shell><div className="text-center" style={{ color: 'var(--gray-500)' }}>Loading…</div></Shell>;
-    if (done === 'accepted' || invite.status === 'accepted') return <Notice icon="✅" title="Thank you" text={`You've accepted to be ${invite.applicant}'s guarantor. Your NIN has been checked. You can close this page.`} />;
+    if ((done === 'accepted' || invite.status === 'accepted') && invite.certificate) return <Certificate c={invite.certificate} />;
+    if (done === 'accepted' || invite.status === 'accepted') return <Notice icon="✅" title="Thank you" text={`You've accepted to be ${invite.applicant}'s guarantor. You can close this page.`} />;
     if (done === 'declined' || invite.status === 'declined') return <Notice icon="👋" title="Response recorded" text={`You've declined to be ${invite.applicant}'s guarantor. We've let them know. You can close this page.`} />;
     if (invite.closed) return <Notice icon="📁" title="Application closed" text="This application is no longer open, so no response is needed." />;
     if (invite.expired) return <Notice icon="⏰" title="Link expired" text={`This link has expired. Ask ${invite.applicant} to have a new one sent to you.`} />;
@@ -147,6 +192,11 @@ export default function GuarantorInvitePage() {
                 if (f.fullName || f.phone || f.relationship || f.nin || f.address || f.state || f.occupation) setStep(1);
                 else if (f.photo || f.addressProof || f.workplaceProof || f.idDocument) setStep(2);
                 return;
+            }
+            // Accepted: load the co-signing certificate.
+            if (d.data.status === 'accepted') {
+                const fresh = await fetch(`/api/guarantor-invite/${encodeURIComponent(token)}`).then(r => r.json()).catch(() => null);
+                if (fresh?.data) setInvite(fresh.data);
             }
             setDone(d.data.status);
         } catch {

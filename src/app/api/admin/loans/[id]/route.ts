@@ -7,6 +7,7 @@ import logger from '@/lib/logger';
 import { generateSchedule } from '@/lib/loan-engine';
 import { type TxClient } from '@/lib/prisma-types';
 import { broadcastStockUpdates, releaseBikeStock, type StockUpdateEvent } from '@/lib/inventory';
+import { approvalBlockers } from '@/lib/loan-approval';
 
 // ---- Valid state transitions ----
 const ALLOWED_TRANSITIONS: Record<string, string[]> = {
@@ -27,11 +28,12 @@ export const GET = withRoles(
     const loan = await prisma.loan.findUnique({
       where: { id },
       include: {
-        user: true,
+        // Only what staff need: never the password hash or encrypted NIN / BVN fields.
+        user: { select: { id: true, firstName: true, lastName: true, email: true, phone: true, dateOfBirth: true, address: true, city: true, state: true, bvnVerified: true, ninVerified: true, createdAt: true } },
         bike: true,
-        guarantors: true,
+        guarantors: { select: { id: true, fullName: true, phone: true, email: true, relationship: true, kind: true, jobType: true, status: true, ninVerified: true, ninLast4: true, acceptedAt: true, respondedAt: true } },
         repayments: { orderBy: { dueDate: 'asc' } },
-        documents: true,
+        documents: { select: { id: true, type: true, fileName: true, verificationStatus: true, uploadedAt: true } },
       },
     });
 
@@ -54,7 +56,7 @@ export const PATCH = withRoles(
     async (req: NextRequest, ctx: ApiContext & { validatedBody: LoanActionInput }) => {
       const log = logger.child({ requestId: ctx.requestId, route: 'admin/loans/[id]' });
       const id = req.nextUrl.pathname.split('/').pop()!;
-      const { action, adminNotes, rejectionReason } = ctx.validatedBody;
+      const { action, adminNotes, rejectionReason, hardware, override } = ctx.validatedBody;
 
       try {
         const loan = await prisma.loan.findUnique({
@@ -80,6 +82,18 @@ export const PATCH = withRoles(
           );
         }
 
+        // ---- Approve: checks, and the bike allocated to the plan ----
+        let blockers: string[] = [];
+        if (action === 'approve') {
+          blockers = await approvalBlockers(id);
+          if (blockers.length && !override) {
+            return NextResponse.json({ error: `Loan is not eligible for approval: ${blockers.join('; ')}`, blockers }, { status: 409 });
+          }
+          if (!hardware) {
+            return NextResponse.json({ error: 'Enter the bike serial, chassis / frame and primary battery numbers of the bike allocated.' }, { status: 400 });
+          }
+        }
+
         // ---- Update loan and generate schedule (or release stock on reject) in transaction ----
         let stockUpdate: StockUpdateEvent | null = null;
         const updatedLoan = await prisma.$transaction(async (tx: TxClient) => {
@@ -91,8 +105,23 @@ export const PATCH = withRoles(
               rejectionReason: action === 'reject' ? rejectionReason : null,
               approvedBy: action === 'approve' ? ctx.user.sub : null,
               approvedAt: action === 'approve' ? new Date() : null,
+              ...(action === 'approve' && hardware ? {
+                bikeSerialNumber: hardware.bikeSerialNumber,
+                chassisNumber: hardware.chassisNumber,
+                batteryNumber1: hardware.batteryNumber1,
+                batteryNumber2: hardware.batteryNumber2 || null,
+                chargerNumber: hardware.chargerNumber || null,
+              } : {}),
             },
           });
+
+          if (action === 'approve' && hardware) {
+            // The unit with this chassis number (if it's in the stock register) is now taken.
+            await tx.bikeUnit.updateMany({
+              where: { chassisNumber: hardware.chassisNumber.toUpperCase(), status: 'in_stock' },
+              data: { status: 'allocated', notes: `Allocated to application ${id.slice(0, 8)}` },
+            });
+          }
 
           if (action === 'approve') {
             // Generate the schedule so the customer can see their payments. Its dates are provisional:
@@ -117,7 +146,12 @@ export const PATCH = withRoles(
             action: `loan_${action}`,
             resource: 'loan',
             resourceId: id,
-            details: `Loan ${action}ed. ${adminNotes || ''}`.trim(),
+            details: [
+              `Loan ${action}ed.`,
+              action === 'approve' && hardware ? `Bike ${hardware.bikeSerialNumber}, chassis ${hardware.chassisNumber}, battery ${hardware.batteryNumber1}.` : '',
+              blockers.length ? `Underwriter override despite: ${blockers.join('; ')}.` : '',
+              adminNotes || '',
+            ].filter(Boolean).join(' '),
           },
         });
 

@@ -81,7 +81,8 @@ export default function TopUpScreen() {
       const res = await api<{ data: { authorizationUrl: string; reference: string } }>('/api/payments/initialize', {
         method: 'POST',
         idempotent: true,
-        body: { amount, metadata: { purpose: 'wallet_topup', source: 'mobile' } },
+        // "Debit card": Paystack opens on the card form (not its bank-transfer page).
+        body: { amount, channels: ['card'], metadata: { purpose: 'wallet_topup', source: 'mobile' } },
       });
       setCheckout({ url: res.data.authorizationUrl, reference: res.data.reference });
       setStage('waiting');

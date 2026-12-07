@@ -359,6 +359,12 @@ model Loan {
   kycVerified        Boolean    @default(false)
   guarantorsVerified Boolean    @default(false)
   adminNotes         String?
+  // The physical bike allocated on approval (columns already in the database).
+  bikeSerialNumber   String?
+  chassisNumber      String?
+  batteryNumber1     String?
+  batteryNumber2     String?
+  chargerNumber      String?
   rejectionReason    String?
   approvedBy         String?
   approvedAt         DateTime?

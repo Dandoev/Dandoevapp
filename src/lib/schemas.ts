@@ -120,6 +120,8 @@ export const initializePaymentSchema = z.object({
   repaymentId: z.string().uuid().optional(),
   callbackUrl: z.string().url().optional(),
   metadata: z.record(z.string(), z.unknown()).optional(),
+  /** Limit the Paystack checkout, e.g. ['card'] when the customer chose "Debit card". */
+  channels: z.array(z.enum(['card', 'bank', 'ussd', 'bank_transfer', 'qr', 'mobile_money'])).min(1).max(6).optional(),
 });
 
 // ---- Admin ----
@@ -128,6 +130,16 @@ export const loanActionSchema = z.object({
   action: z.enum(['approve', 'reject']),
   adminNotes: z.string().max(2000).trim().optional(),
   rejectionReason: z.string().max(1000).trim().optional(),
+  /** Approve: the physical bike allocated to this plan (bike serial, chassis and main battery are required). */
+  hardware: z.object({
+    bikeSerialNumber: z.string().trim().min(2).max(80),
+    chassisNumber: z.string().trim().min(2).max(80),
+    batteryNumber1: z.string().trim().min(2).max(80),
+    batteryNumber2: z.string().trim().max(80).optional(),
+    chargerNumber: z.string().trim().max(80).optional(),
+  }).optional(),
+  /** Underwriter confirms identity, earnings and guarantors were checked by hand: approve despite blockers. */
+  override: z.boolean().optional(),
 });
 
 // ---- User Profile Update ----

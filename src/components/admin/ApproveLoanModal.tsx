@@ -1,0 +1,145 @@
+'use client';
+
+import { useEffect, useState } from 'react';
+import { AlertCircle, CheckCircle2, ShieldCheck, Sparkles, X } from 'lucide-react';
+import { formatNaira } from '@/lib/utils';
+
+type Hardware = { bikeSerialNumber: string; chassisNumber: string; batteryNumber1: string; batteryNumber2: string; chargerNumber: string };
+type Details = {
+    loan: { id: string; tenure: number; totalRepayable: number; bikeId: string; hardware: Partial<Record<keyof Hardware, string | null>> };
+    bike: { name: string } | null;
+    applicant: { name: string };
+    blockers: string[];
+};
+type Unit = { id: string; chassisNumber: string; motorNumber: string | null; batterySerial: string | null };
+
+const EMPTY: Hardware = { bikeSerialNumber: '', chassisNumber: '', batteryNumber1: '', batteryNumber2: '', chargerNumber: '' };
+
+/** "Approve BNPL Financing & Allocate Assets": eligibility, the bike allocated, notes, underwriter override. */
+export default function ApproveLoanModal({ loanId, onClose, onApproved }: { loanId: string; onClose: () => void; onApproved: () => void }) {
+    const [d, setD] = useState<Details | null>(null);
+    const [hw, setHw] = useState<Hardware>(EMPTY);
+    const [notes, setNotes] = useState('Application approved after credit review & KYC validation.');
+    const [override, setOverride] = useState(false);
+    const [busy, setBusy] = useState(false);
+    const [error, setError] = useState<string | null>(null);
+    const [units, setUnits] = useState<Unit[] | null>(null);
+
+    useEffect(() => {
+        fetch(`/api/admin/loans/${loanId}/details`, { credentials: 'same-origin' })
+            .then(async (r) => { const j = await r.json(); if (!r.ok) throw new Error(j.error || 'Could not load the application.'); return j.data as Details; })
+            .then((data) => {
+                setD(data);
+                const h = data.loan.hardware;
+                setHw({ bikeSerialNumber: h.bikeSerialNumber ?? '', chassisNumber: h.chassisNumber ?? '', batteryNumber1: h.batteryNumber1 ?? '', batteryNumber2: h.batteryNumber2 ?? '', chargerNumber: h.chargerNumber ?? '' });
+                return fetch(`/api/admin/bike-units?bikeId=${encodeURIComponent(data.loan.bikeId)}&status=in_stock`, { credentials: 'same-origin' });
+            })
+            .then(async (r) => { if (r && r.ok) setUnits(((await r.json()).data ?? []) as Unit[]); else setUnits([]); })
+            .catch((e) => setError(e.message));
+    }, [loanId]);
+
+    const set = (k: keyof Hardware) => (e: React.ChangeEvent<HTMLInputElement>) => { setHw({ ...hw, [k]: e.target.value }); setError(null); };
+    const autoAssign = () => {
+        const u = units?.[0];
+        if (!u) { setError('No bikes of this model are in the stock register. Type the numbers instead.'); return; }
+        setHw({ ...hw, chassisNumber: u.chassisNumber, bikeSerialNumber: u.motorNumber || u.chassisNumber, batteryNumber1: u.batterySerial || hw.batteryNumber1 });
+    };
+
+    const blocked = !!d?.blockers.length && !override;
+    const missing = !hw.bikeSerialNumber.trim() || !hw.chassisNumber.trim() || !hw.batteryNumber1.trim();
+
+    const approve = async () => {
+        setBusy(true);
+        setError(null);
+        try {
+            const res = await fetch(`/api/admin/loans/${loanId}`, {
+                method: 'PATCH', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({
+                    action: 'approve', adminNotes: notes.trim() || undefined, override: override || undefined,
+                    hardware: { ...hw, batteryNumber2: hw.batteryNumber2 || undefined, chargerNumber: hw.chargerNumber || undefined },
+                }),
+            });
+            const j = await res.json().catch(() => ({}));
+            if (!res.ok) { setError(j.error || 'Could not approve this application.'); return; }
+            onApproved();
+        } finally {
+            setBusy(false);
+        }
+    };
+
+    const field = (k: keyof Hardware, labelText: string, required: boolean, placeholder: string) => (
+        <label style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+            <span style={{ fontSize: 'var(--text-xs)', fontWeight: 600, color: 'var(--gray-600)' }}>{labelText}{required ? ' *' : ' (optional)'}</span>
+            <input className="form-input" value={hw[k]} onChange={set(k)} placeholder={placeholder} />
+        </label>
+    );
+
+    return (
+        <div role="dialog" aria-modal="true" onClick={onClose} style={{ position: 'fixed', inset: 0, background: 'rgba(15,15,30,0.45)', zIndex: 70, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '1rem' }}>
+            <div onClick={(e) => e.stopPropagation()} style={{ width: 'min(620px, 100%)', maxHeight: '92vh', overflowY: 'auto', background: 'var(--white)', borderRadius: 'var(--radius-2xl)', padding: 'var(--space-6)' }}>
+                <div className="flex items-start justify-between" style={{ marginBottom: '1rem', gap: '1rem' }}>
+                    <div className="flex items-start" style={{ gap: '0.75rem' }}>
+                        <CheckCircle2 size={28} color="var(--success)" style={{ flexShrink: 0, marginTop: 4 }} />
+                        <div>
+                            <h2 style={{ fontSize: 'var(--text-2xl)', fontWeight: 800, lineHeight: 1.2 }}>Approve BNPL Financing &amp; Allocate Assets</h2>
+                            <div style={{ color: 'var(--gray-500)', fontSize: 'var(--text-sm)' }}>Application #{loanId.slice(0, 8)}{d ? ` · ${d.applicant.name}` : ''}</div>
+                        </div>
+                    </div>
+                    <button className="btn btn-ghost btn-sm" onClick={onClose} aria-label="Close"><X size={18} /></button>
+                </div>
+
+                {!d && !error && <div style={{ color: 'var(--gray-500)' }}>Loading…</div>}
+                {d && d.blockers.length > 0 && (
+                    <div className="alert alert-danger" style={{ display: 'flex', gap: 8, marginBottom: '1rem' }}>
+                        <AlertCircle size={18} style={{ flexShrink: 0, marginTop: 2 }} />
+                        <span>Loan is not eligible for approval: {d.blockers.join('; ')}</span>
+                    </div>
+                )}
+                {d && (
+                    <>
+                        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: '0.75rem', background: 'var(--gray-50)', borderRadius: 'var(--radius-lg)', padding: '0.875rem', marginBottom: '1.25rem' }}>
+                            {[['Financed bike', d.bike?.name ?? '—'], ['Total financed', formatNaira(d.loan.totalRepayable)], ['Tenure', `${d.loan.tenure} months`]].map(([k, v]) => (
+                                <div key={k}><div style={{ fontSize: 'var(--text-xs)', color: 'var(--gray-500)' }}>{k}</div><div style={{ fontWeight: 700, color: 'var(--primary)' }}>{v}</div></div>
+                            ))}
+                        </div>
+
+                        <div className="flex items-center justify-between" style={{ marginBottom: '0.75rem', gap: '0.5rem', flexWrap: 'wrap' }}>
+                            <span className="flex items-center" style={{ gap: 6, fontWeight: 700, fontSize: 'var(--text-sm)', letterSpacing: '0.04em' }}><ShieldCheck size={16} color="var(--success)" /> PHYSICAL HARDWARE IDENTIFICATION</span>
+                            <button className="btn btn-sm btn-outline" onClick={autoAssign} disabled={units === null}>
+                                <Sparkles size={14} /> Auto-assign available unit{units?.length ? ` (${units.length})` : ''}
+                            </button>
+                        </div>
+                        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: '0.75rem', marginBottom: '1rem' }}>
+                            {field('bikeSerialNumber', 'Bike serial number', true, 'e.g. DAN 2026-001')}
+                            {field('chassisNumber', 'Chassis / frame number', true, 'e.g. 459505FKKO')}
+                            {field('batteryNumber1', 'Primary battery serial', true, 'e.g. BATT-48V20AH-0192')}
+                            {field('batteryNumber2', 'Secondary battery', false, 'e.g. BATT-48V25AH-0193')}
+                            {field('chargerNumber', 'Fast charger serial', false, 'e.g. CHG 594030')}
+                        </div>
+                        <label style={{ display: 'flex', flexDirection: 'column', gap: 4, marginBottom: '1rem' }}>
+                            <span style={{ fontSize: 'var(--text-xs)', fontWeight: 600, color: 'var(--gray-600)' }}>Operational notes / dispatch instructions</span>
+                            <textarea className="form-input" rows={3} value={notes} onChange={(e) => setNotes(e.target.value)} />
+                        </label>
+                        {d.blockers.length > 0 && (
+                            <label style={{ display: 'flex', gap: 10, alignItems: 'flex-start', background: 'var(--warning-bg)', padding: '0.75rem', borderRadius: 'var(--radius-lg)', marginBottom: '1rem', cursor: 'pointer' }}>
+                                <input type="checkbox" checked={override} onChange={(e) => setOverride(e.target.checked)} style={{ marginTop: 3, width: 18, height: 18 }} />
+                                <span style={{ fontSize: 'var(--text-sm)' }}>
+                                    <strong>Underwriter manual verification override</strong><br />
+                                    I confirm the applicant&apos;s identity (NIN), courier earnings dashboard and guarantor details have been validated by credit operations. This is recorded in the audit log.
+                                </span>
+                            </label>
+                        )}
+                        {error && <div className="alert alert-danger" style={{ marginBottom: '1rem' }}>{error}</div>}
+                        <div className="flex" style={{ gap: '0.75rem' }}>
+                            <button className="btn btn-ghost" onClick={onClose} style={{ flex: 1 }}>Cancel</button>
+                            <button className="btn btn-primary" onClick={approve} disabled={busy || blocked || missing} style={{ flex: 2 }}>
+                                {busy ? 'Approving…' : blocked ? 'Resolve the checks or tick the override' : missing ? 'Enter the bike numbers' : 'Approve & allocate bike'}
+                            </button>
+                        </div>
+                    </>
+                )}
+                {!d && error && <div className="alert alert-danger">{error}</div>}
+            </div>
+        </div>
+    );
+}

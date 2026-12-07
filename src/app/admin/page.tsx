@@ -12,6 +12,8 @@ import { CreditChecksPanel } from '@/components/admin/CreditCheckPanel';
 import LoanSettingsPanel from '@/components/admin/LoanSettingsPanel';
 import LoanPlanPanel from '@/components/admin/LoanPlanPanel';
 import GuarantorReview from '@/components/admin/GuarantorReview';
+import ApplicationDetails from '@/components/admin/ApplicationDetails';
+import ApproveLoanModal from '@/components/admin/ApproveLoanModal';
 import dynamic from 'next/dynamic';
 import { PAYMENT_STATE_COLORS, type FleetPoint } from '@/components/admin/FleetMap';
 
@@ -46,6 +48,8 @@ export default function AdminDashboard() {
     const [activeTab, setActiveTab] = useState<Tab>('overview');
     const [loans, setLoans] = useState<any[]>([]);
     const [appFilter, setAppFilter] = useState<(typeof APP_FILTERS)[number]['label']>('All');
+    const [detailsLoanId, setDetailsLoanId] = useState<string | null>(null);
+    const [approveLoanId, setApproveLoanId] = useState<string | null>(null);
     const visibleLoans = (() => {
         const f = APP_FILTERS.find(x => x.label === appFilter);
         return f?.statuses ? loans.filter(l => (f.statuses as readonly string[]).includes(l.status)) : loans;
@@ -731,6 +735,19 @@ export default function AdminDashboard() {
                     </div>
                 )}
 
+                {detailsLoanId && <ApplicationDetails loanId={detailsLoanId} onClose={() => setDetailsLoanId(null)} />}
+                {approveLoanId && (
+                    <ApproveLoanModal
+                        loanId={approveLoanId}
+                        onClose={() => setApproveLoanId(null)}
+                        onApproved={async () => {
+                            setApproveLoanId(null);
+                            const l = await fetch('/api/loans').then(r => r.json()).catch(() => null);
+                            setLoans(Array.isArray(l?.data) ? l.data : []);
+                        }}
+                    />
+                )}
+
                 {/* ========== APPLICATIONS TAB ========== */}
                 {activeTab === 'applications' && (
                     <div className="animate-fade-in">
@@ -775,7 +792,7 @@ export default function AdminDashboard() {
 
                                     <div style={{ display: 'grid', gridTemplateColumns: 'repeat(5, 1fr)', gap: '1rem', marginBottom: '1rem' }}>
                                         {[
-                                            { label: 'Bike', value: loan.bikeName || 'Unknown Bike' },
+                                            { label: 'Bike', value: loan.bike?.name || loan.bikeName || 'Unknown Bike' },
                                             { label: 'Loan Total', value: formatNaira(loan.totalAmount || loan.loanAmount || 0) },
                                             { label: 'Tenure', value: `${loan.tenure || 'N/A'} months` },
                                             { label: 'Delivery', value: loan.deliveryType === 'pickup' ? 'Pick Up' : (loan.deliveryState || 'N/A') },
@@ -858,13 +875,13 @@ export default function AdminDashboard() {
 
                                     <div style={{ display: 'flex', gap: '0.5rem', borderTop: '1px solid var(--gray-200)', paddingTop: '1rem' }}>
                                         <button 
-                                            onClick={() => handleLoanAction(loan.id, 'approve')}
+                                            onClick={() => setApproveLoanId(loan.id)}
                                             className="btn btn-sm" style={{ background: 'var(--success)', color: 'var(--white)' }}>✓ Approve</button>
                                         <button 
                                             onClick={() => handleLoanAction(loan.id, 'reject')}
                                             className="btn btn-sm btn-danger">✕ Reject</button>
                                         <button className="btn btn-sm btn-outline">📄 Request Docs</button>
-                                        <button className="btn btn-sm btn-ghost">View Details</button>
+                                        <button className="btn btn-sm btn-ghost" onClick={() => setDetailsLoanId(loan.id)}>View Details</button>
                                     </div>
                                 </div>
                             )})}

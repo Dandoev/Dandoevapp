@@ -112,6 +112,7 @@ export const PATCH = withRoles(
                 batteryNumber1: hardware.batteryNumber1,
                 batteryNumber2: hardware.batteryNumber2 || null,
                 chargerNumber: hardware.chargerNumber,
+                imeiNumber: hardware.imeiNumber || null,
               } : {}),
             },
           });
@@ -149,7 +150,7 @@ export const PATCH = withRoles(
             resourceId: id,
             details: [
               `Loan ${action}ed.`,
-              action === 'approve' && hardware ? `Chassis ${hardware.chassisNumber}, battery ${hardware.batteryNumber1}, charger ${hardware.chargerNumber}.` : '',
+              action === 'approve' && hardware ? `Chassis ${hardware.chassisNumber}, battery ${hardware.batteryNumber1}, charger ${hardware.chargerNumber}${hardware.imeiNumber ? `, IMEI ${hardware.imeiNumber}` : ''}.` : '',
               blockers.length ? `Underwriter override despite: ${blockers.join('; ')}.` : '',
               adminNotes || '',
             ].filter(Boolean).join(' '),

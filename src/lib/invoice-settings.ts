@@ -20,6 +20,7 @@ export const INVOICE_FIELDS = {
   batteryNumber1: 'Battery number',
   batteryNumber2: 'Second battery (when there is one)',
   chargerNumber: 'Charger number',
+  imeiNumber: 'Tracker IMEI (when recorded)',
   downPayment: 'Down payment (₦0)',
   installment: 'Weekly payment',
   numberOfPayments: 'Number of payments',

@@ -21,7 +21,7 @@ export const GET = withRoles(['super_admin', 'finance_admin', 'compliance_office
       id: true, status: true, createdAt: true, tenure: true, loanAmount: true, monthlyRepayment: true, totalRepayable: true,
       numberOfInstallments: true, deliveryFee: true, healthInsuranceFee: true, rejectionReason: true, guarantorsVerified: true, kycVerified: true,
       repaymentIntervalDays: true, userId: true, bikeId: true,
-      bikeSerialNumber: true, chassisNumber: true, batteryNumber1: true, batteryNumber2: true, chargerNumber: true,
+      bikeSerialNumber: true, chassisNumber: true, batteryNumber1: true, batteryNumber2: true, chargerNumber: true, imeiNumber: true,
       bike: { select: { id: true, name: true, brand: true, price: true, images: true } },
       user: {
         select: {
@@ -56,7 +56,7 @@ export const GET = withRoles(['super_admin', 'finance_admin', 'compliance_office
         payments: loan.numberOfInstallments, deliveryFee: Number(loan.deliveryFee ?? 0), insurance: Number(loan.healthInsuranceFee ?? 0),
         rejectionReason: loan.rejectionReason, guarantorsVerified: loan.guarantorsVerified, kycVerified: loan.kycVerified,
         bikeId: loan.bikeId,
-        hardware: { bikeSerialNumber: loan.bikeSerialNumber, chassisNumber: loan.chassisNumber, batteryNumber1: loan.batteryNumber1, batteryNumber2: loan.batteryNumber2, chargerNumber: loan.chargerNumber },
+        hardware: { bikeSerialNumber: loan.bikeSerialNumber, chassisNumber: loan.chassisNumber, batteryNumber1: loan.batteryNumber1, batteryNumber2: loan.batteryNumber2, chargerNumber: loan.chargerNumber, imeiNumber: loan.imeiNumber },
       },
       /** What stands in the way of approval (empty = eligible). */
       blockers,

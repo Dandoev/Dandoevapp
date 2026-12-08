@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { withRoles, type ApiContext } from '@/lib/api-handler';
 import { startRepaymentsNow } from '@/lib/plan-start';
+import { recordStaffOnlyHandover } from '@/lib/handover';
 import prisma from '@/lib/prisma';
 import logger from '@/lib/logger';
 
@@ -22,18 +23,19 @@ export const POST = withRoles(['super_admin', 'finance_admin', 'operations_admin
     const started = await startRepaymentsNow(id);
     if (!started) return NextResponse.json({ error: 'Repayments could not be started.' }, { status: 409 });
 
+    await recordStaffOnlyHandover(id, ctx.user.sub).catch(() => {});
     await prisma.auditLog.create({
       data: {
         userId: ctx.user.sub,
         action: 'loan_bike_received',
         resource: 'loan',
         resourceId: id,
-        details: 'Staff marked the bike as received; repayments start today.',
+        details: 'Staff marked the bike as received (not confirmed by the rider in the app); repayments start today.',
       },
     });
     return NextResponse.json({ success: true, message: 'Marked as received. The first payment is due today.' });
-  } catch (error: any) {
-    logger.error({ error: error.message, loanId: id }, 'Could not start repayments');
+  } catch (error) {
+    logger.error({ error: (error as Error).message, loanId: id }, 'Could not start repayments');
     return NextResponse.json({ error: 'Could not start repayments.' }, { status: 500 });
   }
 });

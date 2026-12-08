@@ -54,6 +54,14 @@
           "photosPermission": "DandoEV lets you choose a photo of your ID or proof of address for verification."
         }
       ],
+      [
+        "expo-camera",
+        {
+          "cameraPermission": "DandoEV uses the camera to photograph your ID and a selfie for verification, and to scan the QR code when you pick up your bike.",
+          "microphonePermission": false,
+          "recordAudioAndroid": false
+        }
+      ],
       "expo-secure-store",
       "expo-font",
       [

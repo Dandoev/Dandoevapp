@@ -25,6 +25,8 @@ export type Routes = {
   PayNow: { loan: Loan; repayment: Repayment };
   Activity: undefined;
   Order: { order: Order };
+  /** Scan the handover QR (or type the code) when picking up a plan bike. */
+  Pickup: undefined;
   DeleteAccount: undefined;
   // Setup after signing up / in (each takes `setup: true` when part of the sequence)
   VerifyPhone: { setup?: boolean } | undefined;

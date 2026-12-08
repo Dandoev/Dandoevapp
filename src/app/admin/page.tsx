@@ -37,10 +37,12 @@ type Tab = 'bank-accounts' | 'overview' | 'applications' | 'bikes' | 'payments' 
 const APP_FILTERS = [
     { label: 'All', statuses: null },
     { label: 'Waiting', statuses: ['pending', 'under_review'] },
+    // Waiting, and the customer accepted a plan staff offered: ready to approve.
+    { label: 'Offer accepted', statuses: ['pending', 'under_review'], accepted: true },
     { label: 'Approved', statuses: ['approved', 'active'] },
     { label: 'Rejected', statuses: ['rejected'] },
     { label: 'Closed', statuses: ['completed', 'defaulted'] },
-] as const satisfies readonly { label: string; statuses: readonly string[] | null }[];
+] as const satisfies readonly { label: string; statuses: readonly string[] | null; accepted?: boolean }[];
 
 /** How long since a month, in plain words: "2 years 3 months", "5 months", "under a month". */
 function workedFor(iso: string): string {
@@ -82,7 +84,8 @@ export default function AdminDashboard() {
     const [monoUser, setMonoUser] = useState<{ id: string; name: string } | null>(null);
     const visibleLoans = (() => {
         const f = APP_FILTERS.find(x => x.label === appFilter);
-        return f?.statuses ? loans.filter(l => (f.statuses as readonly string[]).includes(l.status)) : loans;
+        const byStatus = f?.statuses ? loans.filter(l => (f.statuses as readonly string[]).includes(l.status)) : loans;
+        return f && 'accepted' in f && f.accepted ? byStatus.filter(l => !!l.offerAccepted) : byStatus;
     })();
     const [orders, setOrders] = useState<any[]>([]);
     const [bikes, setBikes] = useState<any[]>([]);
@@ -837,7 +840,8 @@ export default function AdminDashboard() {
                     <div className="animate-fade-in">
                         <div className="flex gap-2" style={{ marginBottom: '1.5rem', flexWrap: 'wrap' }}>
                             {APP_FILTERS.map(f => {
-                                const count = f.statuses ? loans.filter(l => (f.statuses as readonly string[]).includes(l.status)).length : loans.length;
+                                const inStatus = f.statuses ? loans.filter(l => (f.statuses as readonly string[]).includes(l.status)) : loans;
+                                const count = 'accepted' in f && f.accepted ? inStatus.filter(l => !!l.offerAccepted).length : inStatus.length;
                                 const on = appFilter === f.label;
                                 return (
                                     <button key={f.label} className="btn btn-sm" onClick={() => setAppFilter(f.label)} style={{
@@ -874,6 +878,9 @@ export default function AdminDashboard() {
                                             </div>
                                         </div>
                                         <div className="flex items-center gap-3">
+                                            {loan.offerAccepted && ['pending', 'under_review'].includes(loan.status) && (
+                                                <span className="badge badge-success" title={`Accepted ${new Date(loan.offerAccepted.at).toLocaleString('en-NG')}`}>✓ Accepted your plan · ready to approve</span>
+                                            )}
                                             <span className={`badge ${getStatusColor(loan.status)}`}>{capitalize(loan.status)}</span>
                                             <span style={{ fontSize: 'var(--text-sm)', color: 'var(--primary)', fontWeight: 600, whiteSpace: 'nowrap' }}>{openLoans.has(loan.id) ? '▴ Hide details' : '▾ Show details'}</span>
                                         </div>

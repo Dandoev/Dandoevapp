@@ -153,7 +153,8 @@ export async function switchPlan(loanId: string, userId: string, choice: { tenur
   await prisma.auditLog.create({
     data: {
       userId,
-      action: 'loan_plan_changed',
+      // Its own action, so the dashboard can show "offer accepted" on the application.
+      action: accepted ? 'loan_plan_offer_accepted' : 'loan_plan_changed',
       resource: 'loan',
       resourceId: loanId,
       details: `Customer ${accepted ? 'accepted the plan staff offered' : 'moved'}: from a ${loan.tenure}-month to a ${tenure}-month plan, ${naira(q.installmentAmount)} per payment.`,

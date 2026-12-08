@@ -36,7 +36,7 @@ const heading = { fontSize: 'var(--text-xs)', color: 'var(--gray-500)', fontWeig
  *  - once approved: when repayments start (the day the customer receives the bike)
  */
 export default function LoanPlanPanel({ loan, onChanged }: {
-  loan: { id: string; status: string; tenure: number; interestRate?: unknown; disbursedAt?: string | null; planChanges?: number; planChangedAt?: string | null };
+  loan: { id: string; status: string; tenure: number; interestRate?: unknown; disbursedAt?: string | null; planChanges?: number; planChangedAt?: string | null; offerAccepted?: { at: string; details: string | null } | null };
   onChanged: () => void;
 }) {
   const [data, setData] = useState<PlanData | null>(null);
@@ -100,10 +100,20 @@ export default function LoanPlanPanel({ loan, onChanged }: {
   }
   if (!isOpen) return null;
 
+  // The customer accepted a plan staff offered: say so first, it's what staff act on next.
+  const acceptedNote = loan.offerAccepted ? (
+    <div style={{ background: 'rgba(16,185,129,0.08)', border: '1px solid var(--success)', borderRadius: 'var(--radius-md)', padding: '0.5rem 0.75rem', marginBottom: '0.5rem', color: 'var(--gray-700)' }}>
+      <strong style={{ color: 'var(--success)' }}>✓ The customer accepted your plan</strong> on {new Date(loan.offerAccepted.at).toLocaleString('en-NG', { day: 'numeric', month: 'short', year: 'numeric', hour: 'numeric', minute: '2-digit' })}.
+      {loan.offerAccepted.details ? <> {loan.offerAccepted.details.replace(/^Customer accepted the plan staff offered: /, 'Moved ')}</> : null}
+      {' '}It&apos;s now their plan; approve the application with the bike&apos;s numbers.
+    </div>
+  ) : null;
+
   // ---- Before a decision ----
   if (!data) {
     return (
       <div style={box}>
+        {acceptedNote}
         <div className="flex items-center gap-2">
           <span style={{ ...heading, marginBottom: 0, flex: 1 }}>
             PAYMENT PLAN{loan.planChanges ? ` · changed by the customer ${loan.planChanges}×` : ''}
@@ -118,6 +128,7 @@ export default function LoanPlanPanel({ loan, onChanged }: {
   return (
     <div style={box}>
       <div style={heading}>PAYMENT PLAN</div>
+      {acceptedNote}
       {rec && (
         <div style={{ color: 'var(--gray-600)', marginBottom: '0.5rem' }}>
           This plan costs about {naira(rec.currentMonthlyCost)} a month.{' '}
@@ -164,7 +175,7 @@ export default function LoanPlanPanel({ loan, onChanged }: {
         <button className="btn btn-sm btn-outline" onClick={() => setOpenForm(true)}>Set a payment plan</button>
       )}
       <div style={{ color: 'var(--gray-500)', fontSize: 'var(--text-xs)', marginTop: '0.5rem' }}>
-        The customer accepts the plan in the app. Mono then checks it again, and you approve as usual.
+        The customer accepts the plan in the app. It becomes their plan straight away (no new Mono check), you're told by email and on this card, and you approve as usual.
       </div>
     </div>
   );

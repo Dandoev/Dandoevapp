@@ -37,23 +37,39 @@ export async function api<T = any>(path: string, opts: Options = {}): Promise<T>
   if (opts.body !== undefined) headers['Content-Type'] = 'application/json';
   if (opts.idempotent) headers['Idempotency-Key'] = `${Date.now()}-${Math.random().toString(36).slice(2)}`;
 
-  let res: Response;
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), 20_000);
-  try {
-    res = await fetch(apiUrl(path), {
-      method: opts.method ?? 'GET',
-      headers,
-      body: opts.body !== undefined ? JSON.stringify(opts.body) : undefined,
-      signal: controller.signal,
-    });
-  } catch (e: any) {
-    if (e?.name === 'AbortError') {
-      throw new ApiError('Request timed out. Please check your connection and try again.', 0, true);
+  // The server can take up to a minute to answer after a quiet spell (it starts up again).
+  // Reading is safe to repeat, so a GET waits longer and tries again before giving up; a change
+  // (POST, PATCH, DELETE) is sent once, so it's never done twice.
+  const isRead = (opts.method ?? 'GET') === 'GET';
+  const timeouts = isRead ? [25_000, 45_000] : [45_000];
+  let res: Response | null = null;
+  let timedOut = false;
+  for (let attempt = 0; attempt < timeouts.length && !res; attempt++) {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), timeouts[attempt]);
+    try {
+      res = await fetch(apiUrl(path), {
+        method: opts.method ?? 'GET',
+        headers,
+        body: opts.body !== undefined ? JSON.stringify(opts.body) : undefined,
+        signal: controller.signal,
+      });
+      // Render answers 502/503 while the server is starting: worth one more try for a read.
+      if (isRead && (res.status === 502 || res.status === 503) && attempt < timeouts.length - 1) {
+        res = null;
+        await new Promise(r => setTimeout(r, 2000));
+      }
+    } catch (e: any) {
+      timedOut = e?.name === 'AbortError';
+      if (attempt < timeouts.length - 1) await new Promise(r => setTimeout(r, 1500));
+    } finally {
+      clearTimeout(timer);
     }
+  }
+  if (!res) {
+    // A time-out means we reached the network but DandoEV was slow: don't blame their connection.
+    if (timedOut) throw new ApiError('DandoEV is taking longer than usual to respond. Pull down or tap Try again in a moment.', 0, false);
     throw new ApiError("We couldn't reach DandoEV. Check your connection and try again.", 0, true);
-  } finally {
-    clearTimeout(timer);
   }
 
   const json = await res.json().catch(() => ({}));

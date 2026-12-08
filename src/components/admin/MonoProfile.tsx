@@ -124,10 +124,10 @@ function StatementPdf({ userId, accountId }: { userId: string; accountId: string
 
     const href = jobId ? `${base}?accountId=${encodeURIComponent(accountId)}&jobId=${encodeURIComponent(jobId)}&download=1` : '#';
     return (
-        <div style={{ marginTop: '0.5rem' }}>
-            {state === 'idle' && <button className="btn btn-sm btn-outline" onClick={start}>6-month bank statement (PDF)</button>}
+        <div style={{ margin: '0.25rem 0 0.6rem' }}>
+            {state === 'idle' && <button className="btn btn-sm btn-primary" onClick={start}>Download 6-month bank statement (PDF)</button>}
             {state === 'building' && <span style={{ fontSize: 'var(--text-sm)', color: 'var(--gray-500)' }}>Mono is building the statement…</span>}
-            {state === 'ready' && <a className="btn btn-sm btn-primary" href={href} target="_blank" rel="noopener noreferrer">Open the 6-month statement (PDF)</a>}
+            {state === 'ready' && <a className="btn btn-sm btn-success" href={href} target="_blank" rel="noopener noreferrer" download>Statement ready: download PDF</a>}
             {typeof state === 'object' && <><Err what="Statement" error={state.error} /><button className="btn btn-ghost btn-sm" onClick={start}>Try again</button></>}
         </div>
     );
@@ -190,7 +190,7 @@ export default function MonoProfile({ userId: initialUserId }: { userId: string 
 
     if (state === null) return (
         <div>
-            <button className="btn btn-sm btn-outline" onClick={() => load()}>Get this customer&apos;s details from Mono</button>
+            <button className="btn btn-sm btn-outline" onClick={() => load()}>Get this customer&apos;s details and 6-month bank statement from Mono</button>
             <div style={{ fontSize: 'var(--text-xs)', color: 'var(--gray-400)', marginTop: '0.35rem' }}>
                 NIN and BVN details, phone, email, date of birth, address, each linked bank account with six months of transactions and a PDF statement, and a driver&apos;s licence check. Each look is recorded in the audit log.
             </div>
@@ -226,13 +226,15 @@ export default function MonoProfile({ userId: initialUserId }: { userId: string 
             {prove && prove.ok === false && <Err what="Identity check" error={String(prove.error)} />}
             {prove && prove.ok !== false && <Fields obj={{ checkedAt: prove.checkedAt ? new Date(String(prove.checkedAt)).toLocaleString('en-NG') : undefined, ourStatus: prove.ourStatus, ...(prove.data ?? {}) }} />}
 
-            {state.accounts.length === 0 && <div style={{ fontSize: 'var(--text-sm)', color: 'var(--gray-500)', marginTop: '0.75rem' }}>No bank account linked with Mono.</div>}
+            {state.accounts.length === 0 && <div style={{ fontSize: 'var(--text-sm)', color: 'var(--gray-500)', marginTop: '0.75rem' }}>No bank account linked with Mono, so there is no bank statement to download. The customer links one in the app when they apply (bank check).</div>}
             {state.accounts.map((a) => (
                 <div key={a.accountId} style={{ marginTop: '1rem', padding: '0.75rem', border: '1px solid var(--gray-100)', borderRadius: 10 }}>
                     <div style={{ fontWeight: 700, marginBottom: '0.35rem' }}>
                         {a.summary.ok ? `${a.summary.data.bankName ?? 'Bank'} ••${a.summary.data.accountLast4 ?? '????'}${a.summary.data.type ? ` · ${a.summary.data.type}` : ''}` : 'Linked account'}
                         {a.summary.ok && a.summary.data.balance != null && <span style={{ float: 'right' }}>{formatNaira(a.summary.data.balance)}</span>}
                     </div>
+                    {/* First thing on each account: download its 6-month statement. */}
+                    <StatementPdf userId={userId} accountId={a.accountId} />
                     {!a.summary.ok && <Err what="Account" error={a.summary.error} />}
                     {a.summary.ok && a.summary.data.accountName && <div style={{ fontSize: 'var(--text-xs)', color: 'var(--gray-500)' }}>Account name: {a.summary.data.accountName}</div>}
 
@@ -274,7 +276,6 @@ export default function MonoProfile({ userId: initialUserId }: { userId: string 
                             </div>
                         </>
                     )}
-                    <StatementPdf userId={userId} accountId={a.accountId} />
                 </div>
             ))}
             <DriversLicence userId={userId} />

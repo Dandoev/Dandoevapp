@@ -11,7 +11,7 @@ import { savingsPerRepayment } from './loan-engine';
 import { naira, Notice, pushNotices, saveNotice } from './customer-notice';
 import type { TxClient } from './prisma-types';
 import { OutOfStockError, reserveBikeStock } from './inventory';
-import { EXPIRED_NOTE } from './order-expiry';
+import { CUSTOMER_CANCELLED_NOTE, EXPIRED_NOTE } from './order-expiry';
 
 /** Compulsory savings credited per paid repayment: the loan's savings per day × days between payments. */
 async function savingsForRepayment(tx: TxClient, repaymentId: string): Promise<number> {
@@ -140,6 +140,23 @@ export async function settleSuccessfulCharge(charge: PaystackCharge): Promise<Se
           }, outbox);
           log.warn({ orderId: o.id }, 'Late payment for an expired, sold-out order: credited to wallet');
         }
+      }
+      // Paid for an order the customer had already cancelled (e.g. a transfer that arrived late):
+      // the money goes to their wallet, never lost.
+      const cancelledByThem = await tx.order.findMany({
+        where: { id: { in: orderIds }, status: 'cancelled', notes: CUSTOMER_CANCELLED_NOTE },
+        select: { id: true, totalAmount: true, bike: { select: { name: true } } },
+      });
+      for (const o of cancelledByThem) {
+        await tx.order.update({ where: { id: o.id }, data: { notes: `${CUSTOMER_CANCELLED_NOTE} Paid later: ${naira(Number(o.totalAmount))} put in the wallet.` } });
+        await creditMainWallet(tx, transaction.userId, Number(o.totalAmount), transaction.id, 'Payment for a cancelled order: put in the wallet');
+        await saveNotice(tx, {
+          userId: transaction.userId,
+          type: 'order_payment_refunded',
+          title: 'Payment for a cancelled order',
+          message: `A payment for the ${o.bike.name} order you cancelled came through. We've put ${naira(Number(o.totalAmount))} in your wallet: you can use it or withdraw it.`,
+        }, outbox);
+        log.warn({ orderId: o.id }, 'Payment for a customer-cancelled order: credited to wallet');
       }
       if (confirmed.count > 0) {
         await saveNotice(tx, {

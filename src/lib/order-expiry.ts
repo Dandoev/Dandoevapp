@@ -12,6 +12,9 @@ import { broadcastStockUpdates, releaseBikeStock, type StockUpdateEvent } from '
 
 export const ORDER_HOLD_MINUTES = 30;
 
+/** Marks an order the customer cancelled before paying (a payment that still arrives goes to their wallet). */
+export const CUSTOMER_CANCELLED_NOTE = 'Cancelled by the customer before paying.';
+
 /** Marks an order cancelled by this job (late payments look for it). */
 export const EXPIRED_NOTE = 'Not paid within 30 minutes: bikes released.';
 

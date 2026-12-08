@@ -102,7 +102,7 @@ export default function BikeDetailScreen() {
               variant={bike.bnplEligible ? 'secondary' : 'primary'}
               title={inStock ? 'Outright payment' : outOfStock ? 'Out of stock' : 'Pre-order'}
               disabled={!(inStock || preorder) || checkingKyc}
-              onPress={() => nav.push('BuyOutright', { bike })}
+              onPress={() => nav.push('BuyOutright', { bike, quantity: pickQty })}
               style={{ flex: 1 }}
             />
           </View>

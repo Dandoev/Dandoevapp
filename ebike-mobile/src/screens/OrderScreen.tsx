@@ -1,10 +1,13 @@
 import React, { useState } from 'react';
 import { Alert, View } from 'react-native';
-import { LocateFixed, MapPin } from 'lucide-react-native';
+import { CreditCard, LocateFixed, MapPin } from 'lucide-react-native';
 import { BikeImage, Button, Card, Checkbox, Chip, Group, Note, Pad, Screen, T, Timeline, TimelineStep, TopBar } from '../components/ui';
 import { useTheme } from '../theme';
 import { useNav, useParams } from '../navigation';
 import { api } from '../lib/api';
+import { openPaystackCheckout } from '../lib/paystackCheckout';
+import { useCheckOnReturn } from '../lib/useCheckOnReturn';
+import { naira } from '../lib/format';
 import { captureLocationOnce } from '../lib/location';
 import { dayMonthYear, time } from '../lib/format';
 import { orderStatus } from '../lib/status';
@@ -49,6 +52,66 @@ export default function OrderScreen() {
     }
   };
 
+  // Not paid yet (bought outright or pre-ordered): pay now, or cancel it.
+  const unpaid = status === 'pending' && !order.loanId;
+  const [reference, setReference] = useState<string | null>(null);
+
+  const checkPaid = async (quiet = false) => {
+    if (!reference) return;
+    try {
+      const res = await api<{ data: { status: string } }>(`/api/payments/verify?reference=${encodeURIComponent(reference)}`);
+      if (res.data.status === 'success') {
+        setStatus('confirmed');
+        setReference(null);
+        Alert.alert('Payment received', "Your order is confirmed. We'll call you to arrange delivery or pick-up.");
+      } else if (!quiet) {
+        Alert.alert('Not paid yet', "Paystack hasn't received your payment. Finish paying in the browser, or try another payment method.");
+      }
+    } catch (e: any) {
+      if (!quiet) Alert.alert("Couldn't check your payment", e.message);
+    }
+  };
+  useCheckOnReturn(!!reference, () => { checkPaid(true); });
+
+  const payNow = async () => {
+    setBusy(true);
+    try {
+      // The server charges the order's own total; the amount here is only a fallback.
+      const pay = await api<{ data: { authorizationUrl: string; reference: string } }>('/api/payments/initialize', {
+        method: 'POST',
+        idempotent: true,
+        body: { amount: Number(order.totalAmount), orderId: order.id, metadata: { source: 'mobile', purpose: 'outright_purchase' } },
+      });
+      setReference(pay.data.reference);
+      await openPaystackCheckout(pay.data.authorizationUrl);
+    } catch (e: any) {
+      Alert.alert("Couldn't start the payment", e.message);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const cancelOrder = () => {
+    Alert.alert('Cancel this order?', `Your ${order.bike.name} order will be cancelled. You haven't paid for it, so nothing is charged.`, [
+      { text: 'Keep order', style: 'cancel' },
+      {
+        text: 'Cancel order',
+        style: 'destructive',
+        onPress: async () => {
+          setBusy(true);
+          try {
+            await api(`/api/orders/${order.id}/cancel`, { method: 'POST' });
+            setStatus('cancelled');
+          } catch (e: any) {
+            Alert.alert("Couldn't cancel the order", e.message);
+          } finally {
+            setBusy(false);
+          }
+        },
+      },
+    ]);
+  };
+
   const canConfirm = status === 'shipped';
   const allChecked = checks.every(Boolean);
   const labels = ['The frame number matches your documents', 'You received the charger and keys', 'The bike powers on and rides'];
@@ -56,7 +119,16 @@ export default function OrderScreen() {
   return (
     <Screen
       topBar={<TopBar title="Your order" onBack={nav.back} />}
-      footer={canConfirm ? <Button title="I've received my bike" onPress={confirm} loading={busy} disabled={!allChecked} /> : undefined}
+      footer={canConfirm ? <Button title="I've received my bike" onPress={confirm} loading={busy} disabled={!allChecked} />
+        : unpaid ? (
+          <View style={{ gap: 8 }}>
+            {reference
+              ? <Button title="I've paid" onPress={() => checkPaid()} loading={busy} />
+              : <Button icon={CreditCard} title={`Pay ${naira(Number(order.totalAmount))}`} onPress={payNow} loading={busy} />}
+            {reference ? <Button variant="text" title="Pay again or another way" onPress={payNow} disabled={busy} /> : null}
+            <Button variant="text" title="Cancel order" onPress={cancelOrder} disabled={busy} />
+          </View>
+        ) : undefined}
     >
       <Pad>
         <Card style={{ overflow: 'hidden', marginTop: 8 }}>
@@ -69,6 +141,12 @@ export default function OrderScreen() {
             <Chip tone={st.tone} label={st.label} />
           </View>
         </Card>
+
+        {unpaid ? (
+          <Note icon={CreditCard}>
+            {`Not paid yet: ${naira(Number(order.totalAmount))}${order.quantity && order.quantity > 1 ? ` for ${order.quantity} bikes` : ''}, delivery included. ${order.isPreorder ? 'Pay to confirm your pre-order' : 'Pay to confirm it, or cancel it if you no longer want it'}.`}
+          </Note>
+        ) : null}
 
         {status === 'cancelled' ? (
           <T v="body" style={{ marginTop: 20 }}>This order was cancelled. If you weren’t expecting this, contact support.</T>

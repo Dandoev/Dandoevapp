@@ -61,6 +61,10 @@ export type Order = {
   id: string;
   status: OrderStatus;
   totalAmount: Num;
+  quantity?: number;
+  /** Set when the order is the bike for a payment plan (paid through the plan, not here). */
+  loanId?: string | null;
+  isPreorder?: boolean;
   trackingNumber?: string | null;
   deliveryAddress?: string | null;
   deliveryCity?: string | null;

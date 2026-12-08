@@ -15,6 +15,8 @@ import { releaseExpiredOrders } from '@/lib/order-expiry';
 export const GET = withAuth(
   async (req: NextRequest, ctx: ApiContext) => {
     try {
+      // Unpaid orders past their hold time are cancelled first, so the app never shows them as pending.
+      await releaseExpiredOrders().catch(() => null);
       const isAdmin = ['super_admin', 'operations_admin'].includes(ctx.user.role);
       const orders = await prisma.order.findMany({
         where: isAdmin ? {} : { userId: ctx.user.sub },

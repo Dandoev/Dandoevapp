@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { createFundingAccountInBackground } from '@/lib/funding-account';
 import { createClient } from '@supabase/supabase-js';
 import { checkRateLimit, rateLimitResponse } from '@/lib/rate-limiter';
 import { getClientIp } from '@/lib/api-handler';
@@ -75,6 +76,8 @@ export async function POST(req: NextRequest) {
           lastName: d.lastName,
           phone,
           isPhoneVerified: !!phone,
+          // They typed the code we emailed them.
+          isEmailVerified: !phone,
           passwordHash: 'SUPABASE_AUTH',
           role: 'customer',
           customerStatus: 'registered',
@@ -100,6 +103,9 @@ export async function POST(req: NextRequest) {
       { status: error.code === 'P2002' ? 409 : 500 }
     );
   }
+
+  // Their own transfer account (Wema) for topping up the wallet, once the phone is verified.
+  if (phone) createFundingAccountInBackground(created.user.id);
 
   // Sign in for the app: a fresh client so no session is shared between requests.
   const auth = createClient(process.env.NEXT_PUBLIC_SUPABASE_URL || '', process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY || '', {

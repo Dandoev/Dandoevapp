@@ -22,7 +22,8 @@ function tidy(obj: unknown, depth = 0): unknown {
  * GET /api/admin/users/:id/mono-profile  (super admin)
  * Everything Mono holds for this customer, in one place: their Mono Prove identity
  * (NIN details, blacklist status) and, for each bank account they linked, the account,
- * its identity (name, BVN, phone, email, date of birth, address) and recent transactions.
+ * its identity (name, BVN, phone, email, date of birth, address) and six months of transactions
+ * (totals, month by month, and the latest 50). A PDF statement is built on request (mono-statement).
  * Asked from Mono live; each view is recorded in the audit log.
  */
 export const GET = withRoles(['super_admin'], async (req: NextRequest, ctx: ApiContext) => {
@@ -47,10 +48,19 @@ export const GET = withRoles(['super_admin'], async (req: NextRequest, ctx: ApiC
         safe(() => getMonoAccountSummary(accountId)),
         safe(async () => tidy(await getMonoIdentity(accountId))),
         safe(async () => {
-          const s = await getMonoStatement(accountId, 1);
+          const s = await getMonoStatement(accountId, 6);
+          const byMonth = new Map<string, { month: string; credits: number; debits: number }>();
+          for (const t of s.transactions) {
+            const month = String(t.date).slice(0, 7);
+            const m = byMonth.get(month) ?? { month, credits: 0, debits: 0 };
+            if (t.type === 'credit') m.credits += t.amount / 100; else m.debits += t.amount / 100;
+            byMonth.set(month, m);
+          }
           return {
+            months: 6,
             totalCredits: s.totalCredits / 100, totalDebits: s.totalDebits / 100,
-            recent: s.transactions.slice(0, 25).map((t) => ({ date: t.date, type: t.type, amount: t.amount / 100, narration: t.narration, balance: t.balance != null ? t.balance / 100 : null })),
+            monthly: [...byMonth.values()].sort((a, b) => b.month.localeCompare(a.month)),
+            recent: s.transactions.slice(0, 50).map((t) => ({ date: t.date, type: t.type, amount: t.amount / 100, narration: t.narration, balance: t.balance != null ? t.balance / 100 : null })),
           };
         }),
       ]);

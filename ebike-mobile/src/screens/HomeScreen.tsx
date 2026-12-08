@@ -57,7 +57,7 @@ export default function HomeScreen() {
             </View>
             <View>
               <Text style={{ fontFamily: font.bold, fontSize: 18, color: '#fff', letterSpacing: -0.2 }}>DandoEv</Text>
-              <Text style={{ fontFamily: font.semibold, fontSize: 10.5, color: 'rgba(255,255,255,0.65)', letterSpacing: 1.6, marginTop: 1 }}>THE FUTURE IS HERE</Text>
+              <Text style={{ fontFamily: font.semibold, fontSize: 10.5, color: 'rgba(255,255,255,0.65)', letterSpacing: 1.6, marginTop: 1 }}>ELECTRIC MOBILITY</Text>
             </View>
           </View>
           <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>

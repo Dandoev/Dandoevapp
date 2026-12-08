@@ -5,7 +5,7 @@ import { formatNaira } from '@/lib/utils';
 
 type Result<T> = { ok: true; data: T } | { ok: false; error: string };
 type Summary = { bankName: string | null; accountName: string | null; accountLast4: string | null; type: string | null; balance: number | null; dataStatus: string | null };
-type Statement = { totalCredits: number; totalDebits: number; recent: { date: string; type: string; amount: number; narration: string; balance: number | null }[] };
+type Statement = { months?: number; monthly?: { month: string; credits: number; debits: number }[]; totalCredits: number; totalDebits: number; recent: { date: string; type: string; amount: number; narration: string; balance: number | null }[] };
 type Profile = {
     prove: (Record<string, unknown> & { ok?: boolean; error?: string; data?: Record<string, unknown> }) | null;
     accounts: { accountId: string; summary: Result<Summary>; identity: Result<Record<string, unknown>>; statement: Result<Statement> }[];
@@ -91,6 +91,85 @@ function Fields({ obj, depth = 0 }: { obj: Record<string, unknown>; depth?: numb
     );
 }
 
+/** Ask Mono to build the bank statement as a PDF, wait for it, then open it. */
+function StatementPdf({ userId, accountId }: { userId: string; accountId: string }) {
+    const [state, setState] = useState<'idle' | 'building' | 'ready' | { error: string }>('idle');
+    const [jobId, setJobId] = useState<string | null>(null);
+    const base = `/api/admin/users/${userId}/mono-statement`;
+
+    const start = async () => {
+        setState('building');
+        try {
+            const r = await fetch(base, { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ accountId, months: 6 }) });
+            const d = await r.json().catch(() => ({}));
+            if (!r.ok) throw new Error(d.error || 'Mono could not build the statement.');
+            const id = d.data?.jobId as string | null;
+            if (!id) throw new Error('Mono did not return a statement job.');
+            setJobId(id);
+            if (d.data.ready) return setState('ready');
+            // Mono builds it in the background: check every 4 seconds for up to 2 minutes.
+            for (let i = 0; i < 30; i++) {
+                await new Promise((res) => setTimeout(res, 4000));
+                const p = await fetch(`${base}?accountId=${encodeURIComponent(accountId)}&jobId=${encodeURIComponent(id)}`, { credentials: 'same-origin' });
+                const pd = await p.json().catch(() => ({}));
+                if (!p.ok) throw new Error(pd.error || 'Could not check the statement.');
+                if (pd.data?.ready) return setState('ready');
+                if (/FAIL/.test(pd.data?.status ?? '')) throw new Error('Mono could not build the statement for this account.');
+            }
+            throw new Error('Mono is taking long to build the statement. Try again in a few minutes.');
+        } catch (e) {
+            setState({ error: (e as Error).message });
+        }
+    };
+
+    const href = jobId ? `${base}?accountId=${encodeURIComponent(accountId)}&jobId=${encodeURIComponent(jobId)}&download=1` : '#';
+    return (
+        <div style={{ marginTop: '0.5rem' }}>
+            {state === 'idle' && <button className="btn btn-sm btn-outline" onClick={start}>6-month bank statement (PDF)</button>}
+            {state === 'building' && <span style={{ fontSize: 'var(--text-sm)', color: 'var(--gray-500)' }}>Mono is building the statement…</span>}
+            {state === 'ready' && <a className="btn btn-sm btn-primary" href={href} target="_blank" rel="noopener noreferrer">Open the 6-month statement (PDF)</a>}
+            {typeof state === 'object' && <><Err what="Statement" error={state.error} /><button className="btn btn-ghost btn-sm" onClick={start}>Try again</button></>}
+        </div>
+    );
+}
+
+/** Check the customer's driver's licence with Mono (FRSC record). Billed per lookup; audit-logged. */
+function DriversLicence({ userId }: { userId: string }) {
+    const [number, setNumber] = useState('');
+    const [dob, setDob] = useState('');
+    const [state, setState] = useState<'idle' | 'checking' | { found: boolean; record?: Record<string, unknown> } | { error: string }>('idle');
+
+    const check = async () => {
+        setState('checking');
+        try {
+            const r = await fetch(`/api/admin/users/${userId}/drivers-licence`, {
+                method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ licenseNumber: number.trim(), ...(dob ? { dateOfBirth: dob } : {}) }),
+            });
+            const d = await r.json().catch(() => ({}));
+            if (!r.ok) throw new Error(d.error || 'The check failed.');
+            setState(d.data);
+        } catch (e) {
+            setState({ error: (e as Error).message });
+        }
+    };
+
+    return (
+        <div style={{ marginTop: '1rem', padding: '0.75rem', border: '1px solid var(--gray-100)', borderRadius: 10 }}>
+            <div style={{ fontSize: 'var(--text-xs)', fontWeight: 700, color: 'var(--gray-600)', marginBottom: '0.4rem' }}>Driver&apos;s licence (Mono lookup)</div>
+            <div className="flex" style={{ gap: '0.5rem', flexWrap: 'wrap' }}>
+                <input className="input" placeholder="Licence number" value={number} onChange={(e) => setNumber(e.target.value)} style={{ flex: '1 1 160px' }} />
+                <input className="input" type="date" title="Date of birth (leave empty to use the one on their profile)" value={dob} onChange={(e) => setDob(e.target.value)} style={{ flex: '0 1 160px' }} />
+                <button className="btn btn-sm btn-outline" disabled={number.trim().length < 5 || state === 'checking'} onClick={check}>{state === 'checking' ? 'Checking…' : 'Check'}</button>
+            </div>
+            <div style={{ fontSize: 'var(--text-xs)', color: 'var(--gray-400)', marginTop: '0.3rem' }}>Checked against the name on their profile. Leave the date empty to use their profile date of birth. Mono bills each check.</div>
+            {typeof state === 'object' && 'error' in state && <Err what="Driver's licence" error={state.error} />}
+            {typeof state === 'object' && 'found' in state && !state.found && <div style={{ fontSize: 'var(--text-sm)', color: 'var(--danger)', marginTop: '0.4rem' }}>No licence found with these details.</div>}
+            {typeof state === 'object' && 'found' in state && state.found && state.record && <div style={{ marginTop: '0.4rem' }}><Fields obj={state.record} /></div>}
+        </div>
+    );
+}
+
 const Err = ({ what, error }: { what: string; error: string }) => (
     <div style={{ fontSize: 'var(--text-xs)', color: 'var(--danger)', padding: '0.3rem 0' }}>{what}: {error}</div>
 );
@@ -113,7 +192,7 @@ export default function MonoProfile({ userId: initialUserId }: { userId: string 
         <div>
             <button className="btn btn-sm btn-outline" onClick={() => load()}>Get this customer&apos;s details from Mono</button>
             <div style={{ fontSize: 'var(--text-xs)', color: 'var(--gray-400)', marginTop: '0.35rem' }}>
-                NIN and BVN details, phone, email, date of birth, address, each linked bank account and its recent transactions. Each look is recorded in the audit log.
+                NIN and BVN details, phone, email, date of birth, address, each linked bank account with six months of transactions and a PDF statement, and a driver&apos;s licence check. Each look is recorded in the audit log.
             </div>
         </div>
     );
@@ -160,11 +239,25 @@ export default function MonoProfile({ userId: initialUserId }: { userId: string 
                     <div style={{ fontSize: 'var(--text-xs)', fontWeight: 700, color: 'var(--gray-600)', margin: '0.6rem 0 0.2rem' }}>Account holder (from the bank)</div>
                     {a.identity.ok ? <Fields obj={a.identity.data} /> : <Err what="Identity" error={a.identity.error} />}
 
-                    <div style={{ fontSize: 'var(--text-xs)', fontWeight: 700, color: 'var(--gray-600)', margin: '0.6rem 0 0.2rem' }}>Last month</div>
+                    <div style={{ fontSize: 'var(--text-xs)', fontWeight: 700, color: 'var(--gray-600)', margin: '0.6rem 0 0.2rem' }}>Last {a.statement.ok && a.statement.data.months ? `${a.statement.data.months} months` : 'month'}</div>
                     {!a.statement.ok && <Err what="Transactions" error={a.statement.error} />}
                     {a.statement.ok && (
                         <>
                             <div style={{ fontSize: 'var(--text-sm)' }}>In {formatNaira(a.statement.data.totalCredits)} · Out {formatNaira(a.statement.data.totalDebits)}</div>
+                            {!!a.statement.data.monthly?.length && (
+                                <table style={{ width: '100%', fontSize: 'var(--text-xs)', borderCollapse: 'collapse', marginTop: '0.35rem' }}>
+                                    <thead><tr style={{ color: 'var(--gray-500)', textAlign: 'left' }}><th>Month</th><th style={{ textAlign: 'right' }}>In</th><th style={{ textAlign: 'right' }}>Out</th></tr></thead>
+                                    <tbody>
+                                        {a.statement.data.monthly.map((m) => (
+                                            <tr key={m.month} style={{ borderBottom: '1px solid var(--gray-100)' }}>
+                                                <td style={{ padding: '0.2rem 0' }}>{new Date(`${m.month}-01T00:00:00Z`).toLocaleDateString('en-NG', { month: 'long', year: 'numeric', timeZone: 'UTC' })}</td>
+                                                <td style={{ textAlign: 'right', color: 'var(--success)' }}>{formatNaira(m.credits)}</td>
+                                                <td style={{ textAlign: 'right', color: 'var(--danger)' }}>{formatNaira(m.debits)}</td>
+                                            </tr>
+                                        ))}
+                                    </tbody>
+                                </table>
+                            )}
                             <div style={{ maxHeight: 220, overflowY: 'auto', marginTop: '0.35rem' }}>
                                 <table style={{ width: '100%', fontSize: 'var(--text-xs)', borderCollapse: 'collapse' }}>
                                     <tbody>
@@ -175,14 +268,16 @@ export default function MonoProfile({ userId: initialUserId }: { userId: string 
                                                 <td style={{ padding: '0.25rem 0', textAlign: 'right', whiteSpace: 'nowrap', color: t.type === 'debit' ? 'var(--danger)' : 'var(--success)' }}>{t.type === 'debit' ? '−' : '+'}{formatNaira(t.amount)}</td>
                                             </tr>
                                         ))}
-                                        {a.statement.data.recent.length === 0 && <tr><td style={{ color: 'var(--gray-500)' }}>No transactions in the last month.</td></tr>}
+                                        {a.statement.data.recent.length === 0 && <tr><td style={{ color: 'var(--gray-500)' }}>No transactions in this period.</td></tr>}
                                     </tbody>
                                 </table>
                             </div>
                         </>
                     )}
+                    <StatementPdf userId={userId} accountId={a.accountId} />
                 </div>
             ))}
+            <DriversLicence userId={userId} />
             <div className="flex items-center justify-between" style={{ fontSize: 'var(--text-xs)', color: 'var(--gray-400)', marginTop: '0.5rem' }}>
                 <span>From Mono, {new Date(state.fetchedAt).toLocaleString('en-NG')}.</span>
                 <button className="btn btn-ghost btn-sm" onClick={() => load()}>Refresh</button>

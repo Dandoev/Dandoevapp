@@ -84,6 +84,23 @@ export const POST = withAuth(
         const data = ctx.validatedBody;
 
         try {
+          // ---- One buy-now-pay-later application at a time: none while another is still being
+          // decided. (Buying outright goes through /api/orders and isn't affected.)
+          const open = await prisma.loan.findFirst({
+            where: { userId: ctx.user.sub, status: { in: ['pending', 'under_review'] } },
+            select: { id: true, bike: { select: { name: true } } },
+          });
+          if (open) {
+            return NextResponse.json(
+              {
+                error: `Your application for the ${open.bike?.name ?? 'bike'} is still under review. You can apply for another bike on a payment plan once it has been decided. You can still buy a bike outright.`,
+                code: 'APPLICATION_UNDER_REVIEW',
+                loanId: open.id,
+              },
+              { status: 409 }
+            );
+          }
+
           // ---- Plan terms: worked out here from the bike's real price and today's Loan Settings.
           // The figures the app sends are only what the customer saw; they are never trusted.
           const [terms, bike] = await Promise.all([

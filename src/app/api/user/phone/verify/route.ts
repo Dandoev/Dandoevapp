@@ -4,6 +4,7 @@ import { withAuth, withValidation, type ApiContext } from '@/lib/api-handler';
 import { checkCode } from '@/lib/phone-verification';
 import prisma from '@/lib/prisma';
 import logger from '@/lib/logger';
+import { createFundingAccountInBackground } from '@/lib/funding-account';
 
 const schema = z.object({ code: z.string().regex(/^\d{6}$/, 'Enter the 6-digit code') });
 type Context = ApiContext & { validatedBody: z.infer<typeof schema> };
@@ -40,6 +41,8 @@ export const POST = withAuth(
       return NextResponse.json({ error: 'Something went wrong. Please try again.' }, { status: 500 });
     }
 
+    // Their own transfer account (Wema) for topping up the wallet: ready when they open it.
+    createFundingAccountInBackground(userId);
     return NextResponse.json({ success: true, message: 'Your phone number is verified.' });
   })
 );

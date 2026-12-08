@@ -1,11 +1,11 @@
 import React, { useState } from 'react';
-import { Pressable, Share, Text, View } from 'react-native';
+import { Alert, Pressable, Share, Text, View } from 'react-native';
 import { Battery, CalendarDays, ChevronLeft, Gauge, Minus, Plus, Share as ShareIcon, ShoppingCart, Zap } from 'lucide-react-native';
 import { BikeImage, Button, Card, Chip, IconButton, Pad, SafeTop, Screen, STROKE, T } from '../components/ui';
 import { font, useTheme } from '../theme';
 import { useNav, useParams } from '../navigation';
 import { api } from '../lib/api';
-import { BNPL, everyLabel, fromAmount, perLabel, quotePlan } from '../lib/bnpl';
+import { everyLabel, fromAmount, headlineTenure as longestTenure, perLabel, quotePlan } from '../lib/bnpl';
 import { addToCart, maxQtyFor, useCart } from '../lib/cart';
 import { isBikeOutOfStock, stockBadgeText, useLiveBike } from '../lib/stockStream';
 import { naira } from '../lib/format';
@@ -22,7 +22,7 @@ export default function BikeDetailScreen() {
   const { items: cartItems, count: cartCount } = useCart();
   const price = Number(bike.price);
   // The headline plan is the longest one (lowest payment), matching "or from ₦x" below.
-  const headlineTenure = Math.max(...BNPL.tenureOptions);
+  const headlineTenure = longestTenure();
   const quote = quotePlan(price, headlineTenure);
   const outOfStock = isBikeOutOfStock(bike);
   const available = !outOfStock && bike.bnplEligible;
@@ -40,13 +40,31 @@ export default function BikeDetailScreen() {
   const pickQty = Math.min(qty, Math.max(1, room));
 
   const onBnpl = async () => {
+    setCheckingKyc(true);
+    // One payment-plan application at a time: not while another is still being decided.
+    // (Buying outright is still allowed.) The server refuses it too.
+    const open = await api<{ data: { id: string; status: string; bike?: { name?: string } }[] }>('/api/loans')
+      .then(r => (r.data ?? []).find(l => l.status === 'pending' || l.status === 'under_review'))
+      .catch(() => undefined);
+    if (open) {
+      setCheckingKyc(false);
+      Alert.alert(
+        'Application under review',
+        `Your application for the ${open.bike?.name ?? 'bike'} is still under review. You can apply for another bike on a payment plan once it has been decided. You can still buy this bike outright.`,
+        [
+          { text: 'View application', onPress: () => nav.push('ApplicationStatus', { loanId: open.id }) },
+          { text: 'Buy outright', onPress: () => nav.push('BuyOutright', { bike }) },
+          { text: 'OK', style: 'cancel' },
+        ]
+      );
+      return;
+    }
     // KYC is done for this bike: remember it so the rider can carry on later from Home.
     rememberKycBike(bike);
-    setCheckingKyc(true);
     try {
       const { data: kyc } = await api<{ data: KycProgress }>('/api/kyc/status');
       if (isKycDone(kyc)) {
-        nav.push('PlanPicker', { bike });
+        nav.push('PlanPicker', { bike, tenure: headlineTenure });
       } else {
         const next = nextScreenFor(kyc, bike);
         if (next) (nav.push as any)(next.name, next.params);

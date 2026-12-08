@@ -41,3 +41,32 @@ export const PATCH = withRoles(
     }
   })
 );
+
+/**
+ * DELETE /api/admin/rider-platforms/[id]
+ * Removes a platform nobody has used. One that riders' verifications point to can't be removed
+ * (that history would be lost): switch it off instead, which hides it from new applicants.
+ */
+export const DELETE = withRoles(['super_admin', 'operations_admin'], async (_req: NextRequest, ctx: ApiContext) => {
+  const { id } = await ctx.params;
+  const platform = await prisma.riderPlatform.findUnique({ where: { id }, select: { name: true, _count: { select: { verifications: true } } } });
+  if (!platform) return NextResponse.json({ error: 'Platform not found' }, { status: 404 });
+  const used = platform._count.verifications;
+  if (used > 0) {
+    return NextResponse.json(
+      { error: `${platform.name} can't be deleted: ${used} rider verification${used === 1 ? ' uses' : 's use'} it, and their history would be lost. Switch it off instead: it's then hidden from new applicants.`, code: 'PLATFORM_IN_USE' },
+      { status: 409 }
+    );
+  }
+  try {
+    await prisma.riderPlatform.delete({ where: { id } });
+    await prisma.auditLog.create({
+      data: { userId: ctx.user.sub, action: 'rider_platform_deleted', resource: 'rider_platform', resourceId: id, details: `Deleted ${platform.name}.` },
+    }).catch(() => null);
+    return NextResponse.json({ success: true });
+  } catch (error: any) {
+    if (error?.code === 'P2003') return NextResponse.json({ error: `${platform.name} is in use, so it can't be deleted. Switch it off instead.` }, { status: 409 });
+    logger.error({ error: error.message }, 'Failed to delete rider platform');
+    return NextResponse.json({ error: 'Failed to delete platform' }, { status: 500 });
+  }
+});

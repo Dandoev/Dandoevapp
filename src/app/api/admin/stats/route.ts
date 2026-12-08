@@ -76,9 +76,65 @@ export const GET = withRoles(
       const names = await prisma.bike.findMany({ where: { id: { in: topIds.map(([id]) => id) } }, select: { id: true, name: true } });
       const topBikes = topIds.map(([id, count]) => ({ name: names.find((b) => b.id === id)?.name ?? 'Bike', sales: count }));
 
+      // ---- Key metrics: all worked out from the records, nothing typed in ----
+      const DECIDED_OK = ['approved', 'active', 'completed', 'defaulted'] as const;
+      const now = new Date();
+      const [granted, rejectedCount, riskAgg, dueReps, savingsRows, lockedAgg, savers] = await Promise.all([
+        prisma.loan.aggregate({ where: { status: { in: [...DECIDED_OK] } }, _avg: { loanAmount: true, tenure: true }, _count: { _all: true } }),
+        prisma.loan.count({ where: { status: 'rejected' } }),
+        prisma.loan.aggregate({ where: { riskScore: { not: null } }, _avg: { riskScore: true }, _count: { riskScore: true } }),
+        // Payments that were due by now (or already paid): were they paid on or before the due date?
+        prisma.repayment.findMany({ where: { OR: [{ status: 'paid' }, { dueDate: { lt: now } }] }, select: { status: true, dueDate: true, paidDate: true } }),
+        // Optional savings plans chosen on applications (saved with the application).
+        prisma.systemConfig.findMany({ where: { key: { startsWith: 'loan_savings_plan:' } }, select: { key: true, value: true } }),
+        prisma.wallet.aggregate({ _sum: { lockedSaving: true } }),
+        prisma.wallet.count({ where: { lockedSaving: { gt: 0 } } }),
+      ]);
+      const allApplications = await prisma.loan.count();
+      const decided = granted._count._all + rejectedCount;
+      const paidOnTime = dueReps.filter((r) => r.status === 'paid' && r.paidDate && r.paidDate <= new Date(r.dueDate.getTime() + 86_400_000)).length;
+
+      // Savings plans on applications that are still open or running (not rejected / cancelled).
+      const planLoanIds = savingsRows.map((r) => r.key.slice('loan_savings_plan:'.length));
+      const liveLoans = planLoanIds.length
+        ? await prisma.loan.findMany({ where: { id: { in: planLoanIds }, status: { in: ['pending', 'under_review', 'approved', 'active'] } }, select: { id: true } })
+        : [];
+      const live = new Set(liveLoans.map((l) => l.id));
+      let plannedMonthly = 0;
+      const byType: Record<string, number> = {};
+      for (const r of savingsRows) {
+        try {
+          const q = JSON.parse(r.value) as { type?: string; monthlyContribution?: number };
+          if (!q.type || q.type === 'none') continue;
+          byType[q.type] = (byType[q.type] ?? 0) + 1;
+          if (live.has(r.key.slice('loan_savings_plan:'.length))) plannedMonthly += Number(q.monthlyContribution) || 0;
+        } catch { /* unreadable entry: skipped */ }
+      }
+      const withSavings = Object.values(byType).reduce((a, b) => a + b, 0);
+
+      const metrics = {
+        averageLoanSize: granted._count._all ? Number(granted._avg.loanAmount ?? 0) : null,
+        averageTenureMonths: granted._count._all ? Math.round(Number(granted._avg.tenure ?? 0) * 10) / 10 : null,
+        approvalRatePercent: decided ? Math.round((granted._count._all / decided) * 1000) / 10 : null,
+        decidedApplications: decided,
+        onTimePaymentPercent: dueReps.length ? Math.round((paidOnTime / dueReps.length) * 1000) / 10 : null,
+        paymentsDue: dueReps.length,
+        averageRiskScore: riskAgg._count.riskScore ? Math.round(Number(riskAgg._avg.riskScore ?? 0)) : null,
+        savings: {
+          applicationsWithPlan: withSavings,
+          applications: allApplications,
+          percentOfApplications: allApplications ? Math.round((withSavings / allApplications) * 1000) / 10 : null,
+          byType,
+          plannedMonthly,
+          lockedTotal: Number(lockedAgg._sum.lockedSaving ?? 0),
+          customersSaving: savers,
+        },
+      };
+
       return NextResponse.json({
         success: true,
         data: {
+          metrics,
           totalUsers,
           activeLoans,
           pendingApplications,

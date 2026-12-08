@@ -5,7 +5,7 @@ import type { ReactNode } from 'react';
 import Link from 'next/link';
 import { formatNaira, formatDate, capitalize, getStatusColor, timeAgo } from '@/lib/utils';
 import { APP_NAME } from '@/lib/constants';
-import { Landmark, LayoutDashboard, ClipboardList, Bike, Wallet, AlertTriangle, TrendingUp, Users, Zap, X, Menu, XCircle, Mail, Scale, MessageSquare, UserCheck, Lock, Calendar, CheckCircle, Clock, BarChart2, Star, UserX, MapPin, KeyRound, Bell } from 'lucide-react';
+import { Landmark, LayoutDashboard, ClipboardList, Bike, Wallet, AlertTriangle, TrendingUp, Users, Zap, X, Menu, XCircle, Mail, Scale, MessageSquare, UserCheck, Lock, Calendar, CheckCircle, Clock, BarChart2, PiggyBank, UserX, MapPin, KeyRound, Bell } from 'lucide-react';
 import BikeModal from '@/components/admin/BikeModal';
 import NotificationsPanel from '@/components/admin/NotificationsPanel';
 import { CreditChecksPanel } from '@/components/admin/CreditCheckPanel';
@@ -196,6 +196,18 @@ export default function AdminDashboard() {
         } finally {
             setRiderBusyId(null);
         }
+    };
+
+    /** Delete a platform nobody has used; one in use is refused (switch it off instead). */
+    const deletePlatform = async (p: { id: string; name: string; totalVerifications?: number }) => {
+        if (p.totalVerifications) {
+            alert(`${p.name} can't be deleted: ${p.totalVerifications} rider verification${p.totalVerifications === 1 ? ' uses' : 's use'} it, and their history would be lost. Switch it off instead: it's then hidden from new applicants.`);
+            return;
+        }
+        if (!confirm(`Delete ${p.name}? Riders won't be able to choose it any more.`)) return;
+        const res = await fetch(`/api/admin/rider-platforms/${p.id}`, { method: 'DELETE' });
+        if (!res.ok) { const d = await res.json().catch(() => ({})); alert(d.error || 'Could not delete the platform'); return; }
+        fetchRiderPlatforms();
     };
 
     const savePlatform = async (id: string | null, body: Record<string, unknown>) => {
@@ -1179,21 +1191,32 @@ export default function AdminDashboard() {
                             <div className="card card-elevated" style={{ padding: 'var(--space-6)', borderRadius: 'var(--radius-2xl)' }}>
                                 <h3 style={{ fontWeight: 700, marginBottom: '1.5rem' }}>Key Metrics</h3>
                                 <div className="flex flex-col gap-4">
-                                    {[
-                                        { label: 'Average Loan Size', value: formatNaira(637500), icon: <Wallet size={16} /> },
-                                        { label: 'Average Tenure', value: '10.5 months', icon: <Calendar size={16} /> },
-                                        { label: 'Approval Rate', value: '78%', icon: <CheckCircle size={16} /> },
-                                        { label: 'On-Time Payment Rate', value: '92.3%', icon: <Clock size={16} /> },
-                                        { label: 'Average Risk Score', value: '74/100', icon: <BarChart2 size={16} /> },
-                                        { label: 'Customer Satisfaction', value: '4.6/5.0', icon: <Star size={16} /> },
-                                    ].map(m => (
-                                        <div key={m.label} className="flex items-center justify-between" style={{ padding: '0.75rem', background: 'var(--gray-50)', borderRadius: 'var(--radius-lg)' }}>
-                                            <span className="flex items-center gap-2" style={{ fontSize: 'var(--text-sm)' }}>
-                                                <span style={{ color: 'var(--primary)' }}>{m.icon}</span> {m.label}
-                                            </span>
-                                            <span style={{ fontWeight: 700 }}>{m.value}</span>
-                                        </div>
-                                    ))}
+                                    {(() => {
+                                        // From /api/admin/stats: worked out from the records. "—" = not enough data yet.
+                                        const m = adminStats?.metrics;
+                                        const dash = '—';
+                                        const SAVING_TYPES: Record<string, string> = { daily: 'daily', weekly: 'weekly', monthly: 'monthly', custom: 'custom' };
+                                        const types = m?.savings?.byType ? Object.entries(m.savings.byType as Record<string, number>).map(([k, n]) => `${n} ${SAVING_TYPES[k] ?? k}`).join(', ') : '';
+                                        const rows: { label: string; value: string; hint?: string; icon: ReactNode }[] = [
+                                            { label: 'Average Loan Size', value: m?.averageLoanSize != null ? formatNaira(m.averageLoanSize) : dash, hint: 'Approved, running, finished and defaulted plans', icon: <Wallet size={16} /> },
+                                            { label: 'Average Tenure', value: m?.averageTenureMonths != null ? `${m.averageTenureMonths} months` : dash, icon: <Calendar size={16} /> },
+                                            { label: 'Approval Rate', value: m?.approvalRatePercent != null ? `${m.approvalRatePercent}%` : dash, hint: m ? `Of ${m.decidedApplications} decided applications` : undefined, icon: <CheckCircle size={16} /> },
+                                            { label: 'On-Time Payment Rate', value: m?.onTimePaymentPercent != null ? `${m.onTimePaymentPercent}%` : dash, hint: m ? `Of ${m.paymentsDue} payments due so far` : undefined, icon: <Clock size={16} /> },
+                                            { label: 'Average Risk Score', value: m?.averageRiskScore != null ? `${m.averageRiskScore}/100` : dash, icon: <BarChart2 size={16} /> },
+                                            { label: 'Optional Savings Plans', value: m?.savings ? `${m.savings.applicationsWithPlan} of ${m.savings.applications}${m.savings.percentOfApplications != null ? ` (${m.savings.percentOfApplications}%)` : ''}` : dash, hint: types ? `Applications that chose one: ${types}` : 'Applications that chose a savings plan', icon: <PiggyBank size={16} /> },
+                                            { label: 'Planned Savings / Month', value: m?.savings ? formatNaira(m.savings.plannedMonthly) : dash, hint: 'On open and running plans', icon: <PiggyBank size={16} /> },
+                                            { label: 'Savings Held (locked)', value: m?.savings ? formatNaira(m.savings.lockedTotal) : dash, hint: m?.savings ? `${m.savings.customersSaving} customers saving` : undefined, icon: <Lock size={16} /> },
+                                        ];
+                                        return rows.map(r => (
+                                            <div key={r.label} className="flex items-center justify-between" style={{ padding: '0.75rem', background: 'var(--gray-50)', borderRadius: 'var(--radius-lg)' }}>
+                                                <span className="flex items-center gap-2" style={{ fontSize: 'var(--text-sm)' }}>
+                                                    <span style={{ color: 'var(--primary)' }}>{r.icon}</span>
+                                                    <span>{r.label}{r.hint ? <span style={{ display: 'block', fontSize: 'var(--text-xs)', color: 'var(--gray-500)' }}>{r.hint}</span> : null}</span>
+                                                </span>
+                                                <span style={{ fontWeight: 700 }}>{r.value}</span>
+                                            </div>
+                                        ));
+                                    })()}
                                 </div>
                             </div>
                         </div>
@@ -1836,9 +1859,9 @@ export default function AdminDashboard() {
                         <p style={{ fontSize: 'var(--text-sm)', color: 'var(--gray-500)', marginBottom: '1rem' }}>Platforms shown in the &quot;I ride for…&quot; list. Switch one off to hide it from new applicants.</p>
                         <div className="table-container" style={{ borderRadius: 'var(--radius-2xl)', marginBottom: '1rem' }}>
                             <table className="table">
-                                <thead><tr><th>Platform</th><th>Rider ID</th><th>Verified riders</th><th>Direct check</th><th>Shown to riders</th></tr></thead>
+                                <thead><tr><th>Platform</th><th>Rider ID</th><th>Verified riders</th><th>Direct check</th><th>Shown to riders</th><th></th></tr></thead>
                                 <tbody>
-                                    {riderPlatforms.length === 0 && <tr><td colSpan={5} className="text-center text-gray-400" style={{ padding: '1.5rem' }}>No platforms yet. Add the first one below.</td></tr>}
+                                    {riderPlatforms.length === 0 && <tr><td colSpan={6} className="text-center text-gray-400" style={{ padding: '1.5rem' }}>No platforms yet. Add the first one below.</td></tr>}
                                     {riderPlatforms.map((p: any) => (
                                         <tr key={p.id}>
                                             <td style={{ fontWeight: 600 }}>{p.name}</td>
@@ -1852,6 +1875,10 @@ export default function AdminDashboard() {
                                                 <button className={`btn btn-sm ${p.active ? 'btn-success' : 'btn-ghost'}`} onClick={() => savePlatform(p.id, { active: !p.active })}>
                                                     {p.active ? 'On' : 'Off'}
                                                 </button>
+                                            </td>
+                                            <td>
+                                                <button className="btn btn-sm btn-ghost" style={{ color: 'var(--danger)' }} onClick={() => deletePlatform(p)}
+                                                    title={p.totalVerifications ? 'In use by rider verifications: switch it off instead' : `Delete ${p.name}`}>Delete</button>
                                             </td>
                                         </tr>
                                     ))}

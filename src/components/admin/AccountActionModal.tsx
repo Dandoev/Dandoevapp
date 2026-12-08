@@ -37,10 +37,35 @@ const TEXT: Record<Action, { title: string; button: string; what: string[] }> = 
 };
 
 /** Confirm a staff action on a customer's account: shows what will happen and what blocks it. */
+
+const OTHER = 'Other';
+/** Why staff delete an account. */
+const DELETE_REASONS = [
+    'Customer asked to delete their account',
+    'Duplicate account (they have another one)',
+    'Fake or fraudulent sign-up',
+    'Signed up with wrong details; will sign up again',
+    'Test account',
+    'Customer has passed away',
+    OTHER,
+];
+/** Why staff reset a customer's KYC. */
+const RESET_REASONS = [
+    'Customer wants to redo KYC',
+    'Wrong or unclear documents uploaded',
+    "Details don't match their ID",
+    'Face check problem',
+    OTHER,
+];
+
 export default function AccountActionModal({ userId, action, onClose, onDone }: { userId: string; action: Action; onClose: () => void; onDone: () => void }) {
     const [p, setP] = useState<Preview | null>(null);
     const [error, setError] = useState<string | null>(null);
-    const [reason, setReason] = useState('');
+    // A reason picked from the list, plus optional details (required for "Other").
+    const [preset, setPreset] = useState('');
+    const [details, setDetails] = useState('');
+    const presets = action === 'delete' ? DELETE_REASONS : RESET_REASONS;
+    const reason = preset === OTHER ? details.trim() : [preset, details.trim()].filter(Boolean).join(': ');
     const [confirmText, setConfirmText] = useState('');
     const [busy, setBusy] = useState(false);
     const [moneyOk, setMoneyOk] = useState(false);
@@ -72,7 +97,7 @@ export default function AccountActionModal({ userId, action, onClose, onDone }: 
 
     const needsTyping = action === 'delete';
     const hasMoney = !!p?.money && (p.money.walletPays > 0 || p.money.refund > 0);
-    const ready = !!p && p.blockers.length === 0 && reason.trim().length >= 5 && (!needsTyping || confirmText.trim().toUpperCase() === 'DELETE') && (!hasMoney || moneyOk);
+    const ready = !!p && p.blockers.length === 0 && !!preset && (preset !== OTHER || details.trim().length >= 5) && (!needsTyping || confirmText.trim().toUpperCase() === 'DELETE') && (!hasMoney || moneyOk);
     const kycCount = p ? Object.values(p.kyc).reduce((a, b) => a + b, 0) : 0;
 
     return (
@@ -127,9 +152,20 @@ export default function AccountActionModal({ userId, action, onClose, onDone }: 
                                 ) : (
                                     <>
                                         <label style={{ display: 'flex', flexDirection: 'column', gap: 4, marginBottom: '0.75rem' }}>
-                                            <span className="form-label">Reason (for the audit log)</span>
-                                            <textarea className="form-input" rows={2} value={reason} onChange={(e) => setReason(e.target.value)} placeholder={action === 'delete' ? 'e.g. Customer asked by phone to start afresh' : 'e.g. Customer wants to redo KYC with new documents'} />
+                                            <span className="form-label">Why? (kept in the audit log)</span>
+                                            <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
+                                                {presets.map((r) => (
+                                                    <button key={r} type="button" className={`btn btn-sm ${preset === r ? 'btn-primary' : 'btn-outline'}`} onClick={() => setPreset(r)}>{r}</button>
+                                                ))}
+                                            </div>
                                         </label>
+                                        {preset && (
+                                            <label style={{ display: 'flex', flexDirection: 'column', gap: 4, marginBottom: '0.75rem' }}>
+                                                <span className="form-label">{preset === OTHER ? 'Say why' : 'Details (optional)'}</span>
+                                                <textarea className="form-input" rows={2} maxLength={240} value={details} onChange={(e) => setDetails(e.target.value)}
+                                                    placeholder={preset === OTHER ? 'At least a few words' : action === 'delete' ? 'e.g. Asked by phone on 8 Dec; will sign up again with a new number' : 'e.g. Uploaded the wrong ID card'} />
+                                            </label>
+                                        )}
                                         {hasMoney && p.money && (
                                             <div style={{ border: '1px solid var(--gray-200)', borderRadius: 10, padding: '0.75rem', marginBottom: '0.75rem', fontSize: 'var(--text-sm)' }}>
                                                 <strong>Wallet money ({ngn(p.wallet)})</strong>

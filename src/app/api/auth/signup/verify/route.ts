@@ -76,6 +76,8 @@ export async function POST(req: NextRequest) {
           lastName: d.lastName,
           phone,
           isPhoneVerified: !!phone,
+          // They typed the code we emailed them.
+          isEmailVerified: !phone,
           passwordHash: 'SUPABASE_AUTH',
           role: 'customer',
           customerStatus: 'registered',

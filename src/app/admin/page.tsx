@@ -55,13 +55,21 @@ function workedFor(iso: string): string {
 export default function AdminDashboard() {
     const [activeTab, setActiveTab] = useState<Tab>('overview');
     // Who is signed in: decides which sections they see (see lib/admin-access.ts).
-    const [staff, setStaff] = useState<{ id?: string; name: string; role: string } | null>(null);
+    // sections / roleName: from the role the super admin set up for them (Settings → Staff & roles).
+    const [staff, setStaff] = useState<{ id?: string; name: string; role: string; roleName?: string; sections?: string[] } | null>(null);
     useEffect(() => {
-        fetch('/api/auth/me', { credentials: 'same-origin' })
-            .then((r) => (r.ok ? r.json() : null))
-            .then((d) => { if (d?.user) setStaff({ id: d.user.id, name: `${d.user.firstName ?? ''} ${d.user.lastName ?? ''}`.trim() || 'Staff', role: d.user.role }); })
-            .catch(() => null);
+        Promise.all([
+            fetch('/api/auth/me', { credentials: 'same-origin' }).then((r) => (r.ok ? r.json() : null)).catch(() => null),
+            fetch('/api/admin/staff/access', { credentials: 'same-origin' }).then((r) => (r.ok ? r.json() : null)).catch(() => null),
+        ]).then(([d, access]) => {
+            if (!d?.user) return;
+            setStaff({
+                id: d.user.id, name: `${d.user.firstName ?? ''} ${d.user.lastName ?? ''}`.trim() || 'Staff', role: d.user.role,
+                roleName: access?.data?.name, sections: Array.isArray(access?.data?.sections) ? access.data.sections : undefined,
+            });
+        });
     }, []);
+    const allowed = (s: { role: string; sections?: string[] }, section: Tab) => (s.sections ? s.sections.includes(section) : canSee(s.role, section));
     const [loans, setLoans] = useState<any[]>([]);
     const [appFilter, setAppFilter] = useState<(typeof APP_FILTERS)[number]['label']>('All');
     // Application cards are folded to one row; clicking opens the full review.
@@ -588,10 +596,10 @@ export default function AdminDashboard() {
     const [sidebarOpen, setSidebarOpen] = useState(false);
     // Only the sections this staff member's role may see. Until we know who they are (or if that
     // fails) every section is listed: the server still refuses what a role may not do.
-    const visibleItems = staff ? sidebarItems.filter((i) => canSee(staff.role, i.id)) : sidebarItems;
+    const visibleItems = staff ? sidebarItems.filter((i) => allowed(staff, i.id)) : sidebarItems;
     const firstVisible = visibleItems[0]?.id;
     useEffect(() => {
-        if (staff && firstVisible && !canSee(staff.role, activeTab)) setActiveTab(firstVisible);
+        if (staff && firstVisible && !allowed(staff, activeTab)) setActiveTab(firstVisible);
     }, [staff, activeTab, firstVisible]);
     const staffInitials = (staff?.name ?? 'S').split(/s+/).map((p) => p[0]).join('').slice(0, 2).toUpperCase();
 
@@ -642,7 +650,7 @@ export default function AdminDashboard() {
                         }}>{staffInitials}</div>
                         <div style={{ flex: 1 }}>
                             <div style={{ fontWeight: 600, fontSize: 'var(--text-sm)' }}>{staff?.name ?? '…'}</div>
-                            <div style={{ fontSize: 'var(--text-xs)', color: 'var(--gray-500)' }}>{staff && isStaffRole(staff.role) ? ROLE_LABEL[staff.role] : ''}</div>
+                            <div style={{ fontSize: 'var(--text-xs)', color: 'var(--gray-500)' }}>{staff?.roleName ?? (staff && isStaffRole(staff.role) ? ROLE_LABEL[staff.role] : '')}</div>
                         </div>
                     </div>
                 </div>

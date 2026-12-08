@@ -78,6 +78,10 @@ export function withRoles(
         { status: 403 }
       );
     }
+    // Sections the super admin took away from this staff member's role (Settings → Staff & roles).
+    const { sectionBlock } = await import('./staff-access');
+    const blocked = await sectionBlock(req.nextUrl.pathname, ctx.user.sub, ctx.user.role).catch(() => null);
+    if (blocked) return NextResponse.json({ error: blocked }, { status: 403 });
     return handler(req, ctx);
   });
 }

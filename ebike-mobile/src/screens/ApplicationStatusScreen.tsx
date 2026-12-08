@@ -75,12 +75,16 @@ export default function ApplicationStatusScreen() {
 
   if (loan.status === 'approved' || loan.status === 'active') {
     return (
-      <Screen topBar={<TopBar onClose={home} />} footer={<><Button title="View my invoice" variant="secondary" onPress={openInvoice} /><Button title="Back to home" onPress={home} /></>}>
+      <Screen topBar={<TopBar onClose={home} />} footer={<>
+        {!loan.disbursedAt && <Button title="I've picked up my bike" onPress={() => nav.push('Pickup')} />}
+        <Button title="View my invoice" variant="secondary" onPress={openInvoice} />
+        {loan.disbursedAt ? <Button title="Back to home" onPress={home} /> : null}
+      </>}>
         <Pad style={{ paddingTop: 20 }}>
           <StatusHeader icon={CircleCheck} tone="pos" title="You're approved">
             {loan.disbursedAt
               ? `Your ${loan.bike.name} plan is running. Your payments are on Home.`
-              : `Your ${loan.bike.name} is reserved for you. We'll contact you to arrange delivery. Your first payment is due the day you receive your bike, then ${everyLabel(loan.repaymentIntervalDays)}.`}
+              : `Your ${loan.bike.name} is reserved for you. We'll contact you to arrange pick-up or delivery. When you get it, tap "I've picked up my bike" and scan the QR code the staff member shows you. Your first payment is due that day, then ${everyLabel(loan.repaymentIntervalDays)}.`}
           </StatusHeader>
           {summary}
         </Pad>

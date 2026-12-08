@@ -1,6 +1,7 @@
 'use client';
 
 import { useState } from 'react';
+import HandoverModal from './HandoverModal';
 
 const naira = (n: number) => `₦${Math.round(n).toLocaleString('en-NG')}`;
 
@@ -69,8 +70,10 @@ export default function LoanPlanPanel({ loan, onChanged }: {
     }
   };
 
+  const [handover, setHandover] = useState(false);
+
   const markReceived = async () => {
-    if (!confirm('Mark the bike as received by the customer? Their first payment becomes due today, then every week.')) return;
+    if (!confirm('Mark the bike as received without the rider confirming in the app? Use this only if their phone isn’t available. Their first payment becomes due today.')) return;
     setBusy(true);
     try {
       const res = await fetch(`/api/admin/loans/${loan.id}/bike-received`, { method: 'POST' });
@@ -86,15 +89,22 @@ export default function LoanPlanPanel({ loan, onChanged }: {
   if (loan.status === 'approved' || loan.status === 'active') {
     return (
       <div style={{ ...box, background: 'var(--gray-50)' }}>
-        <div style={heading}>REPAYMENTS</div>
+        <div style={heading}>BIKE HANDOVER &amp; REPAYMENTS</div>
         {loan.disbursedAt
-          ? <>Started {new Date(loan.disbursedAt).toLocaleDateString('en-NG', { day: 'numeric', month: 'short', year: 'numeric' })}, the day the customer received the bike.</>
+          ? (
+            <div className="flex items-center gap-2" style={{ flexWrap: 'wrap' }}>
+              <span style={{ flex: 1 }}>Bike handed over and payments started {new Date(loan.disbursedAt).toLocaleDateString('en-NG', { day: 'numeric', month: 'short', year: 'numeric' })}.</span>
+              <button className="btn btn-sm btn-ghost" onClick={() => setHandover(true)}>Handover record</button>
+            </div>
+          )
           : (
             <div className="flex items-center gap-2" style={{ flexWrap: 'wrap' }}>
-              <span style={{ flex: 1 }}>Start the day the customer receives the bike. Waiting for them to confirm delivery, or for the bike to be handed over in person.</span>
-              <button className="btn btn-sm btn-outline" disabled={busy} onClick={markReceived}>Mark bike received</button>
+              <span style={{ flex: 1 }}>Payments start the day the rider picks up the bike. Show them a QR code to scan in their app: it records who handed the bike over and that the rider confirmed.</span>
+              <button className="btn btn-sm btn-primary" disabled={busy} onClick={() => setHandover(true)}>Hand over bike (QR)</button>
+              <button className="btn btn-sm btn-ghost" disabled={busy} onClick={markReceived} title="Without the rider's confirmation">Mark received without app</button>
             </div>
           )}
+        {handover && <HandoverModal loanId={loan.id} onClose={() => setHandover(false)} onDone={onChanged} />}
       </div>
     );
   }

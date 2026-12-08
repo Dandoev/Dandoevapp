@@ -96,6 +96,12 @@ export const paymentWeekday = () =>
 
 let loading: Promise<void> | null = null;
 
+/**
+ * The plan length shown first: the longest plan (lowest payment), as on the bike screen.
+ * "Choose a plan" starts on the same one, so the price doesn't change between screens.
+ */
+export const headlineTenure = () => Math.max(...BNPL.tenureOptions);
+
 /** Fetch the admin's current loan terms & savings plan rates. */
 export function loadLoanTerms(): Promise<void> {
   loading ??= fetch(apiUrl('/api/loan-settings'))

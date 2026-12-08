@@ -14,7 +14,8 @@ export type Routes = {
   Terms: undefined;
   Main: { tab?: TabName } | undefined;
   BikeDetail: { bike: Bike };
-  PlanPicker: { bike: Bike };
+  /** tenure: the plan length the previous screen showed (defaults to the headline one). */
+  PlanPicker: { bike: Bike; tenure?: number };
   BuyOutright: { bike: Bike };
   Cart: undefined;
   Apply: { bike: Bike; tenure: number; savingsPlan?: SavingsSelection };

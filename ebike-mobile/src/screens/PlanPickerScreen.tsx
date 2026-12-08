@@ -5,16 +5,17 @@ import { Button, Card, Hairline, Note, Pad, Row, Screen, StepBar, STROKE, T, Top
 import { SavingsPlanSheet } from '../components/SavingsPlanSheet';
 import { font, useTheme } from '../theme';
 import { useNav, useParams } from '../navigation';
-import { BNPL, everyLabel, quotePlan, quoteSavingsPlan, type SavingsSelection } from '../lib/bnpl';
+import { BNPL, everyLabel, headlineTenure, quotePlan, quoteSavingsPlan, type SavingsSelection } from '../lib/bnpl';
 import { naira } from '../lib/format';
 
 /** 3.8 Choose a plan — every fee is shown before the total, with optional savings plans in a bottom sheet. */
 export default function PlanPickerScreen() {
   const c = useTheme();
   const nav = useNav();
-  const { bike } = useParams<'PlanPicker'>();
+  const { bike, tenure: shown } = useParams<'PlanPicker'>();
   const price = Number(bike.price);
-  const [tenure, setTenure] = useState(BNPL.defaultTenure);
+  // Start on the plan the bike screen showed; the rider changes it here if they want.
+  const [tenure, setTenure] = useState(() => (shown && BNPL.tenureOptions.includes(shown) ? shown : headlineTenure()));
   const [savingsPlan, setSavingsPlan] = useState<SavingsSelection>({ type: 'none' });
   const [sheetOpen, setSheetOpen] = useState(false);
 

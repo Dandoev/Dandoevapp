@@ -5,8 +5,11 @@
 //                            the customer is notified and accepts it in the app
 //   customer → switchPlan    a suggested plan (see plan-recommendation.ts) or the staff offer
 //
-// After a switch, Mono checks the bank account again against the new plan (bank data only,
-// one billed request) and staff decide as usual. Nothing here approves a loan.
+// After a switch to a suggested plan, Mono checks the bank account again against the new plan
+// (bank data only, one billed request) and staff decide as usual.
+// When the customer accepts a plan staff offered, it's granted at once: staff already judged it
+// affordable, so there's no re-check; the application is marked affordable and the staff are told
+// straight away that it's ready to approve. (Approval itself still needs the bike's numbers.)
 // ============================================================
 import { Prisma } from '@prisma/client';
 import prisma from './prisma';
@@ -129,6 +132,7 @@ export async function switchPlan(loanId: string, userId: string, choice: { tenur
     tenure = choice.tenure;
   }
 
+  const accepted = 'acceptOffer' in choice;
   const q = quoteFor(loan, tenure, interestRate);
   await prisma.loan.update({
     where: { id: loanId },
@@ -141,8 +145,9 @@ export async function switchPlan(loanId: string, userId: string, choice: { tenur
       planOffer: Prisma.DbNull,
       planChanges: { increment: 1 },
       planChangedAt: new Date(),
-      // Mono's verdict was for the old plan; it's worked out again below.
-      affordability: null,
+      // A suggested plan: Mono's verdict was for the old plan, so it's worked out again below.
+      // A staff offer: staff chose this plan for this customer, so it stands as affordable.
+      affordability: accepted ? 'passed' : null,
     },
   });
   await prisma.auditLog.create({
@@ -151,9 +156,14 @@ export async function switchPlan(loanId: string, userId: string, choice: { tenur
       action: 'loan_plan_changed',
       resource: 'loan',
       resourceId: loanId,
-      details: `Customer moved from a ${loan.tenure}-month to a ${tenure}-month plan${'acceptOffer' in choice ? ' (staff offer)' : ''}: ${naira(q.installmentAmount)} per payment.`,
+      details: `Customer ${accepted ? 'accepted the plan staff offered' : 'moved'}: from a ${loan.tenure}-month to a ${tenure}-month plan, ${naira(q.installmentAmount)} per payment.`,
     },
   });
+
+  if (accepted) {
+    await grantOfferedPlan(loan, offer!, q);
+    return { tenure, installmentAmount: q.installmentAmount, numberOfInstallments: q.numberOfInstallments, totalRepayable: q.totalRepayable, granted: true };
+  }
 
   // Ask Mono again, on the account with the most money coming in, against the new plan.
   const best = await prisma.creditCheck.findFirst({
@@ -167,5 +177,52 @@ export async function switchPlan(loanId: string, userId: string, choice: { tenur
     );
   }
 
-  return { tenure, installmentAmount: q.installmentAmount, numberOfInstallments: q.numberOfInstallments, totalRepayable: q.totalRepayable };
+  return { tenure, installmentAmount: q.installmentAmount, numberOfInstallments: q.numberOfInstallments, totalRepayable: q.totalRepayable, granted: false };
+}
+
+/** Staff who decide applications: told at once when a customer accepts their offer. */
+const DECIDERS = ['super_admin', 'finance_admin', 'compliance_officer'] as const;
+
+/**
+ * The customer accepted a staff offer: confirm it to them, and tell the staff (in the app,
+ * by push and by email) that it's accepted and ready to approve. Notices never fail the accept.
+ */
+async function grantOfferedPlan(
+  loan: Awaited<ReturnType<typeof openLoan>>,
+  offer: PlanOffer,
+  q: { installmentAmount: number; totalRepayable: number; repaymentIntervalDays: number }
+) {
+  const every = frequencyOf(q.repaymentIntervalDays).every;
+  const ref = loan.id.slice(0, 8);
+  const customer = await prisma.user.findUnique({ where: { id: loan.userId }, select: { firstName: true, lastName: true } });
+  const name = customer ? `${customer.firstName} ${customer.lastName}`.trim() : 'A customer';
+
+  await enqueueNotification({
+    userId: loan.userId,
+    type: 'plan_accepted',
+    title: 'Your new plan is in place',
+    message: `You're now on the ${offer.tenure}-month plan for your ${loan.bike.name}: ${naira(q.installmentAmount)} every ${every}, ${naira(q.totalRepayable)} in total. Payments start the day you receive your bike.`,
+    channels: ['push'],
+    payload: { loanId: loan.id },
+  }).catch((error) => logger.warn({ error: error.message, loanId: loan.id }, 'Could not queue plan accepted notice'));
+
+  const staff = await prisma.user.findMany({
+    where: { role: { in: [...DECIDERS] }, customerStatus: { not: 'suspended' } },
+    select: { id: true },
+  });
+  // The one who made the offer first; everyone else who decides applications too.
+  const ids = [...new Set([offer.offeredBy, ...staff.map((s) => s.id)])].filter((id) => staff.some((s) => s.id === id));
+  await Promise.all(
+    ids.map((userId) =>
+      enqueueNotification({
+        userId,
+        type: 'plan_offer_accepted',
+        title: `${name} accepted the plan`,
+        message: `${name} accepted the ${offer.tenure}-month plan you offered on application ${ref} (${loan.bike.name}): ${naira(q.installmentAmount)} every ${every}, ${naira(q.totalRepayable)} in total. It's now their plan and the application is ready to approve: open Applications and approve it with the bike's numbers.`,
+        channels: ['push', 'email'],
+        payload: { loanId: loan.id },
+      }).catch((error) => logger.warn({ error: error.message, loanId: loan.id, staffId: userId }, 'Could not tell staff about an accepted plan'))
+    )
+  );
+  logger.info({ loanId: loan.id, staffTold: ids.length }, 'Staff plan offer accepted and granted');
 }

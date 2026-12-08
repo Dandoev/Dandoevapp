@@ -660,3 +660,77 @@ export async function fetchMonoProveCustomer(reference: string): Promise<MonoPro
     method: 'GET',
   });
 }
+
+// ---- Bank statement as a PDF (Mono Connect) ----
+// GET /v2/accounts/{id}/statement?period=lastNmonths&output=pdf starts a job (1–12 months);
+// GET /v2/accounts/{id}/statement/jobs/{jobId} says when it's built and where the PDF is.
+
+export interface MonoStatementPdfJob {
+  jobId: string | null;
+  /** Mono's word for it, upper-cased: BUILDING, COMPLETE, FAILED… */
+  status: string;
+  /** Where Mono put the PDF, once built. */
+  path: string | null;
+}
+
+function readStatementJob(raw: unknown): MonoStatementPdfJob {
+  const r = (raw ?? {}) as { data?: Record<string, unknown>; status?: unknown };
+  const d = (r.data ?? r) as Record<string, any>; // eslint-disable-line @typescript-eslint/no-explicit-any
+  return {
+    jobId: d.id ?? d.job_id ?? d.jobId ?? null,
+    status: String(d.status ?? r.status ?? '').toUpperCase(),
+    path: d.path ?? d.url ?? d.pdf ?? null,
+  };
+}
+
+export async function requestMonoStatementPdf(accountId: string, months = 6): Promise<MonoStatementPdfJob> {
+  const m = Math.min(12, Math.max(1, Math.round(months)));
+  logger.info({ accountId, months: m }, 'Requesting Mono statement PDF');
+  return readStatementJob(await monoFetch<unknown>(`/accounts/${encodeURIComponent(accountId)}/statement?period=last${m}months&output=pdf`));
+}
+
+export async function getMonoStatementPdfJob(accountId: string, jobId: string): Promise<MonoStatementPdfJob> {
+  return readStatementJob(await monoFetch<unknown>(`/accounts/${encodeURIComponent(accountId)}/statement/jobs/${encodeURIComponent(jobId)}`));
+}
+
+/** The PDF itself, fetched with our key so staff never need Mono's link. Only Mono's own hosts. */
+export async function downloadMonoStatementPdf(path: string): Promise<ArrayBuffer> {
+  const url = new URL(path);
+  if (url.protocol !== 'https:' || !/(^|\.)withmono\.com$|(^|\.)mono\.co$|\.amazonaws\.com$/.test(url.hostname)) {
+    throw new Error('Unexpected statement location');
+  }
+  const res = await fetch(url, {
+    headers: url.hostname.endsWith('withmono.com') ? { 'mono-sec-key': await getMonoSecretKey('connect') } : {},
+    signal: AbortSignal.timeout(30_000),
+  });
+  if (!res.ok) throw new Error(`Could not download the statement (HTTP ${res.status})`);
+  return res.arrayBuffer();
+}
+
+// ---- Driver's licence (Mono Lookup v3) ----
+export interface DriversLicenceInput {
+  licenseNumber: string;
+  /** YYYY-MM-DD */
+  dateOfBirth: string;
+  firstName: string;
+  lastName: string;
+}
+
+/** Look up a Nigerian driver's licence (FRSC record) via Mono. Billed per call. null = not found. */
+export async function lookupDriversLicence(input: DriversLicenceInput): Promise<Record<string, unknown> | null> {
+  logger.info({ licenceLast4: input.licenseNumber.slice(-4) }, "Looking up driver's licence via Mono");
+  try {
+    return await monoV1V3Fetch<Record<string, unknown>>('lookup', `${MONO_V3_LOOKUP}/driver_license`, {
+      method: 'POST',
+      body: JSON.stringify({
+        license_number: input.licenseNumber,
+        date_of_birth: input.dateOfBirth,
+        first_name: input.firstName,
+        last_name: input.lastName,
+      }),
+    });
+  } catch (err) {
+    if (err instanceof MonoLookupError && err.status === 404) return null;
+    throw err;
+  }
+}

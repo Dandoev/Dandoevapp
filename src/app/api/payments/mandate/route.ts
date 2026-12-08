@@ -71,7 +71,7 @@ export const POST = withAuth(async (req: NextRequest, ctx: ApiContext) => {
 
   try {
     const appUrl = (process.env.NEXT_PUBLIC_APP_URL || '').replace(/\/+$/, '');
-    const { monoUrl, mandateId } = await initiateMandate({
+    const { monoUrl, mandateId, mandateType } = await initiateMandate({
       reference: row.reference,
       amountLimitNaira: amountLimit,
       startDate,
@@ -81,7 +81,17 @@ export const POST = withAuth(async (req: NextRequest, ctx: ApiContext) => {
       customer: { name: `${user.firstName} ${user.lastName}`.trim(), email: user.email, phone: user.phone, address: user.address, bvn },
     });
     const saved = await prisma.debitMandate.update({ where: { id: row.id }, data: { monoUrl, monoMandateId: mandateId } });
-    log.info({ mandateId: row.id }, 'Direct debit started');
+    // Which kind Mono accepted: Sweep (also covers the customer's other BVN-linked accounts) or,
+    // if Mono refused Sweep, one account only. Staff see it in the audit log.
+    await prisma.auditLog.create({
+      data: {
+        userId, action: 'mandate_started', resource: 'loan', resourceId: loan.id,
+        details: mandateType === 'sweep'
+          ? 'Direct debit started as Mono Sweep: it covers this customer’s other BVN-linked bank accounts too.'
+          : 'Direct debit started on one account only (Mono did not accept Sweep, or Admin → Integrations is set to emandate).',
+      },
+    }).catch(() => null);
+    log.info({ mandateId: row.id, mandateType }, 'Direct debit started');
     return NextResponse.json({ success: true, data: { url: monoUrl, mandate: mandateView(saved) } });
   } catch (err) {
     await prisma.debitMandate.update({ where: { id: row.id }, data: { status: 'failed', message: String((err as Error).message).slice(0, 300) } });

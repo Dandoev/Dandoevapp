@@ -110,15 +110,20 @@ export default function ApplicationStatusScreen() {
 
   /** Move this application to another plan, or accept the plan staff offered. */
   const choosePlan = (body: { tenure: number } | { acceptOffer: true }, what: string) => {
-    Alert.alert('Change your plan?', `${what}. We'll check it again and let you know.`, [
+    const accepting = 'acceptOffer' in body;
+    Alert.alert(
+      accepting ? 'Accept this plan?' : 'Change your plan?',
+      accepting ? `${what}. It becomes your plan straight away.` : `${what}. We'll check it again and let you know.`,
+      [
       { text: 'Cancel', style: 'cancel' },
       {
-        text: 'Change plan',
+        text: accepting ? 'Accept plan' : 'Change plan',
         onPress: async () => {
           setSwitching(true);
           try {
-            await api(`/api/loans/${loan.id}/plan`, { method: 'POST', body });
+            const res = await api<{ message?: string }>(`/api/loans/${loan.id}/plan`, { method: 'POST', body });
             reload();
+            if (accepting && res?.message) Alert.alert('Plan accepted', res.message);
           } catch (e) {
             Alert.alert("Couldn't change your plan", e instanceof Error ? e.message : 'Please try again.');
           } finally {
@@ -126,7 +131,8 @@ export default function ApplicationStatusScreen() {
           }
         },
       },
-    ]);
+      ]
+    );
   };
 
   const openBike = async (bikeId: string) => {

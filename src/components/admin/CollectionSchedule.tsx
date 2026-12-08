@@ -74,7 +74,7 @@ export default function CollectionSchedule({ canEdit }: { canEdit: boolean }) {
 
             {!data.schedulerReady && (
                 <div className="alert alert-warning" style={{ fontSize: 'var(--text-sm)', marginBottom: '1rem' }}>
-                    The automatic run isn&apos;t connected yet: <strong>CRON_SECRET</strong> must be set on the server and in GitHub. Until then use &ldquo;Collect now&rdquo;.
+                    The automatic run isn&apos;t connected yet: <strong>CRON_SECRET</strong> must be set in Admin → Integrations → Scheduled collection (16+ characters) and the same value in GitHub. Until then use &ldquo;Collect now&rdquo;.
                 </div>
             )}
 

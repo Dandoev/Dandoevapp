@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { z } from 'zod';
 import prisma from '@/lib/prisma';
 import { withRoles, type ApiContext } from '@/lib/api-handler';
+import { getSetting } from '@/lib/integration-settings';
 import { getLastRun, getSchedule, lagosClock, saveSchedule, TIME_PATTERN } from '@/lib/daily-ops-schedule';
 
 const bodySchema = z.object({
@@ -11,12 +12,12 @@ const bodySchema = z.object({
 
 /** GET /api/admin/system/schedule: when the daily collection runs, and how the last run went. */
 export const GET = withRoles(['super_admin', 'finance_admin', 'operations_admin'], async () => {
-  const [schedule, lastRun] = await Promise.all([getSchedule(), getLastRun()]);
+  const [schedule, lastRun, secret] = await Promise.all([getSchedule(), getLastRun(), getSetting('CRON_SECRET')]);
   return NextResponse.json({
     schedule,
     lastRun,
     now: lagosClock(),
-    schedulerReady: Boolean(process.env.CRON_SECRET),
+    schedulerReady: (secret?.length ?? 0) >= 16,
   });
 });
 

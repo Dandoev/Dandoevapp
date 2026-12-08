@@ -106,6 +106,16 @@ export const INTEGRATIONS: IntegrationDef[] = [
     purpose: 'Approximate location of sign-ins',
     keys: [{ key: 'IPINFO_TOKEN', label: 'Access token', secret: true }],
   },
+  {
+    provider: 'Scheduled collection',
+    purpose: 'Starts the daily payment collection at the time set in Loan Settings',
+    keys: [{
+      key: 'CRON_SECRET',
+      label: 'Scheduler secret',
+      secret: true,
+      description: 'Any random text of 16 characters or more. Put the same value in GitHub: repository → Settings → Secrets and variables → Actions → CRON_SECRET.',
+    }],
+  },
 ];
 
 const KEY_DEFS = new Map(INTEGRATIONS.flatMap((i) => i.keys.map((k) => [k.key, k] as const)));

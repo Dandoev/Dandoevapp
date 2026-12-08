@@ -18,6 +18,7 @@ import UserAvatar from '@/components/admin/UserAvatar';
 import { ACCOUNT_ACTION_ROLES, canSee, isStaffRole, ROLE_LABEL, type StaffRole } from '@/lib/admin-access';
 import AccountActionModal from '@/components/admin/AccountActionModal';
 import StaffRolesPanel from '@/components/admin/StaffRolesPanel';
+import CompliancePanel from '@/components/admin/CompliancePanel';
 import LoanPlanPanel from '@/components/admin/LoanPlanPanel';
 import GuarantorReview from '@/components/admin/GuarantorReview';
 import ApplicationDetails from '@/components/admin/ApplicationDetails';
@@ -694,7 +695,7 @@ export default function AdminDashboard() {
                                 {activeTab === 'reports' && 'View analytics and reports'}
                                 {activeTab === 'users' && 'Manage customer accounts'}
                                 {activeTab === 'reconciliation' && 'Monitor payment settlements and matching'}
-                                {activeTab === 'compliance' && 'Verify customer identity documents'}
+                                {activeTab === 'compliance' && 'Checks waiting for a person, grouped by customer: BVN, face, address and documents'}
                                 {activeTab === 'deletions' && 'Review customer account deletion requests'}
                                 {activeTab === 'fleet' && 'Last known location of financed bikes'}
                                 {activeTab === 'riders' && 'Confirm customers ride for a delivery or ride-hailing platform'}
@@ -1385,182 +1386,10 @@ export default function AdminDashboard() {
 
                 {/* ========== COMPLIANCE TAB ========== */}
                 {activeTab === 'compliance' && (
-                    <div className="animate-fade-in">
-                        {/* ---- BVN checks needing a person ---- */}
-                        <h3 style={{ fontWeight: 700, marginBottom: '0.25rem' }}>BVN checks needing review ({bvnReviews.length})</h3>
-                        <p style={{ fontSize: 'var(--text-sm)', color: 'var(--gray-500)', marginBottom: '1rem' }}>
-                            The customer entered the correct code, but their details don&apos;t match the BVN record or the BVN is watch-listed.
-                        </p>
-                        <div className="flex flex-col gap-3" style={{ marginBottom: '2rem' }}>
-                            {bvnReviews.length === 0 && <div className="text-center py-6 text-gray-400">No BVN checks waiting.</div>}
-                            {bvnReviews.map((v: any) => (
-                                <div key={v.id} className="card card-elevated" style={{ padding: '1.25rem 1.5rem' }}>
-                                    <div className="flex justify-between items-start" style={{ gap: '1rem', flexWrap: 'wrap' }}>
-                                        <div style={{ fontSize: 'var(--text-sm)' }}>
-                                            <div className="flex items-center" style={{ gap: 8, fontWeight: 700, fontSize: 'var(--text-base)' }}><UserAvatar userId={v.userId ?? v.user?.id} name={`${v.user.firstName} ${v.user.lastName}`} size={32} />{v.user.firstName} {v.user.lastName}</div>
-                                            <div style={{ color: 'var(--gray-500)' }}>{v.user.email} · BVN ending {v.bvnLast4}</div>
-                                            <div style={{ marginTop: '0.5rem' }}>Name on BVN: <strong>{v.bvnFullName || 'Not returned'}</strong> {v.nameMatched === false && <span className="badge badge-danger">No match</span>}</div>
-                                            <div>Date of birth on BVN: <strong>{v.bvnDob || 'Not returned'}</strong> {v.dobMatched === false && <span className="badge badge-danger">No match</span>}</div>
-                                            {v.ninMatched === false && <div><span className="badge badge-danger">NIN does not match BVN</span></div>}
-                                            {v.watchListed && <div><span className="badge badge-danger">BVN is watch-listed</span></div>}
-                                            {v.failureReason && <div style={{ color: 'var(--gray-500)', marginTop: '0.25rem' }}>Reason: {v.failureReason}</div>}
-                                        </div>
-                                        <div className="flex gap-2">
-                                            <button className="btn btn-success btn-sm" onClick={() => {
-                                                if (confirm(`Mark ${v.user.firstName} ${v.user.lastName}'s BVN as verified?`)) reviewBvn(v.id, 'approve');
-                                            }}>Approve</button>
-                                            <button className="btn btn-danger btn-sm" onClick={() => {
-                                                const notes = prompt('Reason for rejecting:');
-                                                if (notes) reviewBvn(v.id, 'reject', notes);
-                                            }}>Reject</button>
-                                        </div>
-                                    </div>
-                                </div>
-                            ))}
-                        </div>
-
-                        {/* ---- Mono address checks needing a person ---- */}
-                        <h3 style={{ fontWeight: 700, marginBottom: '0.25rem' }}>Address checks needing review ({addressReviews.length})</h3>
-                        <p style={{ fontSize: 'var(--text-sm)', color: 'var(--gray-500)', marginBottom: '1rem' }}>
-                            Mono only partly matched the address, or could not verify it against the electricity meter.
-                        </p>
-                        <div className="flex flex-col gap-3" style={{ marginBottom: '2rem' }}>
-                            {addressReviews.length === 0 && <div className="text-center py-6 text-gray-400">No address checks waiting.</div>}
-                            {addressReviews.map((a: any) => (
-                                <div key={a.id} className="card card-elevated" style={{ padding: '1.25rem 1.5rem' }}>
-                                    <div className="flex justify-between items-start" style={{ gap: '1rem', flexWrap: 'wrap' }}>
-                                        <div style={{ fontSize: 'var(--text-sm)', minWidth: 0 }}>
-                                            <div className="flex items-center" style={{ gap: 8, fontWeight: 700, fontSize: 'var(--text-base)' }}><UserAvatar userId={a.userId ?? a.user?.id} name={`${a.user.firstName} ${a.user.lastName}`} size={32} />{a.user.firstName} {a.user.lastName}</div>
-                                            <div style={{ color: 'var(--gray-500)' }}>{a.user.email}{a.user.phone ? ` · ${a.user.phone}` : ''}</div>
-                                            <div style={{ marginTop: '0.5rem' }}>
-                                                {[a.flatNumber && `Flat ${a.flatNumber}`, a.buildingNumber, a.street].filter(Boolean).join(' ')}, {a.city}{a.lga ? `, ${a.lga}` : ''}, {a.state}
-                                            </div>
-                                            {a.landmark && <div style={{ color: 'var(--gray-500)' }}>Landmark: {a.landmark}</div>}
-                                            <div style={{ marginTop: '0.4rem' }}>
-                                                <span className={`badge ${a.status === 'verified' ? 'badge-warning' : 'badge-danger'}`}>
-                                                    {a.status === 'verified' ? 'Partial match' : a.status === 'not_verified' ? 'Not matched' : 'Link expired'}
-                                                </span>
-                                                {a.distanceMeters != null && <span style={{ marginLeft: '0.5rem', color: 'var(--gray-600)' }}>Phone was {Math.round(a.distanceMeters)} m from the address</span>}
-                                            </div>
-                                            {a.agentNotes?.length > 0 && (
-                                                <ul style={{ margin: '0.5rem 0 0 1.25rem', listStyle: 'disc', color: 'var(--gray-700)' }}>
-                                                    {a.agentNotes.map((n: string, i: number) => <li key={i}>{n}</li>)}
-                                                </ul>
-                                            )}
-                                            <div className="flex gap-3" style={{ marginTop: '0.5rem', flexWrap: 'wrap' }}>
-                                                {a.reportUrl && <a href={a.reportUrl} target="_blank" rel="noreferrer" style={{ color: 'var(--primary)', fontWeight: 600 }}>Report</a>}
-                                                {a.agentLatitude != null && a.agentLongitude != null && (
-                                                    <a href={`https://www.google.com/maps?q=${a.agentLatitude},${a.agentLongitude}`} target="_blank" rel="noreferrer" style={{ color: 'var(--primary)', fontWeight: 600 }}>Where the phone was</a>
-                                                )}
-                                            </div>
-                                        </div>
-                                        <div className="flex gap-2" style={{ flexWrap: 'wrap' }}>
-                                            <button className="btn btn-success btn-sm" onClick={() => {
-                                                if (confirm(`Accept ${a.user.firstName}'s address as verified?`)) actOnAddress(a.id, 'approve');
-                                            }}>Accept address</button>
-                                            <button className="btn btn-danger btn-sm" onClick={() => {
-                                                const notes = prompt('Reason (sent to the customer):');
-                                                if (notes) actOnAddress(a.id, 'reject', notes);
-                                            }}>Reject</button>
-                                        </div>
-                                    </div>
-                                </div>
-                            ))}
-                        </div>
-
-                        {/* ---- Automatic face checks (Mono Prove) needing a person ---- */}
-                        <h3 style={{ fontWeight: 700, marginBottom: '0.25rem' }}>Face checks needing review ({smileReviews.length})</h3>
-                        <p style={{ fontSize: 'var(--text-sm)', color: 'var(--gray-500)', marginBottom: '1rem' }}>
-                            The face match was borderline or medium risk, or the NIMC name or date of birth doesn&apos;t match the customer&apos;s profile or BVN. Compare the selfie with the NIMC photo.
-                        </p>
-                        <div className="flex flex-col gap-3" style={{ marginBottom: '2rem' }}>
-                            {smileReviews.length === 0 && <div className="text-center py-6 text-gray-400">No face checks waiting.</div>}
-                            {smileReviews.map((j: any) => (
-                                <div key={j.id} className="card card-elevated" style={{ padding: '1.25rem 1.5rem', display: 'flex', gap: '1.25rem', flexWrap: 'wrap' }}>
-                                    <div style={{ width: 120, height: 140, borderRadius: 'var(--radius-lg)', overflow: 'hidden', background: 'var(--gray-100)', flex: 'none', display: 'grid', placeItems: 'center' }}>
-                                        {j.customer.selfieUrl
-                                            ? <img src={j.customer.selfieUrl} alt="Selfie" style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
-                                            : <span style={{ fontSize: 'var(--text-xs)', color: 'var(--gray-400)' }}>No selfie</span>}
-                                    </div>
-                                    {j.idPhotoUrl && (
-                                        <div style={{ width: 120, height: 140, borderRadius: 'var(--radius-lg)', overflow: 'hidden', background: 'var(--gray-100)', flex: 'none', position: 'relative' }}>
-                                            <img src={j.idPhotoUrl} alt="NIMC photo" style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
-                                            <span style={{ position: 'absolute', bottom: 4, left: 4, fontSize: 10, background: 'rgba(0,0,0,0.6)', color: '#fff', padding: '1px 6px', borderRadius: 6 }}>NIMC</span>
-                                        </div>
-                                    )}
-                                    <div style={{ flex: 1, minWidth: 220, fontSize: 'var(--text-sm)' }}>
-                                        <div style={{ fontWeight: 700, fontSize: 'var(--text-base)' }}>{j.customer.name}</div>
-                                        <div style={{ color: 'var(--gray-500)' }}>{j.customer.email} · {j.idType} ending {j.idNumberLast4}</div>
-                                        <div style={{ marginTop: '0.5rem' }}>Name on NIMC: <strong>{j.nimcFullName || 'Not returned'}</strong> {j.nameMatched === false && <span className="badge badge-danger">Profile mismatch</span>} {j.bvnNameMatched === false && <span className="badge badge-danger">BVN mismatch</span>}</div>
-                                        <div>Name on BVN: <strong>{j.customer.bvnName || '—'}</strong></div>
-                                        <div>Date of birth — NIMC: <strong>{j.nimcDob || '—'}</strong> · BVN: <strong>{j.customer.bvnDob || '—'}</strong> {j.dobMatched === false && <span className="badge badge-danger">Mismatch</span>}</div>
-                                        {j.faceConfidence != null && <div>Face match score: <strong>{j.faceConfidence}</strong>{j.faceThreshold != null && <> (pass mark {j.faceThreshold})</>}</div>}
-                                        <div>Live selfie: {j.livenessPassed ? <span className="badge badge-success">Passed{j.livenessScore != null ? ` (score ${j.livenessScore})` : ''}</span> : <span className="badge badge-danger">Not passed</span>}</div>
-                                        {j.reason && <div style={{ color: 'var(--gray-500)', marginTop: '0.25rem' }}>Mono reason: {String(j.reason).replace(/_/g, ' ')}</div>}
-                                    </div>
-                                    <div className="flex gap-2" style={{ alignItems: 'flex-start' }}>
-                                        <button className="btn btn-success btn-sm" onClick={() => {
-                                            if (confirm(`Approve face check for ${j.customer.name}?`)) reviewSmile(j.id, 'approve');
-                                        }}>Approve</button>
-                                        <button className="btn btn-danger btn-sm" onClick={() => {
-                                            const notes = prompt('Reason for rejecting:');
-                                            if (notes) reviewSmile(j.id, 'reject', notes);
-                                        }}>Reject</button>
-                                    </div>
-                                </div>
-                            ))}
-                        </div>
-
-                        <h3 style={{ fontWeight: 700, marginBottom: '1rem' }}>Identity documents</h3>
-                        <div className="flex flex-col gap-4">
-                            {kycDocs.length === 0 && <div className="text-center py-10 text-gray-400">No pending documents for review.</div>}
-                            {kycDocs.map((doc: any) => (
-                                <div key={doc.id} className="card card-elevated" style={{ padding: '1.5rem', display: 'flex', gap: '1.5rem' }}>
-                                    <div style={{ width: '200px', height: '140px', background: 'var(--gray-100)', borderRadius: 'var(--radius-lg)', overflow: 'hidden' }}>
-                                        <img src={doc.fileUrl} alt="KYC Document" style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
-                                    </div>
-                                    <div style={{ flex: 1 }}>
-                                        <div className="flex justify-between items-start">
-                                            <div>
-                                                <h4 style={{ fontWeight: 700 }}>{capitalize(doc.type.replace(/_/g, ' '))}</h4>
-                                                <p style={{ fontSize: 'var(--text-sm)', color: 'var(--gray-500)' }}>
-                                                    <span className="flex items-center" style={{ gap: 6 }}><UserAvatar userId={doc.userId ?? doc.user?.id} name={`${doc.user.firstName} ${doc.user.lastName}`} size={24} />{doc.user.firstName} {doc.user.lastName} ({doc.user.email})</span>
-                                                </p>
-                                            </div>
-                                            <div className="flex gap-2">
-                                                <button 
-                                                    onClick={async () => {
-                                                        const res = await fetch(`/api/admin/kyc/${doc.id}`, {
-                                                            method: 'PATCH',
-                                                            headers: { 'Content-Type': 'application/json' },
-                                                            body: JSON.stringify({ status: 'verified' })
-                                                        });
-                                                        if (res.ok) fetchKycDocs();
-                                                    }}
-                                                    className="btn btn-success btn-sm">Verified</button>
-                                                <button 
-                                                    onClick={async () => {
-                                                        const reason = prompt('Rejection reason:');
-                                                        if (reason) {
-                                                            await fetch(`/api/admin/kyc/${doc.id}`, {
-                                                                method: 'PATCH',
-                                                                headers: { 'Content-Type': 'application/json' },
-                                                                body: JSON.stringify({ status: 'rejected', rejectionReason: reason })
-                                                            });
-                                                            fetchKycDocs();
-                                                        }
-                                                    }}
-                                                    className="btn btn-danger btn-sm">Reject</button>
-                                            </div>
-                                        </div>
-                                        <div style={{ marginTop: '1rem' }}>
-                                            <a href={doc.fileUrl} target="_blank" className="btn btn-ghost btn-sm">View Full Document</a>
-                                        </div>
-                                    </div>
-                                </div>
-                            ))}
-                        </div>
-                    </div>
+                    // Grouped by customer: everything waiting for a person, in one card each.
+                    <CompliancePanel
+                        bvn={bvnReviews} address={addressReviews} face={smileReviews} docs={kycDocs}
+                        onBvn={reviewBvn} onAddress={actOnAddress} onFace={reviewSmile} onDocsChanged={fetchKycDocs} />
                 )}
 
                 {/* ========== SALES & RECEIPTS TAB ========== */}

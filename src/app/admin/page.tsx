@@ -5,7 +5,7 @@ import type { ReactNode } from 'react';
 import Link from 'next/link';
 import { formatNaira, formatDate, capitalize, getStatusColor, timeAgo } from '@/lib/utils';
 import { APP_NAME } from '@/lib/constants';
-import { Landmark, LayoutDashboard, ClipboardList, Bike, Wallet, AlertTriangle, TrendingUp, Users, Zap, X, Menu, XCircle, Mail, Scale, MessageSquare, UserCheck, Lock, Calendar, CheckCircle, Clock, BarChart2, Star, UserX, MapPin, KeyRound, Bell } from 'lucide-react';
+import { Landmark, LayoutDashboard, ClipboardList, Bike, Wallet, AlertTriangle, TrendingUp, Users, Zap, X, Menu, XCircle, Mail, Scale, MessageSquare, UserCheck, Lock, Calendar, CheckCircle, Clock, BarChart2, PiggyBank, UserX, MapPin, KeyRound, Bell } from 'lucide-react';
 import BikeModal from '@/components/admin/BikeModal';
 import NotificationsPanel from '@/components/admin/NotificationsPanel';
 import { CreditChecksPanel } from '@/components/admin/CreditCheckPanel';
@@ -18,6 +18,7 @@ import UserAvatar from '@/components/admin/UserAvatar';
 import { ACCOUNT_ACTION_ROLES, canSee, isStaffRole, ROLE_LABEL, type StaffRole } from '@/lib/admin-access';
 import AccountActionModal from '@/components/admin/AccountActionModal';
 import StaffRolesPanel from '@/components/admin/StaffRolesPanel';
+import CompliancePanel from '@/components/admin/CompliancePanel';
 import LoanPlanPanel from '@/components/admin/LoanPlanPanel';
 import GuarantorReview from '@/components/admin/GuarantorReview';
 import ApplicationDetails from '@/components/admin/ApplicationDetails';
@@ -37,10 +38,12 @@ type Tab = 'bank-accounts' | 'overview' | 'applications' | 'bikes' | 'payments' 
 const APP_FILTERS = [
     { label: 'All', statuses: null },
     { label: 'Waiting', statuses: ['pending', 'under_review'] },
+    // Waiting, and the customer accepted a plan staff offered: ready to approve.
+    { label: 'Offer accepted', statuses: ['pending', 'under_review'], accepted: true },
     { label: 'Approved', statuses: ['approved', 'active'] },
     { label: 'Rejected', statuses: ['rejected'] },
     { label: 'Closed', statuses: ['completed', 'defaulted'] },
-] as const satisfies readonly { label: string; statuses: readonly string[] | null }[];
+] as const satisfies readonly { label: string; statuses: readonly string[] | null; accepted?: boolean }[];
 
 /** How long since a month, in plain words: "2 years 3 months", "5 months", "under a month". */
 function workedFor(iso: string): string {
@@ -80,9 +83,12 @@ export default function AdminDashboard() {
     // Reset KYC / delete account on a customer (super admin and logistics admin).
     const [accountAction, setAccountAction] = useState<{ userId: string; action: 'reset_kyc' | 'delete' } | null>(null);
     const [monoUser, setMonoUser] = useState<{ id: string; name: string } | null>(null);
+    // Dashboard → Recent Activity: rows shown ("View more" adds 20).
+    const [activityShown, setActivityShown] = useState(10);
     const visibleLoans = (() => {
         const f = APP_FILTERS.find(x => x.label === appFilter);
-        return f?.statuses ? loans.filter(l => (f.statuses as readonly string[]).includes(l.status)) : loans;
+        const byStatus = f?.statuses ? loans.filter(l => (f.statuses as readonly string[]).includes(l.status)) : loans;
+        return f && 'accepted' in f && f.accepted ? byStatus.filter(l => !!l.offerAccepted) : byStatus;
     })();
     const [orders, setOrders] = useState<any[]>([]);
     const [bikes, setBikes] = useState<any[]>([]);
@@ -193,6 +199,18 @@ export default function AdminDashboard() {
         } finally {
             setRiderBusyId(null);
         }
+    };
+
+    /** Delete a platform nobody has used; one in use is refused (switch it off instead). */
+    const deletePlatform = async (p: { id: string; name: string; totalVerifications?: number }) => {
+        if (p.totalVerifications) {
+            alert(`${p.name} can't be deleted: ${p.totalVerifications} rider verification${p.totalVerifications === 1 ? ' uses' : 's use'} it, and their history would be lost. Switch it off instead: it's then hidden from new applicants.`);
+            return;
+        }
+        if (!confirm(`Delete ${p.name}? Riders won't be able to choose it any more.`)) return;
+        const res = await fetch(`/api/admin/rider-platforms/${p.id}`, { method: 'DELETE' });
+        if (!res.ok) { const d = await res.json().catch(() => ({})); alert(d.error || 'Could not delete the platform'); return; }
+        fetchRiderPlatforms();
     };
 
     const savePlatform = async (id: string | null, body: Record<string, unknown>) => {
@@ -677,7 +695,7 @@ export default function AdminDashboard() {
                                 {activeTab === 'reports' && 'View analytics and reports'}
                                 {activeTab === 'users' && 'Manage customer accounts'}
                                 {activeTab === 'reconciliation' && 'Monitor payment settlements and matching'}
-                                {activeTab === 'compliance' && 'Verify customer identity documents'}
+                                {activeTab === 'compliance' && 'Checks waiting for a person, grouped by customer: BVN, face, address and documents'}
                                 {activeTab === 'deletions' && 'Review customer account deletion requests'}
                                 {activeTab === 'fleet' && 'Last known location of financed bikes'}
                                 {activeTab === 'riders' && 'Confirm customers ride for a delivery or ride-hailing platform'}
@@ -776,7 +794,7 @@ export default function AdminDashboard() {
                                         <tr><th>User</th><th>Action</th><th>Details</th><th>Time</th></tr>
                                     </thead>
                                     <tbody>
-                                        {auditLogs.slice(0, 10).map(log => (
+                                        {auditLogs.slice(0, activityShown).map(log => (
                                             <tr key={log.id}>
                                                 <td style={{ fontWeight: 600 }}>{log.user?.firstName} {log.user?.lastName}</td>
                                                 <td><span className="badge badge-primary">{log.action.replace(/_/g, ' ')}</span></td>
@@ -784,9 +802,21 @@ export default function AdminDashboard() {
                                                 <td style={{ whiteSpace: 'nowrap' }}>{timeAgo(log.createdAt)}</td>
                                             </tr>
                                         ))}
+                                        {auditLogs.length === 0 && <tr><td colSpan={4} style={{ color: 'var(--gray-500)', padding: '1.25rem' }}>No activity yet.</td></tr>}
                                     </tbody>
                                 </table>
                             </div>
+                            {auditLogs.length > 0 && (
+                                <div className="flex items-center justify-between" style={{ padding: 'var(--space-4) var(--space-6)', borderTop: '1px solid var(--gray-100)', gap: '0.75rem', flexWrap: 'wrap' }}>
+                                    <span style={{ fontSize: 'var(--text-sm)', color: 'var(--gray-500)' }}>Showing {Math.min(activityShown, auditLogs.length)} of {auditLogs.length}</span>
+                                    <div className="flex" style={{ gap: '0.5rem' }}>
+                                        {activityShown > 10 && <button className="btn btn-sm btn-ghost" onClick={() => setActivityShown(10)}>Show less</button>}
+                                        {activityShown < auditLogs.length
+                                            ? <button className="btn btn-sm btn-outline" onClick={() => setActivityShown((n) => n + 20)}>View more</button>
+                                            : staff && allowed(staff, 'activity') && <button className="btn btn-sm btn-outline" onClick={() => setActiveTab('activity')}>Open all audit logs</button>}
+                                    </div>
+                                </div>
+                            )}
                         </div>
                     </div>
                 )}
@@ -837,7 +867,8 @@ export default function AdminDashboard() {
                     <div className="animate-fade-in">
                         <div className="flex gap-2" style={{ marginBottom: '1.5rem', flexWrap: 'wrap' }}>
                             {APP_FILTERS.map(f => {
-                                const count = f.statuses ? loans.filter(l => (f.statuses as readonly string[]).includes(l.status)).length : loans.length;
+                                const inStatus = f.statuses ? loans.filter(l => (f.statuses as readonly string[]).includes(l.status)) : loans;
+                                const count = 'accepted' in f && f.accepted ? inStatus.filter(l => !!l.offerAccepted).length : inStatus.length;
                                 const on = appFilter === f.label;
                                 return (
                                     <button key={f.label} className="btn btn-sm" onClick={() => setAppFilter(f.label)} style={{
@@ -874,6 +905,9 @@ export default function AdminDashboard() {
                                             </div>
                                         </div>
                                         <div className="flex items-center gap-3">
+                                            {loan.offerAccepted && ['pending', 'under_review'].includes(loan.status) && (
+                                                <span className="badge badge-success" title={`Accepted ${new Date(loan.offerAccepted.at).toLocaleString('en-NG')}`}>✓ Accepted your plan · ready to approve</span>
+                                            )}
                                             <span className={`badge ${getStatusColor(loan.status)}`}>{capitalize(loan.status)}</span>
                                             <span style={{ fontSize: 'var(--text-sm)', color: 'var(--primary)', fontWeight: 600, whiteSpace: 'nowrap' }}>{openLoans.has(loan.id) ? '▴ Hide details' : '▾ Show details'}</span>
                                         </div>
@@ -1025,7 +1059,18 @@ export default function AdminDashboard() {
                                             </td>
                                             <td>{bike.category || 'N/A'}</td>
                                             <td style={{ fontWeight: 600 }}>{formatNaira(bike.price)}</td>
-                                            <td>{bike.stockQuantity}</td>
+                                            <td>
+                                                <div style={{ fontWeight: 600 }}>{bike.stockQuantity} available</div>
+                                                {/* What is holding the rest: unpaid orders and payment-plan applications reserve bikes. */}
+                                                {bike.held && (bike.held.unpaidOrderBikes || bike.held.applicationsUnderReview || bike.held.approvedAwaitingHandover) ? (
+                                                    <div style={{ fontSize: 'var(--text-xs)', color: 'var(--gray-500)', lineHeight: 1.5 }}>
+                                                        Reserved:
+                                                        {bike.held.unpaidOrderBikes ? <div>{bike.held.unpaidOrderBikes} by unpaid order{bike.held.unpaidOrders === 1 ? '' : 's'}</div> : null}
+                                                        {bike.held.applicationsUnderReview ? <div>{bike.held.applicationsUnderReview} by application{bike.held.applicationsUnderReview === 1 ? '' : 's'} under review</div> : null}
+                                                        {bike.held.approvedAwaitingHandover ? <div>{bike.held.approvedAwaitingHandover} approved, awaiting handover</div> : null}
+                                                    </div>
+                                                ) : null}
+                                            </td>
                                             <td><span className={`badge ${getStatusColor(bike.availability)}`}>{capitalize(bike.availability.replace(/_/g, ' '))}</span></td>
                                             <td>{bike.bnplEligible ? <span className="badge badge-success">Yes</span> : <span className="badge badge-default">No</span>}</td>
                                             <td>
@@ -1172,21 +1217,32 @@ export default function AdminDashboard() {
                             <div className="card card-elevated" style={{ padding: 'var(--space-6)', borderRadius: 'var(--radius-2xl)' }}>
                                 <h3 style={{ fontWeight: 700, marginBottom: '1.5rem' }}>Key Metrics</h3>
                                 <div className="flex flex-col gap-4">
-                                    {[
-                                        { label: 'Average Loan Size', value: formatNaira(637500), icon: <Wallet size={16} /> },
-                                        { label: 'Average Tenure', value: '10.5 months', icon: <Calendar size={16} /> },
-                                        { label: 'Approval Rate', value: '78%', icon: <CheckCircle size={16} /> },
-                                        { label: 'On-Time Payment Rate', value: '92.3%', icon: <Clock size={16} /> },
-                                        { label: 'Average Risk Score', value: '74/100', icon: <BarChart2 size={16} /> },
-                                        { label: 'Customer Satisfaction', value: '4.6/5.0', icon: <Star size={16} /> },
-                                    ].map(m => (
-                                        <div key={m.label} className="flex items-center justify-between" style={{ padding: '0.75rem', background: 'var(--gray-50)', borderRadius: 'var(--radius-lg)' }}>
-                                            <span className="flex items-center gap-2" style={{ fontSize: 'var(--text-sm)' }}>
-                                                <span style={{ color: 'var(--primary)' }}>{m.icon}</span> {m.label}
-                                            </span>
-                                            <span style={{ fontWeight: 700 }}>{m.value}</span>
-                                        </div>
-                                    ))}
+                                    {(() => {
+                                        // From /api/admin/stats: worked out from the records. "—" = not enough data yet.
+                                        const m = adminStats?.metrics;
+                                        const dash = '—';
+                                        const SAVING_TYPES: Record<string, string> = { daily: 'daily', weekly: 'weekly', monthly: 'monthly', custom: 'custom' };
+                                        const types = m?.savings?.byType ? Object.entries(m.savings.byType as Record<string, number>).map(([k, n]) => `${n} ${SAVING_TYPES[k] ?? k}`).join(', ') : '';
+                                        const rows: { label: string; value: string; hint?: string; icon: ReactNode }[] = [
+                                            { label: 'Average Loan Size', value: m?.averageLoanSize != null ? formatNaira(m.averageLoanSize) : dash, hint: 'Approved, running, finished and defaulted plans', icon: <Wallet size={16} /> },
+                                            { label: 'Average Tenure', value: m?.averageTenureMonths != null ? `${m.averageTenureMonths} months` : dash, icon: <Calendar size={16} /> },
+                                            { label: 'Approval Rate', value: m?.approvalRatePercent != null ? `${m.approvalRatePercent}%` : dash, hint: m ? `Of ${m.decidedApplications} decided applications` : undefined, icon: <CheckCircle size={16} /> },
+                                            { label: 'On-Time Payment Rate', value: m?.onTimePaymentPercent != null ? `${m.onTimePaymentPercent}%` : dash, hint: m ? `Of ${m.paymentsDue} payments due so far` : undefined, icon: <Clock size={16} /> },
+                                            { label: 'Average Risk Score', value: m?.averageRiskScore != null ? `${m.averageRiskScore}/100` : dash, icon: <BarChart2 size={16} /> },
+                                            { label: 'Optional Savings Plans', value: m?.savings ? `${m.savings.applicationsWithPlan} of ${m.savings.applications}${m.savings.percentOfApplications != null ? ` (${m.savings.percentOfApplications}%)` : ''}` : dash, hint: types ? `Applications that chose one: ${types}` : 'Applications that chose a savings plan', icon: <PiggyBank size={16} /> },
+                                            { label: 'Planned Savings / Month', value: m?.savings ? formatNaira(m.savings.plannedMonthly) : dash, hint: 'On open and running plans', icon: <PiggyBank size={16} /> },
+                                            { label: 'Savings Held (locked)', value: m?.savings ? formatNaira(m.savings.lockedTotal) : dash, hint: m?.savings ? `${m.savings.customersSaving} customers saving` : undefined, icon: <Lock size={16} /> },
+                                        ];
+                                        return rows.map(r => (
+                                            <div key={r.label} className="flex items-center justify-between" style={{ padding: '0.75rem', background: 'var(--gray-50)', borderRadius: 'var(--radius-lg)' }}>
+                                                <span className="flex items-center gap-2" style={{ fontSize: 'var(--text-sm)' }}>
+                                                    <span style={{ color: 'var(--primary)' }}>{r.icon}</span>
+                                                    <span>{r.label}{r.hint ? <span style={{ display: 'block', fontSize: 'var(--text-xs)', color: 'var(--gray-500)' }}>{r.hint}</span> : null}</span>
+                                                </span>
+                                                <span style={{ fontWeight: 700 }}>{r.value}</span>
+                                            </div>
+                                        ));
+                                    })()}
                                 </div>
                             </div>
                         </div>
@@ -1330,182 +1386,10 @@ export default function AdminDashboard() {
 
                 {/* ========== COMPLIANCE TAB ========== */}
                 {activeTab === 'compliance' && (
-                    <div className="animate-fade-in">
-                        {/* ---- BVN checks needing a person ---- */}
-                        <h3 style={{ fontWeight: 700, marginBottom: '0.25rem' }}>BVN checks needing review ({bvnReviews.length})</h3>
-                        <p style={{ fontSize: 'var(--text-sm)', color: 'var(--gray-500)', marginBottom: '1rem' }}>
-                            The customer entered the correct code, but their details don&apos;t match the BVN record or the BVN is watch-listed.
-                        </p>
-                        <div className="flex flex-col gap-3" style={{ marginBottom: '2rem' }}>
-                            {bvnReviews.length === 0 && <div className="text-center py-6 text-gray-400">No BVN checks waiting.</div>}
-                            {bvnReviews.map((v: any) => (
-                                <div key={v.id} className="card card-elevated" style={{ padding: '1.25rem 1.5rem' }}>
-                                    <div className="flex justify-between items-start" style={{ gap: '1rem', flexWrap: 'wrap' }}>
-                                        <div style={{ fontSize: 'var(--text-sm)' }}>
-                                            <div className="flex items-center" style={{ gap: 8, fontWeight: 700, fontSize: 'var(--text-base)' }}><UserAvatar userId={v.userId ?? v.user?.id} name={`${v.user.firstName} ${v.user.lastName}`} size={32} />{v.user.firstName} {v.user.lastName}</div>
-                                            <div style={{ color: 'var(--gray-500)' }}>{v.user.email} · BVN ending {v.bvnLast4}</div>
-                                            <div style={{ marginTop: '0.5rem' }}>Name on BVN: <strong>{v.bvnFullName || 'Not returned'}</strong> {v.nameMatched === false && <span className="badge badge-danger">No match</span>}</div>
-                                            <div>Date of birth on BVN: <strong>{v.bvnDob || 'Not returned'}</strong> {v.dobMatched === false && <span className="badge badge-danger">No match</span>}</div>
-                                            {v.ninMatched === false && <div><span className="badge badge-danger">NIN does not match BVN</span></div>}
-                                            {v.watchListed && <div><span className="badge badge-danger">BVN is watch-listed</span></div>}
-                                            {v.failureReason && <div style={{ color: 'var(--gray-500)', marginTop: '0.25rem' }}>Reason: {v.failureReason}</div>}
-                                        </div>
-                                        <div className="flex gap-2">
-                                            <button className="btn btn-success btn-sm" onClick={() => {
-                                                if (confirm(`Mark ${v.user.firstName} ${v.user.lastName}'s BVN as verified?`)) reviewBvn(v.id, 'approve');
-                                            }}>Approve</button>
-                                            <button className="btn btn-danger btn-sm" onClick={() => {
-                                                const notes = prompt('Reason for rejecting:');
-                                                if (notes) reviewBvn(v.id, 'reject', notes);
-                                            }}>Reject</button>
-                                        </div>
-                                    </div>
-                                </div>
-                            ))}
-                        </div>
-
-                        {/* ---- Mono address checks needing a person ---- */}
-                        <h3 style={{ fontWeight: 700, marginBottom: '0.25rem' }}>Address checks needing review ({addressReviews.length})</h3>
-                        <p style={{ fontSize: 'var(--text-sm)', color: 'var(--gray-500)', marginBottom: '1rem' }}>
-                            Mono only partly matched the address, or could not verify it against the electricity meter.
-                        </p>
-                        <div className="flex flex-col gap-3" style={{ marginBottom: '2rem' }}>
-                            {addressReviews.length === 0 && <div className="text-center py-6 text-gray-400">No address checks waiting.</div>}
-                            {addressReviews.map((a: any) => (
-                                <div key={a.id} className="card card-elevated" style={{ padding: '1.25rem 1.5rem' }}>
-                                    <div className="flex justify-between items-start" style={{ gap: '1rem', flexWrap: 'wrap' }}>
-                                        <div style={{ fontSize: 'var(--text-sm)', minWidth: 0 }}>
-                                            <div className="flex items-center" style={{ gap: 8, fontWeight: 700, fontSize: 'var(--text-base)' }}><UserAvatar userId={a.userId ?? a.user?.id} name={`${a.user.firstName} ${a.user.lastName}`} size={32} />{a.user.firstName} {a.user.lastName}</div>
-                                            <div style={{ color: 'var(--gray-500)' }}>{a.user.email}{a.user.phone ? ` · ${a.user.phone}` : ''}</div>
-                                            <div style={{ marginTop: '0.5rem' }}>
-                                                {[a.flatNumber && `Flat ${a.flatNumber}`, a.buildingNumber, a.street].filter(Boolean).join(' ')}, {a.city}{a.lga ? `, ${a.lga}` : ''}, {a.state}
-                                            </div>
-                                            {a.landmark && <div style={{ color: 'var(--gray-500)' }}>Landmark: {a.landmark}</div>}
-                                            <div style={{ marginTop: '0.4rem' }}>
-                                                <span className={`badge ${a.status === 'verified' ? 'badge-warning' : 'badge-danger'}`}>
-                                                    {a.status === 'verified' ? 'Partial match' : a.status === 'not_verified' ? 'Not matched' : 'Link expired'}
-                                                </span>
-                                                {a.distanceMeters != null && <span style={{ marginLeft: '0.5rem', color: 'var(--gray-600)' }}>Phone was {Math.round(a.distanceMeters)} m from the address</span>}
-                                            </div>
-                                            {a.agentNotes?.length > 0 && (
-                                                <ul style={{ margin: '0.5rem 0 0 1.25rem', listStyle: 'disc', color: 'var(--gray-700)' }}>
-                                                    {a.agentNotes.map((n: string, i: number) => <li key={i}>{n}</li>)}
-                                                </ul>
-                                            )}
-                                            <div className="flex gap-3" style={{ marginTop: '0.5rem', flexWrap: 'wrap' }}>
-                                                {a.reportUrl && <a href={a.reportUrl} target="_blank" rel="noreferrer" style={{ color: 'var(--primary)', fontWeight: 600 }}>Report</a>}
-                                                {a.agentLatitude != null && a.agentLongitude != null && (
-                                                    <a href={`https://www.google.com/maps?q=${a.agentLatitude},${a.agentLongitude}`} target="_blank" rel="noreferrer" style={{ color: 'var(--primary)', fontWeight: 600 }}>Where the phone was</a>
-                                                )}
-                                            </div>
-                                        </div>
-                                        <div className="flex gap-2" style={{ flexWrap: 'wrap' }}>
-                                            <button className="btn btn-success btn-sm" onClick={() => {
-                                                if (confirm(`Accept ${a.user.firstName}'s address as verified?`)) actOnAddress(a.id, 'approve');
-                                            }}>Accept address</button>
-                                            <button className="btn btn-danger btn-sm" onClick={() => {
-                                                const notes = prompt('Reason (sent to the customer):');
-                                                if (notes) actOnAddress(a.id, 'reject', notes);
-                                            }}>Reject</button>
-                                        </div>
-                                    </div>
-                                </div>
-                            ))}
-                        </div>
-
-                        {/* ---- Automatic face checks (Mono Prove) needing a person ---- */}
-                        <h3 style={{ fontWeight: 700, marginBottom: '0.25rem' }}>Face checks needing review ({smileReviews.length})</h3>
-                        <p style={{ fontSize: 'var(--text-sm)', color: 'var(--gray-500)', marginBottom: '1rem' }}>
-                            The face match was borderline or medium risk, or the NIMC name or date of birth doesn&apos;t match the customer&apos;s profile or BVN. Compare the selfie with the NIMC photo.
-                        </p>
-                        <div className="flex flex-col gap-3" style={{ marginBottom: '2rem' }}>
-                            {smileReviews.length === 0 && <div className="text-center py-6 text-gray-400">No face checks waiting.</div>}
-                            {smileReviews.map((j: any) => (
-                                <div key={j.id} className="card card-elevated" style={{ padding: '1.25rem 1.5rem', display: 'flex', gap: '1.25rem', flexWrap: 'wrap' }}>
-                                    <div style={{ width: 120, height: 140, borderRadius: 'var(--radius-lg)', overflow: 'hidden', background: 'var(--gray-100)', flex: 'none', display: 'grid', placeItems: 'center' }}>
-                                        {j.customer.selfieUrl
-                                            ? <img src={j.customer.selfieUrl} alt="Selfie" style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
-                                            : <span style={{ fontSize: 'var(--text-xs)', color: 'var(--gray-400)' }}>No selfie</span>}
-                                    </div>
-                                    {j.idPhotoUrl && (
-                                        <div style={{ width: 120, height: 140, borderRadius: 'var(--radius-lg)', overflow: 'hidden', background: 'var(--gray-100)', flex: 'none', position: 'relative' }}>
-                                            <img src={j.idPhotoUrl} alt="NIMC photo" style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
-                                            <span style={{ position: 'absolute', bottom: 4, left: 4, fontSize: 10, background: 'rgba(0,0,0,0.6)', color: '#fff', padding: '1px 6px', borderRadius: 6 }}>NIMC</span>
-                                        </div>
-                                    )}
-                                    <div style={{ flex: 1, minWidth: 220, fontSize: 'var(--text-sm)' }}>
-                                        <div style={{ fontWeight: 700, fontSize: 'var(--text-base)' }}>{j.customer.name}</div>
-                                        <div style={{ color: 'var(--gray-500)' }}>{j.customer.email} · {j.idType} ending {j.idNumberLast4}</div>
-                                        <div style={{ marginTop: '0.5rem' }}>Name on NIMC: <strong>{j.nimcFullName || 'Not returned'}</strong> {j.nameMatched === false && <span className="badge badge-danger">Profile mismatch</span>} {j.bvnNameMatched === false && <span className="badge badge-danger">BVN mismatch</span>}</div>
-                                        <div>Name on BVN: <strong>{j.customer.bvnName || '—'}</strong></div>
-                                        <div>Date of birth — NIMC: <strong>{j.nimcDob || '—'}</strong> · BVN: <strong>{j.customer.bvnDob || '—'}</strong> {j.dobMatched === false && <span className="badge badge-danger">Mismatch</span>}</div>
-                                        {j.faceConfidence != null && <div>Face match score: <strong>{j.faceConfidence}</strong>{j.faceThreshold != null && <> (pass mark {j.faceThreshold})</>}</div>}
-                                        <div>Live selfie: {j.livenessPassed ? <span className="badge badge-success">Passed{j.livenessScore != null ? ` (score ${j.livenessScore})` : ''}</span> : <span className="badge badge-danger">Not passed</span>}</div>
-                                        {j.reason && <div style={{ color: 'var(--gray-500)', marginTop: '0.25rem' }}>Mono reason: {String(j.reason).replace(/_/g, ' ')}</div>}
-                                    </div>
-                                    <div className="flex gap-2" style={{ alignItems: 'flex-start' }}>
-                                        <button className="btn btn-success btn-sm" onClick={() => {
-                                            if (confirm(`Approve face check for ${j.customer.name}?`)) reviewSmile(j.id, 'approve');
-                                        }}>Approve</button>
-                                        <button className="btn btn-danger btn-sm" onClick={() => {
-                                            const notes = prompt('Reason for rejecting:');
-                                            if (notes) reviewSmile(j.id, 'reject', notes);
-                                        }}>Reject</button>
-                                    </div>
-                                </div>
-                            ))}
-                        </div>
-
-                        <h3 style={{ fontWeight: 700, marginBottom: '1rem' }}>Identity documents</h3>
-                        <div className="flex flex-col gap-4">
-                            {kycDocs.length === 0 && <div className="text-center py-10 text-gray-400">No pending documents for review.</div>}
-                            {kycDocs.map((doc: any) => (
-                                <div key={doc.id} className="card card-elevated" style={{ padding: '1.5rem', display: 'flex', gap: '1.5rem' }}>
-                                    <div style={{ width: '200px', height: '140px', background: 'var(--gray-100)', borderRadius: 'var(--radius-lg)', overflow: 'hidden' }}>
-                                        <img src={doc.fileUrl} alt="KYC Document" style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
-                                    </div>
-                                    <div style={{ flex: 1 }}>
-                                        <div className="flex justify-between items-start">
-                                            <div>
-                                                <h4 style={{ fontWeight: 700 }}>{capitalize(doc.type.replace(/_/g, ' '))}</h4>
-                                                <p style={{ fontSize: 'var(--text-sm)', color: 'var(--gray-500)' }}>
-                                                    <span className="flex items-center" style={{ gap: 6 }}><UserAvatar userId={doc.userId ?? doc.user?.id} name={`${doc.user.firstName} ${doc.user.lastName}`} size={24} />{doc.user.firstName} {doc.user.lastName} ({doc.user.email})</span>
-                                                </p>
-                                            </div>
-                                            <div className="flex gap-2">
-                                                <button 
-                                                    onClick={async () => {
-                                                        const res = await fetch(`/api/admin/kyc/${doc.id}`, {
-                                                            method: 'PATCH',
-                                                            headers: { 'Content-Type': 'application/json' },
-                                                            body: JSON.stringify({ status: 'verified' })
-                                                        });
-                                                        if (res.ok) fetchKycDocs();
-                                                    }}
-                                                    className="btn btn-success btn-sm">Verified</button>
-                                                <button 
-                                                    onClick={async () => {
-                                                        const reason = prompt('Rejection reason:');
-                                                        if (reason) {
-                                                            await fetch(`/api/admin/kyc/${doc.id}`, {
-                                                                method: 'PATCH',
-                                                                headers: { 'Content-Type': 'application/json' },
-                                                                body: JSON.stringify({ status: 'rejected', rejectionReason: reason })
-                                                            });
-                                                            fetchKycDocs();
-                                                        }
-                                                    }}
-                                                    className="btn btn-danger btn-sm">Reject</button>
-                                            </div>
-                                        </div>
-                                        <div style={{ marginTop: '1rem' }}>
-                                            <a href={doc.fileUrl} target="_blank" className="btn btn-ghost btn-sm">View Full Document</a>
-                                        </div>
-                                    </div>
-                                </div>
-                            ))}
-                        </div>
-                    </div>
+                    // Grouped by customer: everything waiting for a person, in one card each.
+                    <CompliancePanel
+                        bvn={bvnReviews} address={addressReviews} face={smileReviews} docs={kycDocs}
+                        onBvn={reviewBvn} onAddress={actOnAddress} onFace={reviewSmile} onDocsChanged={fetchKycDocs} />
                 )}
 
                 {/* ========== SALES & RECEIPTS TAB ========== */}
@@ -1829,9 +1713,9 @@ export default function AdminDashboard() {
                         <p style={{ fontSize: 'var(--text-sm)', color: 'var(--gray-500)', marginBottom: '1rem' }}>Platforms shown in the &quot;I ride for…&quot; list. Switch one off to hide it from new applicants.</p>
                         <div className="table-container" style={{ borderRadius: 'var(--radius-2xl)', marginBottom: '1rem' }}>
                             <table className="table">
-                                <thead><tr><th>Platform</th><th>Rider ID</th><th>Verified riders</th><th>Direct check</th><th>Shown to riders</th></tr></thead>
+                                <thead><tr><th>Platform</th><th>Rider ID</th><th>Verified riders</th><th>Direct check</th><th>Shown to riders</th><th></th></tr></thead>
                                 <tbody>
-                                    {riderPlatforms.length === 0 && <tr><td colSpan={5} className="text-center text-gray-400" style={{ padding: '1.5rem' }}>No platforms yet. Add the first one below.</td></tr>}
+                                    {riderPlatforms.length === 0 && <tr><td colSpan={6} className="text-center text-gray-400" style={{ padding: '1.5rem' }}>No platforms yet. Add the first one below.</td></tr>}
                                     {riderPlatforms.map((p: any) => (
                                         <tr key={p.id}>
                                             <td style={{ fontWeight: 600 }}>{p.name}</td>
@@ -1845,6 +1729,10 @@ export default function AdminDashboard() {
                                                 <button className={`btn btn-sm ${p.active ? 'btn-success' : 'btn-ghost'}`} onClick={() => savePlatform(p.id, { active: !p.active })}>
                                                     {p.active ? 'On' : 'Off'}
                                                 </button>
+                                            </td>
+                                            <td>
+                                                <button className="btn btn-sm btn-ghost" style={{ color: 'var(--danger)' }} onClick={() => deletePlatform(p)}
+                                                    title={p.totalVerifications ? 'In use by rider verifications: switch it off instead' : `Delete ${p.name}`}>Delete</button>
                                             </td>
                                         </tr>
                                     ))}

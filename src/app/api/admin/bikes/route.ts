@@ -8,10 +8,24 @@ import { broadcastStockUpdates } from '@/lib/inventory';
 // ---- GET: List all bikes for admin ----
 const getHandler = async (req: NextRequest) => {
   try {
-    const bikes = await prisma.bike.findMany({
-      orderBy: { createdAt: 'desc' },
-    });
-    return NextResponse.json(bikes);
+    const [bikes, unpaid, plans] = await Promise.all([
+      prisma.bike.findMany({ orderBy: { createdAt: 'desc' } }),
+      // What is holding each bike's stock: unpaid outright orders (pre-orders hold none)...
+      prisma.order.groupBy({ by: ['bikeId'], where: { status: 'pending', loanId: null, isPreorder: false }, _sum: { quantity: true }, _count: { _all: true } }),
+      // ...and payment-plan applications, which reserve a bike when made, until rejected or handed over.
+      prisma.loan.groupBy({ by: ['bikeId', 'status'], where: { status: { in: ['pending', 'under_review', 'approved'] } }, _count: { _all: true } }),
+    ]);
+    const held = (bikeId: string) => {
+      const o = unpaid.find((u) => u.bikeId === bikeId);
+      const p = plans.filter((l) => l.bikeId === bikeId);
+      return {
+        unpaidOrders: o?._count._all ?? 0,
+        unpaidOrderBikes: o?._sum.quantity ?? 0,
+        applicationsUnderReview: p.filter((l) => l.status !== 'approved').reduce((s, l) => s + l._count._all, 0),
+        approvedAwaitingHandover: p.find((l) => l.status === 'approved')?._count._all ?? 0,
+      };
+    };
+    return NextResponse.json(bikes.map((b) => ({ ...b, held: held(b.id) })));
   } catch (error) {
     logger.error({ error }, 'Failed to fetch bikes for admin');
     return NextResponse.json({ error: 'Internal server error' }, { status: 500 });

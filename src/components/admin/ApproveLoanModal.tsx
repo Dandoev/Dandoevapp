@@ -4,7 +4,7 @@ import { useEffect, useState } from 'react';
 import { AlertCircle, CheckCircle2, ShieldCheck, Sparkles, X } from 'lucide-react';
 import { formatNaira } from '@/lib/utils';
 
-type Hardware = { bikeSerialNumber: string; chassisNumber: string; batteryNumber1: string; batteryNumber2: string; chargerNumber: string };
+type Hardware = { bikeSerialNumber: string; chassisNumber: string; batteryNumber1: string; batteryNumber2: string; chargerNumber: string; imeiNumber: string };
 type Details = {
     loan: { id: string; tenure: number; totalRepayable: number; installment: number; payments: number | null; bikeId: string; hardware: Partial<Record<keyof Hardware, string | null>> };
     bike: { name: string; price: number } | null;
@@ -13,7 +13,7 @@ type Details = {
 };
 type Unit = { id: string; chassisNumber: string; motorNumber: string | null; batterySerial: string | null };
 
-const EMPTY: Hardware = { bikeSerialNumber: '', chassisNumber: '', batteryNumber1: '', batteryNumber2: '', chargerNumber: '' };
+const EMPTY: Hardware = { bikeSerialNumber: '', chassisNumber: '', batteryNumber1: '', batteryNumber2: '', chargerNumber: '', imeiNumber: '' };
 
 /** "Approve BNPL Financing & Allocate Assets": eligibility, the bike allocated, notes, underwriter override. */
 export default function ApproveLoanModal({ loanId, onClose, onApproved }: { loanId: string; onClose: () => void; onApproved: () => void }) {
@@ -32,7 +32,7 @@ export default function ApproveLoanModal({ loanId, onClose, onApproved }: { loan
             .then((data) => {
                 setD(data);
                 const h = data.loan.hardware;
-                setHw({ bikeSerialNumber: h.bikeSerialNumber ?? '', chassisNumber: h.chassisNumber ?? '', batteryNumber1: h.batteryNumber1 ?? '', batteryNumber2: h.batteryNumber2 ?? '', chargerNumber: h.chargerNumber ?? '' });
+                setHw({ bikeSerialNumber: h.bikeSerialNumber ?? '', chassisNumber: h.chassisNumber ?? '', batteryNumber1: h.batteryNumber1 ?? '', batteryNumber2: h.batteryNumber2 ?? '', chargerNumber: h.chargerNumber ?? '', imeiNumber: h.imeiNumber ?? '' });
                 return fetch(`/api/admin/bike-units?bikeId=${encodeURIComponent(data.loan.bikeId)}&status=in_stock`, { credentials: 'same-origin' });
             })
             .then(async (r) => { if (r && r.ok) setUnits(((await r.json()).data ?? []) as Unit[]); else setUnits([]); })
@@ -49,6 +49,8 @@ export default function ApproveLoanModal({ loanId, onClose, onApproved }: { loan
     const blocked = !!d?.blockers.length && !override;
     // Required on the invoice: chassis, battery and charger (second battery and bike serial if any).
     const missing = !hw.chassisNumber.trim() || !hw.batteryNumber1.trim() || !hw.chargerNumber.trim();
+    // Tracker IMEI is optional, but when entered it must be 15 digits.
+    const badImei = hw.imeiNumber.trim() !== '' && !/^[0-9]{15}$/.test(hw.imeiNumber.trim());
 
     const approve = async () => {
         setBusy(true);
@@ -58,7 +60,7 @@ export default function ApproveLoanModal({ loanId, onClose, onApproved }: { loan
                 method: 'PATCH', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({
                     action: 'approve', adminNotes: notes.trim() || undefined, override: override || undefined,
-                    hardware: { ...hw, batteryNumber2: hw.batteryNumber2 || undefined, bikeSerialNumber: hw.bikeSerialNumber || undefined },
+                    hardware: { ...hw, batteryNumber2: hw.batteryNumber2 || undefined, bikeSerialNumber: hw.bikeSerialNumber || undefined, imeiNumber: hw.imeiNumber || undefined },
                 }),
             });
             const j = await res.json().catch(() => ({}));
@@ -140,6 +142,7 @@ export default function ApproveLoanModal({ loanId, onClose, onApproved }: { loan
                             {field('chargerNumber', 'Charger number', true, 'e.g. CHG 594030')}
                             {field('batteryNumber2', 'Second battery number', false, 'only if there is one')}
                             {field('bikeSerialNumber', 'Bike serial number', false, 'e.g. DAN 2026-001')}
+                            {field('imeiNumber', 'Tracker IMEI', false, '15 digits, e.g. 864893030123456')}
                         </div>
                         <label style={{ display: 'flex', flexDirection: 'column', gap: 4, marginBottom: '1rem' }}>
                             <span style={{ fontSize: 'var(--text-xs)', fontWeight: 600, color: 'var(--gray-600)' }}>Operational notes / dispatch instructions</span>
@@ -157,8 +160,8 @@ export default function ApproveLoanModal({ loanId, onClose, onApproved }: { loan
                         {error && <div className="alert alert-danger" style={{ marginBottom: '1rem' }}>{error}</div>}
                         <div className="flex" style={{ gap: '0.75rem' }}>
                             <button className="btn btn-ghost" onClick={onClose} style={{ flex: 1 }}>Cancel</button>
-                            <button className="btn btn-primary" onClick={approve} disabled={busy || blocked || missing} style={{ flex: 2 }}>
-                                {busy ? 'Approving…' : blocked ? 'Resolve the checks or tick the override' : missing ? 'Enter chassis, battery & charger' : 'Approve & issue invoice'}
+                            <button className="btn btn-primary" onClick={approve} disabled={busy || blocked || missing || badImei} style={{ flex: 2 }}>
+                                {busy ? 'Approving…' : blocked ? 'Resolve the checks or tick the override' : missing ? 'Enter chassis, battery & charger' : badImei ? 'The IMEI is 15 digits' : 'Approve & issue invoice'}
                             </button>
                         </div>
                     </>

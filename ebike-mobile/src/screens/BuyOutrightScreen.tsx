@@ -23,11 +23,14 @@ type Delivery = 'home' | 'pickup';
 export default function BuyOutrightScreen() {
   const c = useTheme();
   const nav = useNav();
-  const { bike } = useParams<'BuyOutright'>();
-  const price = Number(bike.price);
+  const { bike, quantity: chosen } = useParams<'BuyOutright'>();
+  // How many: as chosen on the bike page. In stock, no more than are left; pre-order, any number.
+  const quantity = Math.max(1, Math.min(chosen ?? 1, bike.availability === 'pre_order' ? 999 : Math.max(1, Number(bike.stockQuantity) || 1)));
+  const unitPrice = Number(bike.price);
+  const price = unitPrice * quantity;
 
-  // Kept if the phone closes the app while they're paying in the browser (one draft per bike).
-  const d = `outright.${bike.id}`;
+  // Kept if the phone closes the app while they're paying in the browser (one draft per bike and quantity).
+  const d = `outright.${bike.id}${quantity > 1 ? `.x${quantity}` : ''}`;
   useClearDraftsOnLeave(d);
   const [stage, setStage] = useDraft<Stage>(`${d}.stage`, 'details');
   const [delivery, setDelivery] = useDraft<Delivery>(`${d}.delivery`, 'home');
@@ -73,7 +76,7 @@ export default function BuyOutrightScreen() {
           idempotent: true,
           body: {
             bikeId: bike.id,
-            quantity: 1,
+            quantity,
             paymentMethod: 'card',
             deliveryType: delivery,
             ...(delivery === 'home' ? { deliveryAddress: form.address.trim(), deliveryCity: form.city.trim(), deliveryState: form.state } : {}),
@@ -166,7 +169,7 @@ export default function BuyOutrightScreen() {
         <Pad>
           <Card style={{ flexDirection: 'row', gap: 14, alignItems: 'center', padding: 14, marginTop: 8 }}>
             <BikeImage uri={bike.images?.[0]} height={52} radius={12} style={{ width: 64 }} />
-            <View style={{ flex: 1 }}><T v="headline">{bike.name}</T><T v="caption">{naira(price)}</T></View>
+            <View style={{ flex: 1 }}><T v="headline">{bike.name}</T><T v="caption">{quantity > 1 ? `${quantity} × ${naira(unitPrice)}` : naira(price)}</T></View>
           </Card>
 
           <T v="overline" style={{ marginTop: 26, marginBottom: 10 }}>How you'll get it</T>
@@ -197,7 +200,7 @@ export default function BuyOutrightScreen() {
           </View>
 
           <Card style={{ paddingHorizontal: 18, paddingVertical: 6, marginTop: 18 }}>
-            <Row label="Bike" value={naira(price)} />
+            <Row label={quantity > 1 ? `Bikes (${quantity} × ${naira(unitPrice)})` : 'Bike'} value={naira(price)} />
             <Row label={delivery === 'pickup' ? 'Pick-up' : `Delivery${form.state ? ` to ${form.state}` : ''}`} value={feeText} />
             <Hairline />
             <Row label="You pay" value={delivery === 'home' && !form.state ? '—' : naira(total)} bold />

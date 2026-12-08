@@ -51,6 +51,26 @@ export const GET = withAuth(
       });
 
       const maxBankAccounts = isAdmin ? (await getLoanTerms()).maxBankAccounts : 0;
+
+      // Staff: when the customer accepted a plan staff offered (latest acceptance per application).
+      const accepted = new Map<string, { at: Date; details: string | null }>();
+      if (isAdmin && loans.length) {
+        const logs = await prisma.auditLog.findMany({
+          where: {
+            resource: 'loan',
+            resourceId: { in: loans.map((l: { id: string }) => l.id) },
+            OR: [
+              { action: 'loan_plan_offer_accepted' },
+              // Older entries, from before acceptances had their own action.
+              { action: 'loan_plan_changed', details: { contains: 'staff offer' } },
+              { action: 'loan_plan_changed', details: { contains: 'accepted the plan staff offered' } },
+            ],
+          },
+          orderBy: { createdAt: 'desc' },
+          select: { resourceId: true, createdAt: true, details: true },
+        });
+        for (const l of logs) if (l.resourceId && !accepted.has(l.resourceId)) accepted.set(l.resourceId, { at: l.createdAt, details: l.details });
+      }
       // Amounts are stored in kobo as BigInt, which JSON can't carry: send staff the naira view.
       const data = loans.map(({ creditChecks, ...loan }: any) =>
         isAdmin
@@ -60,6 +80,7 @@ export const GET = withAuth(
               creditChecks: (creditChecks ?? []).filter((c: any) => c.status !== 'link_started').map(staffView),
               creditCheck: creditChecks?.[0] ? staffView(creditChecks[0]) : null,
               maxBankAccounts,
+              offerAccepted: accepted.get(loan.id) ?? null,
             }
           : loan
       );

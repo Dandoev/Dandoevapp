@@ -22,7 +22,7 @@ export interface InvoiceSnapshot {
   display: { fields: Record<string, boolean>; signatures: InvoiceSettings['signatures']; footer: string };
   customer: { name: string; phone: string | null; email: string | null; address: string | null };
   bike: { name: string; brand: string; model: string | null; category: string | null; price: number };
-  hardware: { bikeSerialNumber: string | null; chassisNumber: string | null; batteryNumber1: string | null; batteryNumber2: string | null; chargerNumber: string | null };
+  hardware: { bikeSerialNumber: string | null; chassisNumber: string | null; batteryNumber1: string | null; batteryNumber2: string | null; chargerNumber: string | null; imeiNumber?: string | null };
   plan: {
     reference: string; tenureMonths: number; frequency: string; installment: number; numberOfPayments: number | null;
     downPayment: number; insurance: number; processingFee: number; deliveryFee: number; totalRepayable: number;
@@ -74,7 +74,7 @@ export async function issueInvoice(loanId: string, staffUserId: string): Promise
       select: {
         id: true, userId: true, tenure: true, repaymentIntervalDays: true, monthlyRepayment: true, numberOfInstallments: true,
         totalRepayable: true, healthInsuranceFee: true, processingFee: true, deliveryFee: true, downPayment: true, adminNotes: true,
-        bikeSerialNumber: true, chassisNumber: true, batteryNumber1: true, batteryNumber2: true, chargerNumber: true,
+        bikeSerialNumber: true, chassisNumber: true, batteryNumber1: true, batteryNumber2: true, chargerNumber: true, imeiNumber: true,
         user: { select: { firstName: true, lastName: true, phone: true, email: true, address: true, city: true, state: true } },
         bike: { select: { name: true, brand: true, model: true, category: true, price: true } },
       },
@@ -103,7 +103,7 @@ export async function issueInvoice(loanId: string, staffUserId: string): Promise
     },
     hardware: {
       bikeSerialNumber: loan.bikeSerialNumber, chassisNumber: loan.chassisNumber, batteryNumber1: loan.batteryNumber1,
-      batteryNumber2: loan.batteryNumber2, chargerNumber: loan.chargerNumber,
+      batteryNumber2: loan.batteryNumber2, chargerNumber: loan.chargerNumber, imeiNumber: loan.imeiNumber,
     },
     plan: {
       reference: loan.id.slice(0, 8).toUpperCase(),
@@ -209,7 +209,7 @@ ${voided}
 ${section('Rider', row(null, 'Name', s.customer.name) + row('customerPhone', 'Phone', s.customer.phone) + row('customerEmail', 'Email', s.customer.email) + row('customerAddress', 'Address', s.customer.address))}
 ${section('Bike', row(null, 'Bike', `${s.bike.brand} ${s.bike.name}`.trim()) + row('bikeModel', 'Model / category', [s.bike.model, s.bike.category].filter(Boolean).join(' · ')) + row('bikePrice', 'Price', naira(s.bike.price)) +
   row('bikeSerialNumber', 'Bike serial number', h.bikeSerialNumber) + row('chassisNumber', 'Chassis / frame number', h.chassisNumber) +
-  row('batteryNumber1', 'Battery number', h.batteryNumber1) + row('batteryNumber2', 'Second battery number', h.batteryNumber2) + row('chargerNumber', 'Charger number', h.chargerNumber))}
+  row('batteryNumber1', 'Battery number', h.batteryNumber1) + row('batteryNumber2', 'Second battery number', h.batteryNumber2) + row('chargerNumber', 'Charger number', h.chargerNumber) + row('imeiNumber', 'Tracker IMEI', h.imeiNumber ?? null))}
 ${section('Payment plan', row('downPayment', 'Down payment', naira(p.downPayment)) + row('installment', `${p.frequency} payment`, naira(p.installment)) +
   row('numberOfPayments', 'Number of payments', p.numberOfPayments) + row('tenure', 'Plan length', `${p.tenureMonths} months`) +
   row('insurance', 'Comprehensive insurance (health & personal accident)', naira(p.insurance)) + row('processingFee', 'Processing fee', naira(p.processingFee)) +

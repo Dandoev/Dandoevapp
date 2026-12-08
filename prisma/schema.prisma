@@ -371,6 +371,7 @@ model Loan {
   batteryNumber1     String?
   batteryNumber2     String?
   chargerNumber      String?
+  imeiNumber         String?   // GPS tracker IMEI (optional)
   rejectionReason    String?
   approvedBy         String?
   approvedAt         DateTime?

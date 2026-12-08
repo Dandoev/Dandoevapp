@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { clearDrafts, useDraft } from '../lib/resume';
-import { Alert, TextInput, View } from 'react-native';
+import { Alert, Pressable, Text, TextInput, View } from 'react-native';
 import { Clock, Lock, X } from 'lucide-react-native';
 import { Banner, Button, Card, Pad, Screen, Skeleton, StatusHeader, T, Timeline, TopBar } from '../components/ui';
 import { font, useTheme } from '../theme';
@@ -30,6 +30,18 @@ const DELETED_ITEMS = [
   'Your notifications, saved cards and push notification settings',
 ];
 
+/** Why riders leave: they pick one (or "Something else") and can add a few words. */
+const LEAVE_REASONS = [
+  "I don't need a bike any more",
+  'I bought a bike elsewhere',
+  'The payments are too high',
+  'I was not approved',
+  'I had problems using the app',
+  "I'm worried about my data or privacy",
+  'I have another DandoEv account',
+  'Something else',
+];
+
 /** 3.35 Delete account · 3.36 Deletion under review */
 export default function DeleteAccountScreen() {
   const c = useTheme();
@@ -40,6 +52,9 @@ export default function DeleteAccountScreen() {
   const [blockers, setBlockers] = useState<string[]>([]);
   const [reviewDays, setReviewDays] = useState(7);
   const [reason, setReason] = useDraft('deleteAccount.reason', '');
+  const [picked, setPicked] = useDraft('deleteAccount.picked', '');
+  // Sent to the team as one line: the reason picked, then their words.
+  const fullReason = [picked && picked !== 'Something else' ? picked : '', reason.trim()].filter(Boolean).join(': ') || (picked || undefined);
 
   const load = useCallback(async () => {
     try {
@@ -73,7 +88,7 @@ export default function DeleteAccountScreen() {
   const confirmRequest = () => Alert.alert(
     'Delete your account?',
     `Your account will be permanently deleted within ${reviewDays} days, once our team confirms you have no outstanding loan balance. This cannot be undone.`,
-    [{ text: 'Cancel', style: 'cancel' }, { text: 'Delete', style: 'destructive', onPress: () => call('POST', { reason: reason.trim() || undefined }) }],
+    [{ text: 'Cancel', style: 'cancel' }, { text: 'Delete', style: 'destructive', onPress: () => call('POST', { reason: fullReason }) }],
   );
 
   const confirmCancel = () => Alert.alert('Cancel your request?', 'Your account will be kept.', [
@@ -152,11 +167,22 @@ export default function DeleteAccountScreen() {
           <T v="caption" style={{ marginTop: 4, fontSize: 12.5 }}>Records of past loans, repayments and payments are kept in de‑identified form, as Nigerian financial record‑keeping rules require.</T>
         </View>
 
-        <T v="overline" style={{ marginTop: 10, marginLeft: 4 }}>Reason (optional)</T>
+        <T v="overline" style={{ marginTop: 10, marginLeft: 4 }}>Why are you leaving?</T>
+        <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginTop: 8, marginBottom: 12 }}>
+          {LEAVE_REASONS.map(r => {
+            const on = picked === r;
+            return (
+              <Pressable key={r} onPress={() => setPicked(on ? '' : r)} disabled={submitting} accessibilityRole="radio" accessibilityState={{ selected: on }}
+                style={{ paddingVertical: 9, paddingHorizontal: 14, borderRadius: 999, borderWidth: on ? 1.5 : 1, borderColor: on ? c.brandOnSurface : c.line, backgroundColor: on ? c.tint : c.surface }}>
+                <Text style={{ fontFamily: on ? font.semibold : font.regular, fontSize: 13.5, color: on ? c.brandOnSurface : c.ink }}>{r}</Text>
+              </Pressable>
+            );
+          })}
+        </View>
         <TextInput
           value={reason}
           onChangeText={setReason}
-          placeholder="Tell us why you're leaving"
+          placeholder={picked === 'Something else' ? 'Tell us why' : 'Anything else you want to tell us (optional)'}
           placeholderTextColor={c.ink3}
           multiline
           maxLength={1000}

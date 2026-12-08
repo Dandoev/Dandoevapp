@@ -1,33 +1,35 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { withRoles, type ApiContext } from '@/lib/api-handler';
-import { performDailyOps } from '@/lib/workers/sweep-worker';
+import prisma from '@/lib/prisma';
+import { runDailyOpsNow } from '@/lib/daily-ops-schedule';
 import logger from '@/lib/logger';
+
+export const maxDuration = 300;
 
 /**
  * POST /api/admin/system/sweep
- * Manually trigger the daily operational sweep.
+ * "Run now": savings, repayment collection, overdue fees and reminders, straight away.
+ * Counts as today's run (the scheduled time later today is skipped).
  * Restricted to super_admin or finance_admin.
  */
 export const POST = withRoles(
   ['super_admin', 'finance_admin'],
-  async (req: NextRequest, ctx: ApiContext) => {
+  async (_req: NextRequest, ctx: ApiContext) => {
     const log = logger.child({ requestId: ctx.requestId, route: 'admin/system/sweep' });
     log.info({ initiatedBy: ctx.user.sub }, 'Manual system sweep triggered by admin');
 
-    try {
-        // Run the operations (this could be async/queued if it's very large)
-        await performDailyOps();
+    const run = await runDailyOpsNow(ctx.user.sub);
+    await prisma.auditLog.create({
+      data: {
+        userId: ctx.user.sub,
+        action: 'daily_collection_run',
+        resource: 'loan_settings',
+        resourceId: 'daily_ops_schedule',
+        details: run.ok ? 'Daily collection run by hand.' : `Daily collection run by hand failed: ${run.error}`,
+      },
+    }).catch(() => {});
 
-        return NextResponse.json({
-            success: true,
-            message: 'System sweep (savings, overdue detection, reminders) completed successfully.',
-            timestamp: new Date().toISOString()
-        });
-    } catch (error: any) {
-        log.error({ error: error.message }, 'Admin system sweep failed');
-        return NextResponse.json({ 
-            error: 'Failed to complete system sweep. Check server logs.' 
-        }, { status: 500 });
-    }
+    if (!run.ok) return NextResponse.json({ error: 'The run stopped with an error. Check server logs.', run }, { status: 500 });
+    return NextResponse.json({ success: true, run });
   }
 );

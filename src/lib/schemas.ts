@@ -137,6 +137,8 @@ export const loanActionSchema = z.object({
     chargerNumber: z.string().trim().min(2, 'Enter the charger number').max(80),
     batteryNumber2: z.string().trim().max(80).optional(),
     bikeSerialNumber: z.string().trim().max(80).optional(),
+    /** GPS tracker IMEI: 15 digits (optional). */
+    imeiNumber: z.string().trim().regex(/^[0-9]{15}$/,'The IMEI is 15 digits').optional().or(z.literal('')),
   }).optional(),
   /** Underwriter confirms identity, earnings and guarantors were checked by hand: approve despite blockers. */
   override: z.boolean().optional(),

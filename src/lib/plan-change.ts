@@ -61,10 +61,30 @@ function quoteFor(loan: Awaited<ReturnType<typeof openLoan>>, tenure: number, in
   return quotePlan(Number(loan.loanAmount), tenure, { ...termsOfLoan(loan), interestRatePercent: interestRate }, Number(loan.deliveryFee));
 }
 
+/**
+ * What changed between two plans, in words: the length if it changed, and the rate and payment.
+ * "18 months, 5% → 4% a month: ₦30,988 → ₦27,364 per payment" rather than "18 to 18 months".
+ */
+export function describeChange(
+  from: { tenure: number; rate: number; payment: number },
+  to: { tenure: number; rate: number; payment: number }
+): string {
+  const parts: string[] = [];
+  parts.push(from.tenure === to.tenure ? `kept the ${to.tenure}-month plan` : `from a ${from.tenure}-month to a ${to.tenure}-month plan`);
+  if (Math.abs(from.rate - to.rate) > 1e-9) parts.push(`interest ${from.rate}% → ${to.rate}% a month`);
+  parts.push(from.payment && Math.round(from.payment) !== Math.round(to.payment)
+    ? `${naira(from.payment)} → ${naira(to.payment)} per payment`
+    : `${naira(to.payment)} per payment`);
+  return parts.join(', ');
+}
+
 /** Staff: offer the customer a plan of their choosing. Replaces any earlier offer. */
 export async function offerPlan(loanId: string, staffId: string, input: { tenure: number; interestRate?: number; note?: string }) {
   const loan = await openLoan(loanId);
   const interestRate = input.interestRate ?? Number(loan.interestRate);
+  if (input.tenure === loan.tenure && Math.abs(interestRate - Number(loan.interestRate)) < 1e-9) {
+    throw new PlanChangeError(`They're already on a ${loan.tenure}-month plan at ${interestRate}% a month. Change the months or the rate to offer something different.`, 409);
+  }
   const q = quoteFor(loan, input.tenure, interestRate);
   const offer: PlanOffer = {
     tenure: input.tenure,
@@ -153,10 +173,14 @@ export async function switchPlan(loanId: string, userId: string, choice: { tenur
   await prisma.auditLog.create({
     data: {
       userId,
-      action: 'loan_plan_changed',
+      // Its own action, so the dashboard can show "offer accepted" on the application.
+      action: accepted ? 'loan_plan_offer_accepted' : 'loan_plan_changed',
       resource: 'loan',
       resourceId: loanId,
-      details: `Customer ${accepted ? 'accepted the plan staff offered' : 'moved'}: from a ${loan.tenure}-month to a ${tenure}-month plan, ${naira(q.installmentAmount)} per payment.`,
+      details: `Customer ${accepted ? 'accepted the plan staff offered' : 'moved'}: ${describeChange(
+        { tenure: loan.tenure, rate: Number(loan.interestRate), payment: Number(loan.monthlyRepayment ?? 0) },
+        { tenure, rate: interestRate, payment: q.installmentAmount }
+      )}.`,
     },
   });
 

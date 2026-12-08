@@ -3,37 +3,43 @@ import { runOverdueSweep } from '../overdue-service';
 import { runRepaymentReminders } from '../reminder-service';
 import logger from '../logger';
 
+export type DailyOpsResult = {
+    savings: unknown;
+    collection: { successCount: number; failCount: number } | unknown;
+    overdue: number;
+    reminders: number;
+};
+
 /**
- * Main background worker to perform daily operational sweeps.
- * In a production environment, this could be triggered by:
- * 1. A Kubernetes CronJob
- * 2. A Cloud Scheduler hitting a protected endpoint
- * 3. A persistent worker with node-cron
+ * The daily run: savings, repayment collection, overdue fees, then reminders.
+ * Started automatically at the time set in Admin → Loan Settings (see daily-ops-schedule),
+ * or by hand from the admin (POST /api/admin/system/sweep). Throws if a step fails.
  */
-export async function performDailyOps() {
+export async function performDailyOps(now: Date = new Date()): Promise<DailyOpsResult> {
     const log = logger.child({ worker: 'daily-ops' });
-    const now = new Date();
     log.info('Starting daily operations sweep collection...');
 
     try {
         // 1. Collect daily savings from user wallets
-        const savingsResult = await runDailySavingsSweep(now);
-        log.info(savingsResult, 'Daily savings sweep finished');
+        const savings = await runDailySavingsSweep(now);
+        log.info(savings, 'Daily savings sweep finished');
 
-        // 1.5 Collect BNPL Monthly repayments
-        const collectionResult = await runRepaymentCollectionSweep(now);
-        log.info(collectionResult, 'BNPL repayment collection sweep finished');
+        // 2. Collect BNPL repayments due today or earlier
+        const collection = await runRepaymentCollectionSweep(now);
+        log.info(collection, 'BNPL repayment collection sweep finished');
 
-        // 2. Detect overdue payments and apply fees
-        const overdueCount = await runOverdueSweep(now);
-        log.info({ overdueCount }, 'Overdue detection sweep finished');
+        // 3. Detect overdue payments and apply fees
+        const overdue = await runOverdueSweep(now);
+        log.info({ overdueCount: overdue }, 'Overdue detection sweep finished');
 
-        // 3. Send reminders for tomorrow's payments
-        const reminderCount = await runRepaymentReminders();
-        log.info({ reminderCount }, 'Repayment reminders sent');
+        // 4. Send reminders for tomorrow's payments
+        const reminders = await runRepaymentReminders();
+        log.info({ reminderCount: reminders }, 'Repayment reminders sent');
 
         log.info('Daily operations sweep completed successfully');
-    } catch (error: any) {
-        log.error({ error: error.message }, 'Daily operations sweep failed');
+        return { savings, collection, overdue: Number(overdue) || 0, reminders: Number(reminders) || 0 };
+    } catch (error) {
+        log.error({ error: (error as Error).message }, 'Daily operations sweep failed');
+        throw error;
     }
 }

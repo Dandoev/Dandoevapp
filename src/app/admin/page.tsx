@@ -909,6 +909,13 @@ export default function AdminDashboard() {
                                                 <span className="badge badge-success" title={`Accepted ${new Date(loan.offerAccepted.at).toLocaleString('en-NG')}`}>✓ Accepted your plan · ready to approve</span>
                                             )}
                                             <span className={`badge ${getStatusColor(loan.status)}`}>{capitalize(loan.status)}</span>
+                                            {/* The decision, without opening the card (approve asks for the bike's numbers). */}
+                                            {['pending', 'under_review'].includes(loan.status) && (<>
+                                                <button className="btn btn-sm" style={{ background: 'var(--success)', color: 'var(--white)' }}
+                                                    onClick={(e) => { e.stopPropagation(); setApproveLoanId(loan.id); }}>✓ Approve</button>
+                                                <button className="btn btn-sm btn-danger"
+                                                    onClick={(e) => { e.stopPropagation(); handleLoanAction(loan.id, 'reject'); }}>✕ Reject</button>
+                                            </>)}
                                             <span style={{ fontSize: 'var(--text-sm)', color: 'var(--primary)', fontWeight: 600, whiteSpace: 'nowrap' }}>{openLoans.has(loan.id) ? '▴ Hide details' : '▾ Show details'}</span>
                                         </div>
                                     </div>
@@ -998,13 +1005,14 @@ export default function AdminDashboard() {
                                     }} />
 
                                     <div style={{ display: 'flex', gap: '0.5rem', borderTop: '1px solid var(--gray-200)', paddingTop: '1rem' }}>
-                                        <button 
-                                            onClick={() => setApproveLoanId(loan.id)}
-                                            className="btn btn-sm" style={{ background: 'var(--success)', color: 'var(--white)' }}>✓ Approve</button>
-                                        <button 
-                                            onClick={() => handleLoanAction(loan.id, 'reject')}
-                                            className="btn btn-sm btn-danger">✕ Reject</button>
-                                        <button className="btn btn-sm btn-outline">📄 Request Docs</button>
+                                        {['pending', 'under_review'].includes(loan.status) && (<>
+                                            <button 
+                                                onClick={() => setApproveLoanId(loan.id)}
+                                                className="btn btn-sm" style={{ background: 'var(--success)', color: 'var(--white)' }}>✓ Approve</button>
+                                            <button 
+                                                onClick={() => handleLoanAction(loan.id, 'reject')}
+                                                className="btn btn-sm btn-danger">✕ Reject</button>
+                                        </>)}
                                         <button className="btn btn-sm btn-ghost" onClick={() => setDetailsLoanId(loan.id)}>View Details</button>
                                         {['approved', 'active', 'completed'].includes(loan.status) && (
                                             <button className="btn btn-sm btn-outline" onClick={() => openInvoice(loan.id)}>🧾 Invoice</button>

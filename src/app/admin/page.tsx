@@ -82,6 +82,8 @@ export default function AdminDashboard() {
     // Reset KYC / delete account on a customer (super admin and logistics admin).
     const [accountAction, setAccountAction] = useState<{ userId: string; action: 'reset_kyc' | 'delete' } | null>(null);
     const [monoUser, setMonoUser] = useState<{ id: string; name: string } | null>(null);
+    // Dashboard → Recent Activity: rows shown ("View more" adds 20).
+    const [activityShown, setActivityShown] = useState(10);
     const visibleLoans = (() => {
         const f = APP_FILTERS.find(x => x.label === appFilter);
         const byStatus = f?.statuses ? loans.filter(l => (f.statuses as readonly string[]).includes(l.status)) : loans;
@@ -791,7 +793,7 @@ export default function AdminDashboard() {
                                         <tr><th>User</th><th>Action</th><th>Details</th><th>Time</th></tr>
                                     </thead>
                                     <tbody>
-                                        {auditLogs.slice(0, 10).map(log => (
+                                        {auditLogs.slice(0, activityShown).map(log => (
                                             <tr key={log.id}>
                                                 <td style={{ fontWeight: 600 }}>{log.user?.firstName} {log.user?.lastName}</td>
                                                 <td><span className="badge badge-primary">{log.action.replace(/_/g, ' ')}</span></td>
@@ -799,9 +801,21 @@ export default function AdminDashboard() {
                                                 <td style={{ whiteSpace: 'nowrap' }}>{timeAgo(log.createdAt)}</td>
                                             </tr>
                                         ))}
+                                        {auditLogs.length === 0 && <tr><td colSpan={4} style={{ color: 'var(--gray-500)', padding: '1.25rem' }}>No activity yet.</td></tr>}
                                     </tbody>
                                 </table>
                             </div>
+                            {auditLogs.length > 0 && (
+                                <div className="flex items-center justify-between" style={{ padding: 'var(--space-4) var(--space-6)', borderTop: '1px solid var(--gray-100)', gap: '0.75rem', flexWrap: 'wrap' }}>
+                                    <span style={{ fontSize: 'var(--text-sm)', color: 'var(--gray-500)' }}>Showing {Math.min(activityShown, auditLogs.length)} of {auditLogs.length}</span>
+                                    <div className="flex" style={{ gap: '0.5rem' }}>
+                                        {activityShown > 10 && <button className="btn btn-sm btn-ghost" onClick={() => setActivityShown(10)}>Show less</button>}
+                                        {activityShown < auditLogs.length
+                                            ? <button className="btn btn-sm btn-outline" onClick={() => setActivityShown((n) => n + 20)}>View more</button>
+                                            : staff && allowed(staff, 'activity') && <button className="btn btn-sm btn-outline" onClick={() => setActiveTab('activity')}>Open all audit logs</button>}
+                                    </div>
+                                </div>
+                            )}
                         </div>
                     </div>
                 )}
@@ -1044,7 +1058,18 @@ export default function AdminDashboard() {
                                             </td>
                                             <td>{bike.category || 'N/A'}</td>
                                             <td style={{ fontWeight: 600 }}>{formatNaira(bike.price)}</td>
-                                            <td>{bike.stockQuantity}</td>
+                                            <td>
+                                                <div style={{ fontWeight: 600 }}>{bike.stockQuantity} available</div>
+                                                {/* What is holding the rest: unpaid orders and payment-plan applications reserve bikes. */}
+                                                {bike.held && (bike.held.unpaidOrderBikes || bike.held.applicationsUnderReview || bike.held.approvedAwaitingHandover) ? (
+                                                    <div style={{ fontSize: 'var(--text-xs)', color: 'var(--gray-500)', lineHeight: 1.5 }}>
+                                                        Reserved:
+                                                        {bike.held.unpaidOrderBikes ? <div>{bike.held.unpaidOrderBikes} by unpaid order{bike.held.unpaidOrders === 1 ? '' : 's'}</div> : null}
+                                                        {bike.held.applicationsUnderReview ? <div>{bike.held.applicationsUnderReview} by application{bike.held.applicationsUnderReview === 1 ? '' : 's'} under review</div> : null}
+                                                        {bike.held.approvedAwaitingHandover ? <div>{bike.held.approvedAwaitingHandover} approved, awaiting handover</div> : null}
+                                                    </div>
+                                                ) : null}
+                                            </td>
                                             <td><span className={`badge ${getStatusColor(bike.availability)}`}>{capitalize(bike.availability.replace(/_/g, ' '))}</span></td>
                                             <td>{bike.bnplEligible ? <span className="badge badge-success">Yes</span> : <span className="badge badge-default">No</span>}</td>
                                             <td>

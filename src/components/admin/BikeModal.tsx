@@ -19,6 +19,8 @@ const optInt = (v: string) => (v.trim() === '' ? undefined : parseInt(v, 10));
 export default function BikeModal({ bike, onClose, onSave }: BikeModalProps) {
     const [loading, setLoading] = useState(false);
     const [error, setError] = useState('');
+    // A new bike already saved whose photos failed: saving again only retries the photos.
+    const [createdId, setCreatedId] = useState<string | null>(null);
     const [form, setForm] = useState({
         name: '', brand: '', model: '', description: '', price: '', category: '',
         stockQuantity: '0', availability: 'in_stock', bnplEligible: true, bnplMinDownPayment: '0',
@@ -80,10 +82,17 @@ export default function BikeModal({ bike, onClose, onSave }: BikeModalProps) {
     const uploadImages = async (bikeId: string, files: File[]): Promise<string[] | null> => {
         const body = new FormData();
         files.forEach(f => body.append('files', f));
-        const res = await fetch(`/api/admin/bikes/${bikeId}/images`, { method: 'POST', body });
+        let res: Response;
+        try {
+            res = await fetch(`/api/admin/bikes/${bikeId}/images`, { method: 'POST', body });
+        } catch {
+            setError('The photos could not be sent (network). Try again.');
+            return null;
+        }
         const d = await res.json().catch(() => ({}));
         if (!res.ok) {
-            setError(d.error || 'Could not upload the photos.');
+            // e.g. too large for the server (413), unsupported format, storage not set up: say which.
+            setError(d.error || (res.status === 413 ? 'The photos are too large. Use smaller images (under 5 MB each).' : `Could not upload the photos (HTTP ${res.status}).`));
             return null;
         }
         return d.data.images;
@@ -142,6 +151,17 @@ export default function BikeModal({ bike, onClose, onSave }: BikeModalProps) {
         setLoading(true);
         setError('');
 
+        if (createdId) {
+            try {
+                const uploaded = await uploadImages(createdId, pendingFiles);
+                if (uploaded) onSave();
+                else setError((m) => `The bike is saved, but its photos still could not be uploaded: ${m || 'the upload failed'}.`);
+            } finally {
+                setLoading(false);
+            }
+            return;
+        }
+
         const payload = {
             name: form.name,
             brand: form.brand,
@@ -180,10 +200,11 @@ export default function BikeModal({ bike, onClose, onSave }: BikeModalProps) {
             }
             // A new bike: upload the photos picked before it existed.
             if (!bike && pendingFiles.length > 0 && data?.id) {
+                setCreatedId(data.id);
                 const uploaded = await uploadImages(data.id, pendingFiles);
                 if (!uploaded) {
-                    setError('The bike was saved, but the photos could not be uploaded. Open it with Edit to add them.');
-                    onSave();
+                    // Keep the dialog open so the reason is seen (it used to close straight away).
+                    setError((e) => `The bike was saved, but its photos were not: ${e || 'the upload failed'}. Press Save to try the photos again, or close this and use Photos on the bike.`);
                     return;
                 }
             }

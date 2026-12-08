@@ -104,7 +104,17 @@ export default function LoanPlanPanel({ loan, onChanged }: {
   const acceptedNote = loan.offerAccepted ? (
     <div style={{ background: 'rgba(16,185,129,0.08)', border: '1px solid var(--success)', borderRadius: 'var(--radius-md)', padding: '0.5rem 0.75rem', marginBottom: '0.5rem', color: 'var(--gray-700)' }}>
       <strong style={{ color: 'var(--success)' }}>✓ The customer accepted your plan</strong> on {new Date(loan.offerAccepted.at).toLocaleString('en-NG', { day: 'numeric', month: 'short', year: 'numeric', hour: 'numeric', minute: '2-digit' })}.
-      {loan.offerAccepted.details ? <> {loan.offerAccepted.details.replace(/^Customer accepted the plan staff offered: /, 'Moved ')}</> : null}
+      {loan.offerAccepted.details ? <> {(() => {
+        // "Customer accepted the plan staff offered: kept the 18-month plan, …." → "Kept the 18-month plan, …"
+        // (older entries: "Customer moved from a 12-month to a 18-month plan (staff offer): …").
+        const t = loan.offerAccepted.details
+          .replace(/^Customer accepted the plan staff offered:\s*/, '')
+          .replace(/^Customer moved /, 'moved ')
+          .replace(/ \(staff offer\)/, '')
+          .replace(/^from /, 'moved from ')
+          .replace(/\.$/, '');
+        return t.charAt(0).toUpperCase() + t.slice(1);
+      })()}.</> : null}
       {' '}It&apos;s now their plan; approve the application with the bike&apos;s numbers.
     </div>
   ) : null;
@@ -175,7 +185,7 @@ export default function LoanPlanPanel({ loan, onChanged }: {
         <button className="btn btn-sm btn-outline" onClick={() => setOpenForm(true)}>Set a payment plan</button>
       )}
       <div style={{ color: 'var(--gray-500)', fontSize: 'var(--text-xs)', marginTop: '0.5rem' }}>
-        The customer accepts the plan in the app. It becomes their plan straight away (no new Mono check), you're told by email and on this card, and you approve as usual.
+        The customer accepts the plan in the app. It becomes their plan straight away (no new Mono check), you&apos;re told by email and on this card, and you approve as usual.
       </div>
     </div>
   );

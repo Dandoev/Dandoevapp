@@ -1,7 +1,11 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { withRoles, type ApiContext } from '@/lib/api-handler';
 import prisma from '@/lib/prisma';
-import { bikeDetails, cancelHandoverCode, createHandoverCode, handoverStatus, HandoverError } from '@/lib/handover';
+import { bikeDetails, cancelHandoverCode, createHandoverCode, handoverStatus, HandoverError, updateBikeNumbers } from '@/lib/handover';
+import { loanActionSchema } from '@/lib/schemas';
+
+/** Same rules as the numbers entered on approval. */
+const numbersSchema = loanActionSchema.shape.hardware.unwrap();
 
 const ROLES = ['super_admin', 'finance_admin', 'operations_admin'];
 
@@ -27,6 +31,20 @@ export const POST = withRoles(ROLES, async (_req: NextRequest, ctx: ApiContext) 
   const { id } = await ctx.params;
   try {
     return NextResponse.json(await createHandoverCode(id, ctx.user.sub));
+  } catch (e) {
+    if (e instanceof HandoverError) return NextResponse.json({ error: e.message }, { status: e.status });
+    throw e;
+  }
+});
+
+/** PATCH: add or correct the bike's numbers (IMEI, chassis, batteries…) before the rider confirms pickup. */
+export const PATCH = withRoles(ROLES, async (req: NextRequest, ctx: ApiContext) => {
+  const { id } = await ctx.params;
+  const parsed = numbersSchema.safeParse(await req.json().catch(() => null));
+  if (!parsed.success) return NextResponse.json({ error: parsed.error.issues[0]?.message ?? 'Check the numbers' }, { status: 400 });
+  try {
+    const r = await updateBikeNumbers(id, ctx.user.sub, parsed.data);
+    return NextResponse.json({ success: true, ...r, message: r.changed ? 'Bike numbers saved. The invoice shows them too.' : 'Nothing changed.' });
   } catch (e) {
     if (e instanceof HandoverError) return NextResponse.json({ error: e.message }, { status: e.status });
     throw e;

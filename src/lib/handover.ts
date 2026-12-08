@@ -235,3 +235,56 @@ export async function recordStaffOnlyHandover(loanId: string, staffId: string) {
   await writeJson(DONE_PREFIX + loanId, record);
   await cancelHandoverCode(loanId);
 }
+
+export type BikeNumbers = {
+  chassisNumber: string; batteryNumber1: string; chargerNumber: string;
+  batteryNumber2?: string; bikeSerialNumber?: string; imeiNumber?: string;
+};
+
+const LABELS: Record<keyof BikeNumbers, string> = {
+  chassisNumber: 'chassis', batteryNumber1: 'battery', chargerNumber: 'charger',
+  batteryNumber2: 'second battery', bikeSerialNumber: 'serial', imeiNumber: 'IMEI',
+};
+
+/**
+ * Staff add or correct the bike's numbers any time before the rider confirms pickup
+ * (e.g. the tracker IMEI once it's fitted). The invoice shows the new numbers, the stock
+ * register follows a chassis change, and the change is audited. Any open code is cancelled
+ * so the rider checks the new numbers.
+ */
+export async function updateBikeNumbers(loanId: string, staffId: string, n: BikeNumbers) {
+  const loan = await loadLoan(loanId);
+  assertReady(loan);
+  const next = {
+    chassisNumber: n.chassisNumber.trim(), batteryNumber1: n.batteryNumber1.trim(), chargerNumber: n.chargerNumber.trim(),
+    batteryNumber2: n.batteryNumber2?.trim() || null, bikeSerialNumber: n.bikeSerialNumber?.trim() || null, imeiNumber: n.imeiNumber?.trim() || null,
+  };
+  const changes = (Object.keys(next) as (keyof typeof next)[])
+    .filter((k) => (loan[k] ?? null) !== next[k])
+    .map((k) => `${LABELS[k]} ${loan[k] ?? '(none)'} → ${next[k] ?? '(none)'}`);
+  if (!changes.length) return { changed: false, details: bikeDetails(loan) };
+
+  await prisma.$transaction(async (tx) => {
+    await tx.loan.update({ where: { id: loanId }, data: next });
+    // Stock register: the old unit goes back, the new one is taken.
+    if (loan.chassisNumber && loan.chassisNumber.toUpperCase() !== next.chassisNumber.toUpperCase()) {
+      await tx.bikeUnit.updateMany({ where: { chassisNumber: loan.chassisNumber.toUpperCase(), status: 'allocated' }, data: { status: 'in_stock', notes: null } });
+    }
+    await tx.bikeUnit.updateMany({
+      where: { chassisNumber: next.chassisNumber.toUpperCase(), status: 'in_stock' },
+      data: { status: 'allocated', notes: `Allocated to application ${loanId.slice(0, 8)}` },
+    });
+    // The invoice shows the bike being handed over.
+    const inv = await tx.invoice.findUnique({ where: { loanId }, select: { id: true, snapshot: true, voidedAt: true } });
+    if (inv && !inv.voidedAt && inv.snapshot && typeof inv.snapshot === 'object') {
+      const snap = inv.snapshot as Record<string, unknown>;
+      await tx.invoice.update({ where: { id: inv.id }, data: { snapshot: { ...snap, hardware: { ...(snap.hardware as object ?? {}), ...next } } } });
+    }
+    await tx.systemConfig.deleteMany({ where: { key: OPEN_PREFIX + loanId } });
+    await tx.auditLog.create({
+      data: { userId: staffId, action: 'bike_numbers_updated', resource: 'loan', resourceId: loanId, details: `Bike numbers changed before handover: ${changes.join('; ')}.` },
+    });
+  });
+  const updated = await loadLoan(loanId);
+  return { changed: true, details: bikeDetails(updated!) };
+}

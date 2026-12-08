@@ -35,6 +35,27 @@ export default function HandoverModal({ loanId, onClose, onDone }: { loanId: str
     const [busy, setBusy] = useState(false);
     const [error, setError] = useState<string | null>(null);
     const doneSeen = useRef(false);
+    const [editing, setEditing] = useState<Record<string, string> | null>(null);
+
+    const startEdit = (d: Details) => setEditing({
+        chassisNumber: d.chassisNumber ?? '', bikeSerialNumber: d.bikeSerialNumber ?? '', batteryNumber1: d.batteryNumber1 ?? '',
+        batteryNumber2: d.batteryNumber2 ?? '', chargerNumber: d.chargerNumber ?? '', imeiNumber: d.imeiNumber ?? '',
+    });
+
+    const saveNumbers = async () => {
+        if (!editing) return;
+        setBusy(true); setError(null);
+        const res = await fetch(`/api/admin/loans/${loanId}/handover`, {
+            method: 'PATCH', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(editing),
+        });
+        const body = await res.json().catch(() => ({}));
+        setBusy(false);
+        if (!res.ok) { setError(body.error || 'Could not save the numbers.'); return; }
+        setEditing(null);
+        // An open code was cancelled so the rider checks the new numbers.
+        if (body.changed) { setMade(null); setQrImage(null); }
+        load();
+    };
 
     const load = useCallback(async () => {
         const res = await fetch(`/api/admin/loans/${loanId}/handover`, { credentials: 'same-origin' });
@@ -119,11 +140,43 @@ h1{font-size:22px;margin:0 0 4px;color:#2E3192}table{width:100%;border-collapse:
                         <div style={{ fontSize: 'var(--text-sm)', marginBottom: '0.75rem' }}>
                             <strong>{d.customer}</strong>{d.phone ? ` · ${d.phone}` : ''} · {d.bike} · ref. {d.reference}
                         </div>
-                        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: '0.5rem 1rem', background: 'var(--gray-50)', borderRadius: 'var(--radius-lg)', padding: '0.875rem', marginBottom: '1rem' }}>
-                            {numbers(d).map(([k, v]) => (
-                                <div key={k}><div style={{ fontSize: 'var(--text-xs)', color: 'var(--gray-500)' }}>{k}</div><div style={{ fontWeight: 700, fontFamily: 'monospace' }}>{v || '—'}</div></div>
-                            ))}
-                        </div>
+                        {editing ? (
+                            <div style={{ background: 'var(--gray-50)', borderRadius: 'var(--radius-lg)', padding: '0.875rem', marginBottom: '1rem' }}>
+                                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: '0.75rem' }}>
+                                    {([
+                                        ['chassisNumber', 'Chassis / frame number *', 'e.g. 459505FKKO'], ['batteryNumber1', 'Battery number *', 'e.g. BATT-48V20AH-0192'],
+                                        ['chargerNumber', 'Charger number *', 'e.g. CHG 594030'], ['batteryNumber2', 'Second battery', 'only if there is one'],
+                                        ['bikeSerialNumber', 'Bike serial number', 'e.g. DAN 2026-001'], ['imeiNumber', 'Tracker IMEI', '15 digits'],
+                                    ] as const).map(([k, label, ph]) => (
+                                        <label key={k} style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+                                            <span style={{ fontSize: 'var(--text-xs)', fontWeight: 600, color: 'var(--gray-600)' }}>{label}</span>
+                                            <input className="form-input" value={editing[k]} placeholder={ph}
+                                                inputMode={k === 'imeiNumber' ? 'numeric' : undefined}
+                                                onChange={e => setEditing({ ...editing, [k]: k === 'imeiNumber' ? e.target.value.replace(/[^0-9]/g, '').slice(0, 15) : e.target.value })} />
+                                        </label>
+                                    ))}
+                                </div>
+                                <div className="flex gap-2" style={{ marginTop: '0.75rem' }}>
+                                    <button className="btn btn-sm btn-primary" disabled={busy || !editing.chassisNumber.trim() || !editing.batteryNumber1.trim() || !editing.chargerNumber.trim() || (editing.imeiNumber !== '' && editing.imeiNumber.length !== 15)} onClick={saveNumbers}>
+                                        {busy ? 'Saving…' : editing.imeiNumber !== '' && editing.imeiNumber.length !== 15 ? 'The IMEI is 15 digits' : 'Save numbers'}
+                                    </button>
+                                    <button className="btn btn-sm btn-ghost" disabled={busy} onClick={() => setEditing(null)}>Cancel</button>
+                                </div>
+                            </div>
+                        ) : (
+                            <div style={{ background: 'var(--gray-50)', borderRadius: 'var(--radius-lg)', padding: '0.875rem', marginBottom: '1rem' }}>
+                                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: '0.5rem 1rem' }}>
+                                    {numbers(d).map(([k, v]) => (
+                                        <div key={k}><div style={{ fontSize: 'var(--text-xs)', color: 'var(--gray-500)' }}>{k}</div><div style={{ fontWeight: 700, fontFamily: 'monospace' }}>{v || '—'}</div></div>
+                                    ))}
+                                </div>
+                                {!done && !status?.disbursedAt && (
+                                    <button className="btn btn-sm btn-outline" style={{ marginTop: '0.75rem' }} onClick={() => startEdit(d)}>
+                                        ✎ {d.chassisNumber ? 'Add or correct numbers (IMEI, batteries…)' : 'Enter the bike’s numbers'}
+                                    </button>
+                                )}
+                            </div>
+                        )}
 
                         {done ? (
                             <div className="alert alert-success" style={{ fontSize: 'var(--text-sm)' }}>
@@ -133,7 +186,7 @@ h1{font-size:22px;margin:0 0 4px;color:#2E3192}table{width:100%;border-collapse:
                                     : <>The rider confirmed pickup on {when(done.confirmedAt)} by {done.method === 'qr' ? 'scanning the QR code' : 'entering the code'}{done.location ? ', location recorded' : ''}. Handed over by {done.staffName}. Payments started that day.</>}
                             </div>
                         ) : !d.chassisNumber ? (
-                            <div className="alert alert-warning" style={{ fontSize: 'var(--text-sm)' }}>Approve the application with the bike&apos;s numbers first: the rider checks them when they confirm.</div>
+                            <div className="alert alert-warning" style={{ fontSize: 'var(--text-sm)' }}>Enter the bike&apos;s numbers above first: the rider checks them when they confirm.</div>
                         ) : made && qrImage ? (
                             <div style={{ display: 'flex', gap: '1.5rem', flexWrap: 'wrap', alignItems: 'center' }}>
                                 {/* eslint-disable-next-line @next/next/no-img-element */}

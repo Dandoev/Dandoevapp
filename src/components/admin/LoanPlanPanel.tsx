@@ -112,6 +112,8 @@ export default function LoanPlanPanel({ loan, onChanged }: {
           .replace(/^Customer moved /, 'moved ')
           .replace(/ \(staff offer\)/, '')
           .replace(/^from /, 'moved from ')
+          // Older entries said "from a 18-month to a 18-month plan" when only the rate changed.
+          .replace(/moved from an? (\d+)-month to an? \1-month plan/, 'kept the $1-month plan')
           .replace(/\.$/, '');
         return t.charAt(0).toUpperCase() + t.slice(1);
       })()}.</> : null}

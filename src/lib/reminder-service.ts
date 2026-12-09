@@ -24,7 +24,8 @@ export async function runRepaymentReminders() {
                     lte: tomorrow
                 },
                 // Only plans whose bike the customer has received (repayments start that day).
-                loanRelation: { disbursedAt: { not: null } },
+                // Not deleted accounts (a force delete writes off what they owed).
+                loanRelation: { disbursedAt: { not: null }, user: { NOT: { email: { endsWith: '@deleted.invalid' } } } },
             },
             include: {
                 loan: true, // This is the 'User' relation on Repayment

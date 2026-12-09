@@ -9,6 +9,7 @@ type Preview = {
     user: { id: string; name: string; registeredWith: 'phone' | 'email'; notifyVia: 'sms' | 'email' | null; contact: string | null };
     cancelApplications: { id: string; status: string; bike: string | null }[];
     blockers: string[];
+    force?: { allowed: boolean; overrides: string[]; effects: string[] };
     kyc: { riderChecks: number; documents: number; faceChecks: number; bvnChecks: number; addressChecks: number; guarantors: number };
     wallet: number;
     money: { owed: number; walletPays: number; refund: number; refundTo: string | null } | null;
@@ -69,6 +70,26 @@ export default function AccountActionModal({ userId, action, onClose, onDone }: 
     const [confirmText, setConfirmText] = useState('');
     const [busy, setBusy] = useState(false);
     const [moneyOk, setMoneyOk] = useState(false);
+    // Super admin force delete: overrides money owed / plans, confirmed with a code sent to them.
+    const [forcing, setForcing] = useState(false);
+    const [codeSentTo, setCodeSentTo] = useState<string[] | null>(null);
+    const [code, setCode] = useState('');
+
+    const sendCode = async () => {
+        setBusy(true); setError(null);
+        try {
+            const r = await fetch(`/api/admin/users/${userId}/account-actions`, {
+                method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'force_code' }),
+            });
+            const d = await r.json().catch(() => ({}));
+            if (!r.ok) throw new Error(d.error || 'Could not send the code.');
+            setCodeSentTo(d.data.sentTo);
+        } catch (e) {
+            setError((e as Error).message);
+        } finally {
+            setBusy(false);
+        }
+    };
     const [done, setDone] = useState<{ cancelled: number; notified: 'sms' | 'email' | null; debtPaid?: number; refund?: { amount: number; bank: string; status: string } | null } | null>(null);
     const t = TEXT[action];
 
@@ -83,7 +104,7 @@ export default function AccountActionModal({ userId, action, onClose, onDone }: 
         setError(null);
         try {
             const r = await fetch(`/api/admin/users/${userId}/account-actions`, {
-                method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action, reason, confirmMoney: moneyOk }),
+                method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action, reason, confirmMoney: moneyOk, ...(forcing ? { forceCode: code } : {}) }),
             });
             const d = await r.json().catch(() => ({}));
             if (!r.ok) throw new Error(d.error || 'It did not work.');
@@ -97,7 +118,9 @@ export default function AccountActionModal({ userId, action, onClose, onDone }: 
 
     const needsTyping = action === 'delete';
     const hasMoney = !!p?.money && (p.money.walletPays > 0 || p.money.refund > 0);
-    const ready = !!p && p.blockers.length === 0 && !!preset && (preset !== OTHER || details.trim().length >= 5) && (!needsTyping || confirmText.trim().toUpperCase() === 'DELETE') && (!hasMoney || moneyOk);
+    const canForce = !!p?.force?.allowed;
+    const blocked = !!p && p.blockers.length > 0 && !(canForce && forcing);
+    const ready = !!p && !blocked && (!forcing || /^[0-9]{6}$/.test(code)) && !!preset && (preset !== OTHER || details.trim().length >= 5) && (!needsTyping || confirmText.trim().toUpperCase() === 'DELETE') && (!hasMoney || moneyOk);
     const kycCount = p ? Object.values(p.kyc).reduce((a, b) => a + b, 0) : 0;
 
     return (
@@ -144,12 +167,41 @@ export default function AccountActionModal({ userId, action, onClose, onDone }: 
                                     </li>
                                 </ul>
 
-                                {p.blockers.length > 0 ? (
+                                {p.blockers.length > 0 && (
                                     <div className="alert alert-danger" style={{ display: 'flex', gap: 8, marginBottom: '1rem' }}>
                                         <AlertTriangle size={18} style={{ flexShrink: 0, marginTop: 2 }} />
                                         <div><strong>Can&apos;t {action === 'delete' ? 'delete this account' : 'reset KYC'} yet.</strong> {p.blockers.join(' ')}</div>
                                     </div>
-                                ) : (
+                                )}
+                                {canForce && (
+                                    <div style={{ border: '2px solid var(--danger)', borderRadius: 10, padding: '0.75rem', marginBottom: '1rem', fontSize: 'var(--text-sm)' }}>
+                                        <label style={{ display: 'flex', gap: 8, alignItems: 'flex-start', cursor: 'pointer', fontWeight: 700, color: 'var(--danger)' }}>
+                                            <input type="checkbox" checked={forcing} onChange={(e) => { setForcing(e.target.checked); setCode(''); setCodeSentTo(null); }} style={{ marginTop: 3 }} />
+                                            <span>Force delete anyway (super admin)</span>
+                                        </label>
+                                        {forcing && (
+                                            <>
+                                                <ul style={{ paddingLeft: '1.1rem', margin: '0.5rem 0', lineHeight: 1.6 }}>
+                                                    {(p.force?.effects ?? []).map((e) => <li key={e}>{e}</li>)}
+                                                    <li>Everything is recorded in the audit log under your name.</li>
+                                                </ul>
+                                                {!codeSentTo ? (
+                                                    <button type="button" className="btn btn-sm btn-danger" disabled={busy} onClick={sendCode}>Send me a confirmation code</button>
+                                                ) : (
+                                                    <label style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+                                                        <span className="form-label">Code sent to {codeSentTo.join(' and ')} (valid 10 minutes)</span>
+                                                        <div className="flex gap-2">
+                                                            <input className="form-input" inputMode="numeric" maxLength={6} value={code} placeholder="6 digits" style={{ maxWidth: 160, letterSpacing: '0.2em' }}
+                                                                onChange={(e) => setCode(e.target.value.replace(/[^0-9]/g, '').slice(0, 6))} />
+                                                            <button type="button" className="btn btn-sm btn-ghost" disabled={busy} onClick={sendCode}>Send again</button>
+                                                        </div>
+                                                    </label>
+                                                )}
+                                            </>
+                                        )}
+                                    </div>
+                                )}
+                                {!blocked && (
                                     <>
                                         <label style={{ display: 'flex', flexDirection: 'column', gap: 4, marginBottom: '0.75rem' }}>
                                             <span className="form-label">Why? (kept in the audit log)</span>
@@ -193,7 +245,7 @@ export default function AccountActionModal({ userId, action, onClose, onDone }: 
                         <div className="flex" style={{ gap: '0.75rem' }}>
                             <button className="btn btn-ghost" onClick={onClose} style={{ flex: 1 }}>Cancel</button>
                             <button className={`btn ${action === 'delete' ? 'btn-danger' : 'btn-primary'}`} onClick={go} disabled={!ready || busy} style={{ flex: 2 }}>
-                                {busy ? 'Working…' : t.button}
+                                {busy ? 'Working…' : forcing ? 'Force delete account' : t.button}
                             </button>
                         </div>
                     </>

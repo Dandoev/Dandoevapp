@@ -4,6 +4,7 @@ import { loanActionSchema, type LoanActionInput } from '@/lib/schemas';
 import { enqueueNotification } from '@/lib/queue';
 import prisma from '@/lib/prisma';
 import logger from '@/lib/logger';
+import { pickupWhen, setPickup } from '@/lib/pickup';
 import { generateSchedule } from '@/lib/loan-engine';
 import { type TxClient } from '@/lib/prisma-types';
 import { broadcastStockUpdates, releaseBikeStock, type StockUpdateEvent } from '@/lib/inventory';
@@ -57,7 +58,7 @@ export const PATCH = withRoles(
     async (req: NextRequest, ctx: ApiContext & { validatedBody: LoanActionInput }) => {
       const log = logger.child({ requestId: ctx.requestId, route: 'admin/loans/[id]' });
       const id = req.nextUrl.pathname.split('/').pop()!;
-      const { action, adminNotes, rejectionReason, hardware, override } = ctx.validatedBody;
+      const { action, adminNotes, rejectionReason, hardware, override, pickup } = ctx.validatedBody;
 
       try {
         const loan = await prisma.loan.findUnique({
@@ -90,8 +91,12 @@ export const PATCH = withRoles(
           if (blockers.length && !override) {
             return NextResponse.json({ error: `Loan is not eligible for approval: ${blockers.join('; ')}`, blockers }, { status: 409 });
           }
-          if (!hardware) {
-            return NextResponse.json({ error: 'Enter the chassis / frame, battery and charger numbers of the bike allocated.' }, { status: 400 });
+          // The bike is assigned on the pickup day, so approval needs the date (numbers are optional now).
+          if (!pickup && !hardware) {
+            return NextResponse.json({ error: 'Set the date the rider comes to pick up their bike.' }, { status: 400 });
+          }
+          if (pickup && Date.parse(pickup.at) < Date.now() - 60 * 60_000) {
+            return NextResponse.json({ error: 'The pickup date is in the past.' }, { status: 400 });
           }
         }
 
@@ -157,11 +162,16 @@ export const PATCH = withRoles(
           },
         });
 
+        // ---- Pickup appointment ----
+        if (action === 'approve' && pickup) await setPickup(id, pickup, ctx.user.sub, false);
+
         // ---- Notify applicant ----
         const notificationType = action === 'approve' ? 'loan_approved' : 'loan_rejected';
         const notificationTitle = action === 'approve' ? 'Your application is approved' : 'Update on your application';
         const notificationMessage = action === 'approve'
-          ? "Good news: your bike plan is approved. We're getting your bike ready and will let you know when it's ready for handover. Your first payment is due the day you receive your bike."
+          ? pickup
+            ? `Good news: your bike plan is approved. Please come on ${pickupWhen(pickup.at)}${pickup.place ? ` at ${pickup.place}` : ''} to pick up your bike. We'll unbox it with you, record its numbers, and you'll scan a QR code in the app to confirm you've got it. Your first payment is due that day.${pickup.note ? ` ${pickup.note}` : ''}`
+            : "Good news: your bike plan is approved. We're getting your bike ready and will let you know when it's ready for handover. Your first payment is due the day you receive your bike."
           : `We couldn't approve your bike plan this time. ${rejectionReason || 'Contact us and we can talk you through why.'}`;
 
         await enqueueNotification({

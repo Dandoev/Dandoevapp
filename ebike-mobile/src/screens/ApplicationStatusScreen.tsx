@@ -84,7 +84,9 @@ export default function ApplicationStatusScreen() {
           <StatusHeader icon={CircleCheck} tone="pos" title="You're approved">
             {loan.disbursedAt
               ? `Your ${loan.bike.name} plan is running. Your payments are on Home.`
-              : `Your ${loan.bike.name} is reserved for you. We'll contact you to arrange pick-up or delivery. When you get it, tap "I've picked up my bike" and scan the QR code the staff member shows you. Your first payment is due that day, then ${everyLabel(loan.repaymentIntervalDays)}.`}
+              : loan.pickup
+                ? `Please come on ${new Date(loan.pickup.at).toLocaleString('en-NG', { weekday: 'long', day: 'numeric', month: 'long', hour: 'numeric', minute: '2-digit', timeZone: 'Africa/Lagos' })}${loan.pickup.place ? ` at ${loan.pickup.place}` : ''} to pick up your ${loan.bike.name}. We'll unbox it with you and record its numbers; then tap "I've picked up my bike" and scan the QR code the staff member shows you. Your first payment is due that day, then ${everyLabel(loan.repaymentIntervalDays)}.${loan.pickup.note ? ` ${loan.pickup.note}` : ''}`
+                : `Your ${loan.bike.name} is reserved for you. We'll tell you when to come and pick it up. On the day, tap "I've picked up my bike" and scan the QR code the staff member shows you. Your first payment is due that day, then ${everyLabel(loan.repaymentIntervalDays)}.`}
           </StatusHeader>
           {summary}
         </Pad>

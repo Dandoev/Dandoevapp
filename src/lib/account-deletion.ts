@@ -15,6 +15,8 @@ import { forgetUserProfile } from './user-profile';
 export const DELETION_REVIEW_DAYS = 7;
 
 const OPEN_LOAN_STATUSES = ['pending', 'under_review', 'approved', 'active', 'defaulted'] as const;
+/** Applications still being decided: cancelled when the account is deleted, never a blocker. */
+const UNDECIDED = ['pending', 'under_review'];
 const UNPAID_REPAYMENT_STATUSES = ['upcoming', 'overdue', 'failed', 'partial'] as const;
 
 export interface DeletionBlocker {
@@ -27,6 +29,7 @@ export interface DeletionCheck {
   blockers: DeletionBlocker[];
   summary: {
     openLoans: { id: string; status: string }[];
+    cancelApplications: number;
     outstandingAmount: number;
     overdueInstallments: number;
     mainBalance: number;
@@ -47,10 +50,11 @@ export async function checkDeletionEligibility(userId: string): Promise<Deletion
     }),
     prisma.loan.findMany({
       where: { userId, status: { in: [...OPEN_LOAN_STATUSES] } },
-      select: { id: true, status: true },
+      select: { id: true, status: true, disbursedAt: true },
     }),
+    // Owed = payments on plans whose bike was picked up. Before pickup the schedule is provisional.
     prisma.repayment.findMany({
-      where: { userId, status: { in: [...UNPAID_REPAYMENT_STATUSES] } },
+      where: { userId, status: { in: [...UNPAID_REPAYMENT_STATUSES] }, loanRelation: { disbursedAt: { not: null } } },
       select: { amount: true, amountPaid: true, lateFee: true, status: true },
     }),
     prisma.recoveryCase.count({
@@ -71,10 +75,19 @@ export async function checkDeletionEligibility(userId: string): Promise<Deletion
   if (defaulted) {
     blockers.push({ code: 'DEFAULTED', message: 'Customer is in default on a loan.' });
   }
-  if (openLoans.length > 0) {
+  const running = openLoans.filter((l) => !UNDECIDED.includes(l.status));
+  const waitingPickup = running.filter((l) => l.status === 'approved' && !l.disbursedAt);
+  const started = running.filter((l) => l.disbursedAt);
+  if (waitingPickup.length > 0) {
     blockers.push({
       code: 'OPEN_LOAN',
-      message: `Customer has ${openLoans.length} open loan(s): ${openLoans.map((l) => l.status).join(', ')}.`,
+      message: `Customer has ${waitingPickup.length} approved plan(s) waiting for bike pickup. A super admin can close it with Users → Delete account → Force delete.`,
+    });
+  }
+  if (started.length > 0) {
+    blockers.push({
+      code: 'OPEN_LOAN',
+      message: `Customer has ${started.length} running plan(s): ${started.map((l) => l.status).join(', ')}.`,
     });
   }
   if (outstandingAmount > 0) {
@@ -97,7 +110,9 @@ export async function checkDeletionEligibility(userId: string): Promise<Deletion
     canDelete: blockers.length === 0,
     blockers,
     summary: {
-      openLoans,
+      openLoans: running.map(({ id, status }) => ({ id, status })),
+      /** Applications still being decided: cancelled on deletion. */
+      cancelApplications: openLoans.filter((l) => UNDECIDED.includes(l.status)).length,
       outstandingAmount,
       overdueInstallments,
       mainBalance,

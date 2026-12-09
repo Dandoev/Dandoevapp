@@ -4,7 +4,8 @@ import { supabase } from '../lib/supabase';
 import { api, ApiError } from '../lib/api';
 import { continueSetup } from '../lib/setup';
 import { rememberUser, SignInMethod } from '../lib/auth';
-import { Button, Checkbox, Field, Pad, SafeBottom, Screen, Segmented, T, TopBar } from '../components/ui';
+import { Button, Checkbox, Field, Note, Pad, SafeBottom, Screen, Segmented, T, TopBar } from '../components/ui';
+import { Info } from 'lucide-react-native';
 import { CodeBoxes, Keypad } from '../components/inputs';
 import { font, useTheme } from '../theme';
 import { useNav } from '../navigation';
@@ -197,6 +198,7 @@ export default function SignUpScreen() {
           </View>
           <Field label="First name" value={firstName} onChangeText={setFirstName} autoComplete="given-name" textContentType="givenName" error={errors.firstName} />
           <Field label="Last name" value={lastName} onChangeText={setLastName} autoComplete="family-name" textContentType="familyName" error={errors.lastName} />
+          <Note icon={Info}>Use your name exactly as it is on your BVN (bank records): same spelling and order. If it doesn't match, your identity check will fail and you'll be asked to fix it.</Note>
           {method === 'phone' ? (
             <Field label="Phone number" value={phone} onChangeText={setPhone} placeholder="803 000 0000" keyboardType="phone-pad" autoComplete="tel"
               textContentType="telephoneNumber" error={errors.phone} helper="We'll send a code to this number by SMS."

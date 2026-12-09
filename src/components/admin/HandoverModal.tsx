@@ -9,7 +9,9 @@ type Details = {
     chargerNumber: string | null; imeiNumber: string | null;
 };
 type Done = { staffName: string; confirmedAt: string; method: 'qr' | 'code' | 'staff'; location: { latitude: number; longitude: number } | null };
-type Status = { details: Details; disbursedAt: string | null; open: { staffName: string; createdAt: string; expiresAt: string } | null; done: Done | null };
+type Unit = { id: string; chassisNumber: string; motorNumber: string | null; batterySerial: string | null; color: string | null };
+type PickupInfo = { at: string; place: string | null; note: string | null };
+type Status = { details: Details; disbursedAt: string | null; pickup?: PickupInfo | null; units?: Unit[]; open: { staffName: string; createdAt: string; expiresAt: string } | null; done: Done | null };
 type Made = { qr: string; code: string; expiresAt: string };
 
 const when = (iso: string) => new Date(iso).toLocaleString('en-NG', { dateStyle: 'medium', timeStyle: 'short', timeZone: 'Africa/Lagos' });
@@ -36,6 +38,31 @@ export default function HandoverModal({ loanId, onClose, onDone }: { loanId: str
     const [error, setError] = useState<string | null>(null);
     const doneSeen = useRef(false);
     const [editing, setEditing] = useState<Record<string, string> | null>(null);
+
+    // Move the pickup appointment (the rider is told).
+    const [moving, setMoving] = useState<{ date: string; time: string; place: string } | null>(null);
+    const startMove = (p: PickupInfo | null | undefined) => {
+        const base = p ? new Date(Date.parse(p.at) + 3600_000).toISOString() : new Date(Date.now() + 3600_000 + 24 * 3600_000).toISOString();
+        setMoving({ date: base.slice(0, 10), time: p ? base.slice(11, 16) : '10:00', place: p?.place ?? '' });
+    };
+    const saveMove = async () => {
+        if (!moving) return;
+        setBusy(true); setError(null);
+        const res = await fetch(`/api/admin/loans/${loanId}/pickup`, {
+            method: 'PUT', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ at: new Date(`${moving.date}T${moving.time}:00+01:00`).toISOString(), place: moving.place.trim() || undefined }),
+        });
+        const body = await res.json().catch(() => ({}));
+        setBusy(false);
+        if (!res.ok) { setError(body.error || 'Could not change the date.'); return; }
+        setMoving(null);
+        load();
+    };
+    const pickUnit = (unitId: string) => {
+        const u = status?.units?.find(x => x.id === unitId);
+        if (!u || !editing) return;
+        setEditing({ ...editing, chassisNumber: u.chassisNumber, bikeSerialNumber: u.motorNumber || editing.bikeSerialNumber, batteryNumber1: u.batterySerial || editing.batteryNumber1 });
+    };
 
     const startEdit = (d: Details) => setEditing({
         chassisNumber: d.chassisNumber ?? '', bikeSerialNumber: d.bikeSerialNumber ?? '', batteryNumber1: d.batteryNumber1 ?? '',
@@ -130,7 +157,7 @@ h1{font-size:22px;margin:0 0 4px;color:#2E3192}table{width:100%;border-collapse:
         <div role="dialog" aria-modal="true" onClick={onClose} style={{ position: 'fixed', inset: 0, background: 'rgba(15,15,30,0.45)', zIndex: 70, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '1rem' }}>
             <div className="card" onClick={e => e.stopPropagation()} style={{ width: 'min(760px, 100%)', maxHeight: '92vh', overflowY: 'auto', padding: '1.5rem' }}>
                 <div className="flex items-center justify-between" style={{ marginBottom: '1rem' }}>
-                    <h3 style={{ fontWeight: 700, fontSize: 'var(--text-lg)' }}>Hand over bike</h3>
+                    <h3 style={{ fontWeight: 700, fontSize: 'var(--text-lg)' }}>Assign bike &amp; hand over</h3>
                     <button className="btn btn-sm btn-ghost" onClick={onClose}>Close</button>
                 </div>
 
@@ -140,8 +167,43 @@ h1{font-size:22px;margin:0 0 4px;color:#2E3192}table{width:100%;border-collapse:
                         <div style={{ fontSize: 'var(--text-sm)', marginBottom: '0.75rem' }}>
                             <strong>{d.customer}</strong>{d.phone ? ` · ${d.phone}` : ''} · {d.bike} · ref. {d.reference}
                         </div>
+
+                        {/* 1. Pickup appointment */}
+                        {!done && !status?.disbursedAt && (
+                            <div style={{ border: '1px solid var(--gray-200)', borderRadius: 'var(--radius-lg)', padding: '0.75rem 0.875rem', marginBottom: '0.75rem', fontSize: 'var(--text-sm)' }}>
+                                <div style={{ fontSize: 'var(--text-xs)', fontWeight: 700, color: 'var(--gray-500)', marginBottom: 4 }}>1 · PICKUP APPOINTMENT</div>
+                                {moving ? (
+                                    <div className="flex gap-2" style={{ flexWrap: 'wrap', alignItems: 'flex-end' }}>
+                                        <input className="form-input" type="date" value={moving.date} onChange={e => setMoving({ ...moving, date: e.target.value })} style={{ width: 160 }} />
+                                        <input className="form-input" type="time" step={900} value={moving.time} onChange={e => setMoving({ ...moving, time: e.target.value })} style={{ width: 120 }} />
+                                        <input className="form-input" value={moving.place} placeholder="Where (optional)" onChange={e => setMoving({ ...moving, place: e.target.value })} style={{ flex: 1, minWidth: 180 }} />
+                                        <button className="btn btn-sm btn-primary" disabled={busy || !moving.date || !moving.time} onClick={saveMove}>Save &amp; tell the rider</button>
+                                        <button className="btn btn-sm btn-ghost" onClick={() => setMoving(null)}>Cancel</button>
+                                    </div>
+                                ) : (
+                                    <div className="flex items-center gap-2" style={{ flexWrap: 'wrap' }}>
+                                        <span style={{ flex: 1 }}>
+                                            {status?.pickup ? <>Rider told to come on <strong>{when(status.pickup.at)}</strong>{status.pickup.place ? <> at {status.pickup.place}</> : null}.</> : 'No pickup date set yet.'}
+                                        </span>
+                                        <button className="btn btn-sm btn-outline" onClick={() => startMove(status?.pickup)}>{status?.pickup ? 'Change date' : 'Set pickup date'}</button>
+                                    </div>
+                                )}
+                            </div>
+                        )}
+
+                        {/* 2. Assign the bike (on the day, in front of the rider) */}
+                        {!done && !status?.disbursedAt && <div style={{ fontSize: 'var(--text-xs)', fontWeight: 700, color: 'var(--gray-500)', margin: '0.25rem 0 4px' }}>2 · ASSIGN THE BIKE (UNBOX IT WITH THE RIDER, THEN ENTER ITS NUMBERS)</div>}
                         {editing ? (
                             <div style={{ background: 'var(--gray-50)', borderRadius: 'var(--radius-lg)', padding: '0.875rem', marginBottom: '1rem' }}>
+                                {(status?.units?.length ?? 0) > 0 && (
+                                    <label style={{ display: 'flex', flexDirection: 'column', gap: 4, marginBottom: '0.75rem' }}>
+                                        <span style={{ fontSize: 'var(--text-xs)', fontWeight: 600, color: 'var(--gray-600)' }}>Pick from the stock register ({status!.units!.length} in stock) or type below</span>
+                                        <select className="form-input" defaultValue="" onChange={e => pickUnit(e.target.value)}>
+                                            <option value="">Choose a bike…</option>
+                                            {status!.units!.map(u => <option key={u.id} value={u.id}>{u.chassisNumber}{u.color ? ` · ${u.color}` : ''}</option>)}
+                                        </select>
+                                    </label>
+                                )}
                                 <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: '0.75rem' }}>
                                     {([
                                         ['chassisNumber', 'Chassis / frame number *', 'e.g. 459505FKKO'], ['batteryNumber1', 'Battery number *', 'e.g. BATT-48V20AH-0192'],
@@ -158,7 +220,7 @@ h1{font-size:22px;margin:0 0 4px;color:#2E3192}table{width:100%;border-collapse:
                                 </div>
                                 <div className="flex gap-2" style={{ marginTop: '0.75rem' }}>
                                     <button className="btn btn-sm btn-primary" disabled={busy || !editing.chassisNumber.trim() || !editing.batteryNumber1.trim() || !editing.chargerNumber.trim() || (editing.imeiNumber !== '' && editing.imeiNumber.length !== 15)} onClick={saveNumbers}>
-                                        {busy ? 'Saving…' : editing.imeiNumber !== '' && editing.imeiNumber.length !== 15 ? 'The IMEI is 15 digits' : 'Save numbers'}
+                                        {busy ? 'Saving…' : editing.imeiNumber !== '' && editing.imeiNumber.length !== 15 ? 'The IMEI is 15 digits' : 'Assign this bike'}
                                     </button>
                                     <button className="btn btn-sm btn-ghost" disabled={busy} onClick={() => setEditing(null)}>Cancel</button>
                                 </div>
@@ -172,7 +234,7 @@ h1{font-size:22px;margin:0 0 4px;color:#2E3192}table{width:100%;border-collapse:
                                 </div>
                                 {!done && !status?.disbursedAt && (
                                     <button className="btn btn-sm btn-outline" style={{ marginTop: '0.75rem' }} onClick={() => startEdit(d)}>
-                                        ✎ {d.chassisNumber ? 'Add or correct numbers (IMEI, batteries…)' : 'Enter the bike’s numbers'}
+                                        {d.chassisNumber ? '✎ Correct or add numbers (IMEI, batteries…)' : '🚲 Assign bike'}
                                     </button>
                                 )}
                             </div>
@@ -186,7 +248,7 @@ h1{font-size:22px;margin:0 0 4px;color:#2E3192}table{width:100%;border-collapse:
                                     : <>The rider confirmed pickup on {when(done.confirmedAt)} by {done.method === 'qr' ? 'scanning the QR code' : 'entering the code'}{done.location ? ', location recorded' : ''}. Handed over by {done.staffName}. Payments started that day.</>}
                             </div>
                         ) : !d.chassisNumber ? (
-                            <div className="alert alert-warning" style={{ fontSize: 'var(--text-sm)' }}>Enter the bike&apos;s numbers above first: the rider checks them when they confirm.</div>
+                            <div className="alert alert-warning" style={{ fontSize: 'var(--text-sm)' }}><strong>3 · Rider confirms pickup</strong>: assign the bike above first. The rider checks its numbers in the app when they scan the QR code.</div>
                         ) : made && qrImage ? (
                             <div style={{ display: 'flex', gap: '1.5rem', flexWrap: 'wrap', alignItems: 'center' }}>
                                 {/* eslint-disable-next-line @next/next/no-img-element */}
@@ -207,6 +269,7 @@ h1{font-size:22px;margin:0 0 4px;color:#2E3192}table{width:100%;border-collapse:
                             </div>
                         ) : (
                             <div>
+                                <div style={{ fontSize: 'var(--text-xs)', fontWeight: 700, color: 'var(--gray-500)', marginBottom: 4 }}>3 · RIDER CONFIRMS PICKUP</div>
                                 <p style={{ fontSize: 'var(--text-sm)', color: 'var(--gray-600)', marginBottom: '0.75rem' }}>
                                     Check the bike&apos;s numbers above against the bike, then make a code. The rider scans it in their app and confirms: that records who handed it over and when, and starts their payments today.
                                     {status?.open && <> A code made by {status.open.staffName} is open until {when(status.open.expiresAt)}; making a new one cancels it.</>}

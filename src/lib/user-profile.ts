@@ -13,6 +13,13 @@ import type { JwtPayload } from './auth';
 // Per-process cache of user IDs already known to have a profile,
 // so the common case costs no extra database query.
 const knownProfiles = new Set<string>();
+// Deleted accounts: their sign-in token can stay valid for a while after deletion.
+const deletedProfiles = new Set<string>();
+
+/** The account was deleted (by staff or at the customer's request). */
+export function isDeletedProfile(userId: string): boolean {
+  return deletedProfiles.has(userId);
+}
 
 function clean(value: string | undefined, fallback: string): string {
   const trimmed = value?.trim().slice(0, 100);
@@ -24,13 +31,17 @@ function clean(value: string | undefined, fallback: string): string {
  * a provisioning failure is logged and the request continues.
  */
 export async function ensureUserProfile(user: JwtPayload): Promise<void> {
-  if (knownProfiles.has(user.sub)) return;
+  if (knownProfiles.has(user.sub) || deletedProfiles.has(user.sub)) return;
 
   try {
     const existing = await prisma.user.findUnique({
       where: { id: user.sub },
-      select: { id: true },
+      select: { id: true, email: true },
     });
+    if (existing?.email.endsWith('@deleted.invalid')) {
+      deletedProfiles.add(user.sub);
+      return;
+    }
 
     if (!existing) {
       if (!user.email) {
@@ -72,4 +83,6 @@ export async function ensureUserProfile(user: JwtPayload): Promise<void> {
 /** Forget a cached profile (call after account deletion). */
 export function forgetUserProfile(userId: string): void {
   knownProfiles.delete(userId);
+  // Called when the account is deleted: refuse its remaining sign-in token straight away.
+  deletedProfiles.add(userId);
 }

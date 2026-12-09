@@ -3,6 +3,7 @@ import { withRoles, type ApiContext } from '@/lib/api-handler';
 import prisma from '@/lib/prisma';
 import { bikeDetails, cancelHandoverCode, createHandoverCode, handoverStatus, HandoverError, updateBikeNumbers } from '@/lib/handover';
 import { loanActionSchema } from '@/lib/schemas';
+import { getPickup } from '@/lib/pickup';
 
 /** Same rules as the numbers entered on approval. */
 const numbersSchema = loanActionSchema.shape.hardware.unwrap();
@@ -15,15 +16,20 @@ export const GET = withRoles(ROLES, async (_req: NextRequest, ctx: ApiContext) =
   const loan = await prisma.loan.findUnique({
     where: { id },
     select: {
-      id: true, userId: true, status: true, disbursedAt: true,
+      id: true, userId: true, status: true, disbursedAt: true, bikeId: true,
       chassisNumber: true, bikeSerialNumber: true, batteryNumber1: true, batteryNumber2: true, chargerNumber: true, imeiNumber: true,
       bike: { select: { name: true, brand: true, images: true } },
       user: { select: { firstName: true, lastName: true, phone: true } },
     },
   });
   if (!loan) return NextResponse.json({ error: 'Application not found' }, { status: 404 });
-  const status = await handoverStatus(id);
-  return NextResponse.json({ details: bikeDetails(loan), disbursedAt: loan.disbursedAt, ...status });
+  const [status, pickup, units] = await Promise.all([
+    handoverStatus(id),
+    getPickup(id),
+    // Bikes of this model in the stock register, to assign one on the day.
+    prisma.bikeUnit.findMany({ where: { bikeId: loan.bikeId, status: 'in_stock' }, select: { id: true, chassisNumber: true, motorNumber: true, batterySerial: true, color: true }, orderBy: { createdAt: 'asc' }, take: 50 }),
+  ]);
+  return NextResponse.json({ details: bikeDetails(loan), disbursedAt: loan.disbursedAt, pickup, units, ...status });
 });
 
 /** POST: make a new one-time QR + 6-digit code (cancels any open one). */

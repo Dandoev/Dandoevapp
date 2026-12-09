@@ -12,7 +12,7 @@ import { checkRateLimit, rateLimitResponse, type RateLimitConfig } from './rate-
 import { validateRequest } from './validate';
 import { checkIdempotencyKey, storeIdempotencyResponse } from './idempotency';
 import { createRequestLogger } from './logger';
-import { ensureUserProfile } from './user-profile';
+import { ensureUserProfile, isDeletedProfile } from './user-profile';
 import { ZodSchema } from 'zod';
 import crypto from 'crypto';
 
@@ -60,6 +60,13 @@ export function withAuth(handler: ApiHandler): (req: NextRequest, nextCtx?: any)
 
     // Logins created outside /api/auth/signup (e.g. mobile) need a profile row.
     await ensureUserProfile(payload);
+    // A deleted account's sign-in token may still be valid for a while: sign it out now.
+    if (isDeletedProfile(payload.sub)) {
+      return NextResponse.json(
+        { error: 'This account has been deleted. Sign up again to start afresh.', code: 'ACCOUNT_DELETED' },
+        { status: 401 }
+      );
+    }
 
     return handler(req, { user: payload, requestId, params: nextCtx?.params });
   };

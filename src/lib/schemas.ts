@@ -140,6 +140,12 @@ export const loanActionSchema = z.object({
     /** GPS tracker IMEI: 15 digits (optional). */
     imeiNumber: z.string().trim().regex(/^[0-9]{15}$/,'The IMEI is 15 digits').optional().or(z.literal('')),
   }).optional(),
+  /** Approve: when (and where) the rider comes to pick up the bike. The bike is assigned on that day. */
+  pickup: z.object({
+    at: z.string().datetime({ offset: true }),
+    place: z.string().trim().max(200).optional(),
+    note: z.string().trim().max(300).optional(),
+  }).optional(),
   /** Underwriter confirms identity, earnings and guarantors were checked by hand: approve despite blockers. */
   override: z.boolean().optional(),
 });

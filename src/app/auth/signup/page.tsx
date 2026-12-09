@@ -101,6 +101,10 @@ function SignUpPageContent() {
                                                 value={form.lastName} onChange={e => updateForm('lastName', e.target.value)} />
                                         </div>
                                     </div>
+                                    <div role="note" style={{ display: 'flex', gap: 8, alignItems: 'flex-start', fontSize: 'var(--text-sm)', color: 'var(--gray-600)', background: 'var(--gray-50)', borderRadius: 'var(--radius-md)', padding: '0.625rem 0.75rem', marginTop: '-0.25rem' }}>
+                                        <span aria-hidden style={{ fontWeight: 700, color: 'var(--primary)' }}>ⓘ</span>
+                                        <span>Use your name exactly as it is on your BVN (bank records): same spelling and order. If it doesn&apos;t match, your identity check will fail and you&apos;ll be asked to fix it.</span>
+                                    </div>
                                     <div className="form-group">
                                         <label className="form-label">Email Address</label>
                                         <input className="form-input" type="email" required placeholder="you@example.com"

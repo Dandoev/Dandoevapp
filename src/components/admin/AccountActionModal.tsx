@@ -70,26 +70,8 @@ export default function AccountActionModal({ userId, action, onClose, onDone }: 
     const [confirmText, setConfirmText] = useState('');
     const [busy, setBusy] = useState(false);
     const [moneyOk, setMoneyOk] = useState(false);
-    // Super admin force delete: overrides money owed / plans, confirmed with a code sent to them.
+    // Super admin force delete: overrides money owed / plans (the emailed code step is off for now).
     const [forcing, setForcing] = useState(false);
-    const [codeSentTo, setCodeSentTo] = useState<string[] | null>(null);
-    const [code, setCode] = useState('');
-
-    const sendCode = async () => {
-        setBusy(true); setError(null);
-        try {
-            const r = await fetch(`/api/admin/users/${userId}/account-actions`, {
-                method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'force_code' }),
-            });
-            const d = await r.json().catch(() => ({}));
-            if (!r.ok) throw new Error(d.error || 'Could not send the code.');
-            setCodeSentTo(d.data.sentTo);
-        } catch (e) {
-            setError((e as Error).message);
-        } finally {
-            setBusy(false);
-        }
-    };
     const [done, setDone] = useState<{ cancelled: number; notified: 'sms' | 'email' | null; debtPaid?: number; refund?: { amount: number; bank: string; status: string } | null } | null>(null);
     const t = TEXT[action];
 
@@ -104,7 +86,7 @@ export default function AccountActionModal({ userId, action, onClose, onDone }: 
         setError(null);
         try {
             const r = await fetch(`/api/admin/users/${userId}/account-actions`, {
-                method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action, reason, confirmMoney: moneyOk, ...(forcing ? { forceCode: code } : {}) }),
+                method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action, reason, confirmMoney: moneyOk, ...(forcing ? { force: true } : {}) }),
             });
             const d = await r.json().catch(() => ({}));
             if (!r.ok) throw new Error(d.error || 'It did not work.');
@@ -120,7 +102,7 @@ export default function AccountActionModal({ userId, action, onClose, onDone }: 
     const hasMoney = !!p?.money && (p.money.walletPays > 0 || p.money.refund > 0);
     const canForce = !!p?.force?.allowed;
     const blocked = !!p && p.blockers.length > 0 && !(canForce && forcing);
-    const ready = !!p && !blocked && (!forcing || /^[0-9]{6}$/.test(code)) && !!preset && (preset !== OTHER || details.trim().length >= 5) && (!needsTyping || confirmText.trim().toUpperCase() === 'DELETE') && (!hasMoney || moneyOk);
+    const ready = !!p && !blocked && !!preset && (preset !== OTHER || details.trim().length >= 5) && (!needsTyping || confirmText.trim().toUpperCase() === 'DELETE') && (!hasMoney || moneyOk);
     const kycCount = p ? Object.values(p.kyc).reduce((a, b) => a + b, 0) : 0;
 
     return (
@@ -176,7 +158,7 @@ export default function AccountActionModal({ userId, action, onClose, onDone }: 
                                 {canForce && (
                                     <div style={{ border: '2px solid var(--danger)', borderRadius: 10, padding: '0.75rem', marginBottom: '1rem', fontSize: 'var(--text-sm)' }}>
                                         <label style={{ display: 'flex', gap: 8, alignItems: 'flex-start', cursor: 'pointer', fontWeight: 700, color: 'var(--danger)' }}>
-                                            <input type="checkbox" checked={forcing} onChange={(e) => { setForcing(e.target.checked); setCode(''); setCodeSentTo(null); }} style={{ marginTop: 3 }} />
+                                            <input type="checkbox" checked={forcing} onChange={(e) => setForcing(e.target.checked)} style={{ marginTop: 3 }} />
                                             <span>Force delete anyway (super admin)</span>
                                         </label>
                                         {forcing && (
@@ -185,18 +167,6 @@ export default function AccountActionModal({ userId, action, onClose, onDone }: 
                                                     {(p.force?.effects ?? []).map((e) => <li key={e}>{e}</li>)}
                                                     <li>Everything is recorded in the audit log under your name.</li>
                                                 </ul>
-                                                {!codeSentTo ? (
-                                                    <button type="button" className="btn btn-sm btn-danger" disabled={busy} onClick={sendCode}>Send me a confirmation code</button>
-                                                ) : (
-                                                    <label style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
-                                                        <span className="form-label">Code sent to {codeSentTo.join(' and ')} (valid 10 minutes)</span>
-                                                        <div className="flex gap-2">
-                                                            <input className="form-input" inputMode="numeric" maxLength={6} value={code} placeholder="6 digits" style={{ maxWidth: 160, letterSpacing: '0.2em' }}
-                                                                onChange={(e) => setCode(e.target.value.replace(/[^0-9]/g, '').slice(0, 6))} />
-                                                            <button type="button" className="btn btn-sm btn-ghost" disabled={busy} onClick={sendCode}>Send again</button>
-                                                        </div>
-                                                    </label>
-                                                )}
                                             </>
                                         )}
                                     </div>

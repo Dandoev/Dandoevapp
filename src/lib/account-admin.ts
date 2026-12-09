@@ -263,8 +263,11 @@ export async function deleteCustomerAccount(
   reason: string,
   /** The super admin confirms the customer agreed: debt paid from the wallet, the rest refunded. */
   confirmMoney = false,
-  /** Super admin only: delete despite money owed / plans, confirmed with the code sent to them. */
-  force?: { code: string },
+  /**
+   * Super admin only: delete despite money owed / plans. The emailed code is optional for now
+   * (switched off at the owner's request); when one is given it must be right.
+   */
+  force?: { code?: string },
 ) {
   const preview = await previewAccountAction(userId, 'delete', actor.role);
   if (!preview) throw new AccountActionError('Customer not found', 404);
@@ -272,7 +275,7 @@ export async function deleteCustomerAccount(
   if (force) {
     if (actor.role !== 'super_admin') throw new AccountActionError('Only a super admin can force delete an account.', 403);
     if (!preview.force.allowed) throw new AccountActionError(preview.blockers.length ? preview.blockers.join(' ') : 'Nothing to force: delete it normally.');
-    await consumeForceDeleteCode(actor.id, userId, force.code);
+    if (force.code) await consumeForceDeleteCode(actor.id, userId, force.code);
   } else if (preview.blockers.length) {
     throw new AccountActionError(preview.blockers.join(' '));
   }
@@ -310,7 +313,7 @@ export async function deleteCustomerAccount(
   await prisma.auditLog.create({
     data: {
       userId: actor.id, action: force ? 'account_force_deleted' : 'account_deleted_by_staff', resource: 'user', resourceId: userId, ipAddress: actor.ip ?? null, userAgent: actor.ua ?? null,
-      details: `${force ? `FORCE DELETE by super admin (code confirmed), overriding: ${preview.force.overrides.join(' ')} Done: ${forced.join('; ') || 'nothing to close'}. ` : ''}Account deleted by staff (not requested by the customer). Reason: ${reason}. Applications cancelled: ${cancelled}. Customer told by ${notified ?? 'nothing (no contact)'}.${debtPaid > 0 ? ` Debt paid from wallet: ${ngn(debtPaid)}.` : ''}${refund ? ` Refunded ${ngn(refund.amount)} to ${refund.bank} (Paystack ${refund.status}, ref ${refund.reference}).` : ''}`,
+      details: `${force ? `FORCE DELETE by super admin${force.code ? ' (code confirmed)' : ''}, overriding: ${preview.force.overrides.join(' ')} Done: ${forced.join('; ') || 'nothing to close'}. ` : ''}Account deleted by staff (not requested by the customer). Reason: ${reason}. Applications cancelled: ${cancelled}. Customer told by ${notified ?? 'nothing (no contact)'}.${debtPaid > 0 ? ` Debt paid from wallet: ${ngn(debtPaid)}.` : ''}${refund ? ` Refunded ${ngn(refund.amount)} to ${refund.bank} (Paystack ${refund.status}, ref ${refund.reference}).` : ''}`,
     },
   });
   logger.info({ userId, cancelled, notified, debtPaid, refund: refund?.amount ?? 0 }, 'Account deleted by staff');

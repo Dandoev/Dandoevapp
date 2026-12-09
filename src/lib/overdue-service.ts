@@ -28,7 +28,8 @@ export async function runOverdueSweep(now: Date = new Date()) {
                 lateFee: 0,
                 dueDate: { lt: cutoffDate },
                 // Only plans whose bike the customer has received (repayments start that day).
-                loanRelation: { disbursedAt: { not: null } },
+                // Not deleted accounts (a force delete writes off what they owed).
+                loanRelation: { disbursedAt: { not: null }, user: { NOT: { email: { endsWith: '@deleted.invalid' } } } },
             },
             include: {
                 loanRelation: {

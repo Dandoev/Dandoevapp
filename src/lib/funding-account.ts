@@ -60,9 +60,18 @@ export async function ensureFundingAccount(userId: string): Promise<FundingAccou
       await prisma.user.update({ where: { id: userId }, data: { paystackCustomerCode: code } });
     }
 
-    const customer = await paystack<{ dedicated_account?: DedicatedAccount | null }>(`/customer/${encodeURIComponent(code)}`);
+    const customer = await paystack<{ dedicated_account?: DedicatedAccount | null; phone?: string | null; first_name?: string | null; last_name?: string | null }>(`/customer/${encodeURIComponent(code)}`);
     let account = customer.dedicated_account ?? null;
     if (!account) {
+      // Paystack only opens a transfer account for a customer with a phone number (and name).
+      // Customers made before the phone was added (e.g. email sign-ups) don't have one there yet.
+      if (!customer.phone || !customer.first_name || !customer.last_name) {
+        await paystack(`/customer/${encodeURIComponent(code)}`, {
+          method: 'PUT',
+          body: JSON.stringify({ phone: user.phone, first_name: user.firstName, last_name: user.lastName }),
+        });
+        logger.info({ userId }, 'Paystack customer given phone and name for a transfer account');
+      }
       account = await paystack<DedicatedAccount>('/dedicated_account', {
         method: 'POST',
         body: JSON.stringify({ customer: code, preferred_bank: process.env.PAYSTACK_DVA_BANK || 'wema-bank' }),

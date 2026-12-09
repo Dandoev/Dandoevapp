@@ -1,6 +1,20 @@
 import { supabase } from './supabase';
 import { apiUrl, API_BASE } from './config';
 import { userAgent } from './device';
+import { Alert } from 'react-native';
+
+let signingOutDeleted = false;
+/** The account was deleted (by DandoEV, or at their request): sign out once and say why. */
+async function signOutDeleted(message: string) {
+  if (signingOutDeleted) return;
+  signingOutDeleted = true;
+  try {
+    await supabase.auth.signOut({ scope: 'local' });
+    Alert.alert('Your account has been deleted', message);
+  } finally {
+    setTimeout(() => { signingOutDeleted = false; }, 5000);
+  }
+}
 
 export class ApiError extends Error {
   status: number;
@@ -73,6 +87,7 @@ export async function api<T = any>(path: string, opts: Options = {}): Promise<T>
   }
 
   const json = await res.json().catch(() => ({}));
+  if (res.status === 401 && json.code === 'ACCOUNT_DELETED') signOutDeleted(json.error);
   if (!res.ok) {
     const detail = Array.isArray(json.details) ? json.details[0]?.message : undefined;
     throw new ApiError(detail || json.error || json.message || `Something went wrong (HTTP ${res.status}). Please try again.`, res.status, false, json.code);
@@ -98,6 +113,7 @@ export async function apiForm<T = any>(path: string, form: FormData): Promise<T>
     throw new ApiError("We couldn't reach DandoEV. Check your connection and try again.", 0, true);
   }
   const json = await res.json().catch(() => ({}));
+  if (res.status === 401 && json.code === 'ACCOUNT_DELETED') signOutDeleted(json.error);
   if (!res.ok) throw new ApiError(json.error || json.message || 'Something went wrong. Please try again.', res.status, false, json.code);
   return json as T;
 }

@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { withAuth, withIdempotency, withValidation, type ApiContext } from '@/lib/api-handler';
 import { createLoanSchema, type CreateLoanInput } from '@/lib/schemas';
 import prisma from '@/lib/prisma';
+import { getPickups } from '@/lib/pickup';
 import { getKycProgress } from '@/lib/kyc-levels';
 import logger from '@/lib/logger';
 import { type TxClient } from '@/lib/prisma-types';
@@ -22,7 +23,8 @@ export const GET = withAuth(
     try {
       const isAdmin = ['super_admin', 'finance_admin', 'compliance_officer', 'operations_admin'].includes(ctx.user.role);
       const loans = await prisma.loan.findMany({
-        where: isAdmin ? {} : { userId: ctx.user.sub },
+        // Staff: not deleted accounts (their records stay in Payments & Records, anonymised).
+        where: isAdmin ? { user: { NOT: { email: { endsWith: '@deleted.invalid' } } } } : { userId: ctx.user.sub },
         include: {
           bike: { select: { name: true, brand: true, price: true, images: true } },
           guarantors: true,
@@ -71,18 +73,21 @@ export const GET = withAuth(
         });
         for (const l of logs) if (l.resourceId && !accepted.has(l.resourceId)) accepted.set(l.resourceId, { at: l.createdAt, details: l.details });
       }
+      // When approved riders come to pick up their bike.
+      const pickups = await getPickups(loans.filter((l: { status: string; disbursedAt: Date | null }) => l.status === 'approved' && !l.disbursedAt).map((l: { id: string }) => l.id));
       // Amounts are stored in kobo as BigInt, which JSON can't carry: send staff the naira view.
       const data = loans.map(({ creditChecks, ...loan }: any) =>
         isAdmin
           ? {
               ...loan,
+              pickup: pickups.get(loan.id) ?? null,
               // Every account the customer connected (unfinished links left out), newest first.
               creditChecks: (creditChecks ?? []).filter((c: any) => c.status !== 'link_started').map(staffView),
               creditCheck: creditChecks?.[0] ? staffView(creditChecks[0]) : null,
               maxBankAccounts,
               offerAccepted: accepted.get(loan.id) ?? null,
             }
-          : loan
+          : { ...loan, pickup: pickups.get(loan.id) ?? null }
       );
 
       return NextResponse.json({ success: true, data });

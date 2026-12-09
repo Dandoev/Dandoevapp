@@ -38,6 +38,8 @@ export type Guarantor = { id: string; fullName: string; phone: string; relations
 export type Loan = {
   id: string;
   status: LoanStatus;
+  /** Approved: when (and where) to come and pick up the bike. */
+  pickup?: { at: string; place: string | null; note: string | null } | null;
   bikePrice: Num;
   tenure: number;
   monthlyRepayment: Num;

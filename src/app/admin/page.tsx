@@ -908,6 +908,11 @@ export default function AdminDashboard() {
                                             {loan.offerAccepted && ['pending', 'under_review'].includes(loan.status) && (
                                                 <span className="badge badge-success" title={`Accepted ${new Date(loan.offerAccepted.at).toLocaleString('en-NG')}`}>✓ Accepted your plan · ready to approve</span>
                                             )}
+                                            {loan.status === 'approved' && !loan.disbursedAt && loan.pickup && (
+                                                <span className="badge badge-info" title={loan.pickup.place ?? undefined}>
+                                                    🗓 Pickup {new Date(loan.pickup.at).toLocaleString('en-NG', { weekday: 'short', day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit', timeZone: 'Africa/Lagos' })}
+                                                </span>
+                                            )}
                                             <span className={`badge ${getStatusColor(loan.status)}`}>{capitalize(loan.status)}</span>
                                             {/* The decision, without opening the card (approve asks for the bike's numbers). */}
                                             {['pending', 'under_review'].includes(loan.status) && (<>

@@ -99,8 +99,8 @@ export default function LoanPlanPanel({ loan, onChanged }: {
           )
           : (
             <div className="flex items-center gap-2" style={{ flexWrap: 'wrap' }}>
-              <span style={{ flex: 1 }}>Payments start the day the rider picks up the bike. Show them a QR code to scan in their app: it records who handed the bike over and that the rider confirmed.</span>
-              <button className="btn btn-sm btn-primary" disabled={busy} onClick={() => setHandover(true)}>Hand over bike (QR)</button>
+              <span style={{ flex: 1 }}>On the pickup day: unbox the bike with the rider, assign it (enter its numbers), then they scan the QR code in their app to confirm. Payments start that day.</span>
+              <button className="btn btn-sm btn-primary" disabled={busy} onClick={() => setHandover(true)}>Assign bike &amp; hand over</button>
               <button className="btn btn-sm btn-ghost" disabled={busy} onClick={markReceived} title="Without the rider's confirmation">Mark received without app</button>
             </div>
           )}

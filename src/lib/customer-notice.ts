@@ -38,7 +38,7 @@ export function welcomeNotice(userId: string, firstName?: string | null): Notice
     userId,
     type: 'welcome',
     title: `Welcome to DandoEv${name}`,
-    message: 'Choose an electric bike, pick a plan that suits you and pay in small amounts. Updates on your payments and delivery will show up here.',
+    message: 'Choose an electric bike, pick a plan that suits you and pay in small amounts. When you choose your plan you can also add optional savings: a little put aside with each payment, earning interest, yours to keep. Updates on your payments, savings and pickup will show up here.',
   };
 }
 

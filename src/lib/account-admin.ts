@@ -155,7 +155,7 @@ async function notifyCustomer(userId: string, action: AccountAction, extra = '')
 }
 
 /** Cancel applications still being decided; their bikes go back on sale. */
-async function cancelOpenApplications(userId: string, reason: string): Promise<number> {
+export async function cancelOpenApplications(userId: string, reason: string): Promise<number> {
   const open = await prisma.loan.findMany({ where: { userId, status: { in: [...CANCELLABLE] } }, select: { id: true, bikeId: true } });
   const updates: (StockUpdateEvent | null)[] = [];
   for (const l of open) {

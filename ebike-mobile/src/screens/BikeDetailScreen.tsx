@@ -5,7 +5,7 @@ import { BikeImage, Button, Card, Chip, IconButton, Pad, SafeTop, Screen, STROKE
 import { font, useTheme } from '../theme';
 import { useNav, useParams } from '../navigation';
 import { api } from '../lib/api';
-import { everyLabel, fromAmount, headlineTenure as longestTenure, perLabel, quotePlan } from '../lib/bnpl';
+import { BNPL, everyLabel, fromAmount, headlineTenure as longestTenure, perLabel, quotePlan } from '../lib/bnpl';
 import { addToCart, maxQtyFor, useCart } from '../lib/cart';
 import { isBikeOutOfStock, stockBadgeText, useLiveBike } from '../lib/stockStream';
 import { naira } from '../lib/format';
@@ -200,7 +200,10 @@ export default function BikeDetailScreen() {
             <View style={{ marginTop: 14, backgroundColor: c.tint, borderRadius: 16, padding: 16, flexDirection: 'row', gap: 12, alignItems: 'center' }}>
               <CalendarDays size={20} color={c.brandOnSurface} strokeWidth={STROKE} />
               <Text style={{ flex: 1, fontFamily: font.regular, fontSize: 14, lineHeight: 20, color: c.ink }}>
-                <Text style={{ fontFamily: font.semibold }}>₦0 down.</Text> Ride home, then pay {naira(quote.installmentAmount)} {everyLabel()} for {headlineTenure} months.
+                <Text style={{ fontFamily: font.semibold }}>₦0 down.</Text> Ride home, then pay {everyLabel()}. Choose your plan:{' '}
+                {BNPL.tenureOptions.map((t, i) => (
+                  <Text key={t}>{i ? (i === BNPL.tenureOptions.length - 1 ? ' or ' : ', ') : ''}<Text style={{ fontFamily: font.semibold }}>{t} months</Text> ({naira(quotePlan(price, t).installmentAmount)})</Text>
+                ))}.
               </Text>
             </View>
           ) : null}

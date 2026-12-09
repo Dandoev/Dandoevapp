@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { z } from 'zod';
 import { withRoles, withValidation, getClientIp, type ApiContext } from '@/lib/api-handler';
 import { checkDeletionEligibility, performAccountDeletion } from '@/lib/account-deletion';
+import { cancelOpenApplications } from '@/lib/account-admin';
 import { enqueueNotification } from '@/lib/queue';
 import { sendEmail } from '@/lib/resend';
 import prisma from '@/lib/prisma';
@@ -107,6 +108,8 @@ export const PATCH = withRoles(
          <p>Thank you for riding with DandoEv.</p>`
       ).catch((err) => log.warn({ error: err.message }, 'Deletion confirmation email failed'));
 
+      // Applications still being decided are cancelled (bikes back on sale).
+      await cancelOpenApplications(request.userId, 'Cancelled: the customer deleted their account.');
       await performAccountDeletion(request.userId, {
         actorId: ctx.user.sub,
         deletionRequestId: id,

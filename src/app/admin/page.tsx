@@ -19,6 +19,7 @@ import { ACCOUNT_ACTION_ROLES, canSee, isStaffRole, ROLE_LABEL, type StaffRole }
 import AccountActionModal from '@/components/admin/AccountActionModal';
 import StaffRolesPanel from '@/components/admin/StaffRolesPanel';
 import CompliancePanel from '@/components/admin/CompliancePanel';
+import DeletedAccountsPanel from '@/components/admin/DeletedAccountsPanel';
 import LoanPlanPanel from '@/components/admin/LoanPlanPanel';
 import GuarantorReview from '@/components/admin/GuarantorReview';
 import ApplicationDetails from '@/components/admin/ApplicationDetails';
@@ -696,7 +697,7 @@ export default function AdminDashboard() {
                                 {activeTab === 'users' && 'Manage customer accounts'}
                                 {activeTab === 'reconciliation' && 'Monitor payment settlements and matching'}
                                 {activeTab === 'compliance' && 'Checks waiting for a person, grouped by customer: BVN, face, address and documents'}
-                                {activeTab === 'deletions' && 'Review customer account deletion requests'}
+                                {activeTab === 'deletions' && 'Review deletion requests, and see accounts already deleted'}
                                 {activeTab === 'fleet' && 'Last known location of financed bikes'}
                                 {activeTab === 'riders' && 'Confirm customers ride for a delivery or ride-hailing platform'}
                                 {activeTab === 'notifications' && 'Send messages to customers in the app, by push, email or SMS'}
@@ -1887,6 +1888,7 @@ export default function AdminDashboard() {
                                 );
                             })}
                         </div>
+                        <DeletedAccountsPanel />
                     </div>
                 )}
 

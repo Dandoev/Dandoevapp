@@ -144,6 +144,21 @@ export async function performAccountDeletion(
     select: { profileScreenshotPath: true, activityScreenshotPath: true, recordingPath: true },
   });
 
+  // Keep a minimal label so staff can tell deleted accounts apart (Account Deletions → Deleted accounts):
+  // first name, last initial and the last 4 digits of the phone. Nothing else is kept.
+  const before = await prisma.user.findUnique({ where: { id: userId }, select: { firstName: true, lastName: true, phone: true, email: true, createdAt: true } });
+  if (before && !before.email.endsWith('@deleted.invalid')) {
+    const label = {
+      name: [before.firstName, before.lastName ? `${before.lastName.trim().charAt(0)}.` : ''].filter(Boolean).join(' '),
+      phoneLast4: before.phone ? before.phone.slice(-4) : null,
+      customerSince: before.createdAt.toISOString(),
+      deletedAt: new Date().toISOString(),
+      deletionRequestId: audit.deletionRequestId,
+    };
+    const key = `deleted_account:${userId}`;
+    await prisma.systemConfig.upsert({ where: { key }, create: { key, value: JSON.stringify(label) }, update: {} }).catch(() => null);
+  }
+
   await prisma.$transaction(async (tx) => {
     await tx.riderVerification.deleteMany({ where: { userId } });
     await tx.notification.deleteMany({ where: { userId } });

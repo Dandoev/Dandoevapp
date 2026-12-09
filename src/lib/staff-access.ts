@@ -175,6 +175,7 @@ const API_SECTIONS: [prefix: string, sections: AdminSection[]][] = [
   ['/api/admin/reconciliation', ['reconciliation']],
   ['/api/admin/reports', ['reports', 'overview']],
   ['/api/admin/deletion-requests', ['deletions']],
+  ['/api/admin/deleted-accounts', ['deletions']],
   ['/api/admin/fleet-map', ['fleet']],
   ['/api/admin/location-checkpoints', ['fleet']],
   ['/api/admin/rider-verifications', ['riders']],

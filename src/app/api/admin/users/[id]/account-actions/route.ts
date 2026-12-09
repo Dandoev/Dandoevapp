@@ -25,6 +25,8 @@ const bodySchema = z.object({
   confirmMoney: z.boolean().optional(),
   /** Super admin force delete: the 6-digit code sent to them (POST { action: 'force_code' } first). */
   forceCode: z.string().trim().regex(/^[0-9]{6}$/, 'The code is 6 digits').optional(),
+  /** Super admin force delete without a code (the code step is switched off for now). */
+  force: z.boolean().optional(),
 });
 
 /** POST { action: 'force_code' }: send the super admin a code to confirm a force delete. */
@@ -54,7 +56,7 @@ export const POST = withRoles(ROLES, async (req: NextRequest, ctx: ApiContext) =
   const actor = { id: ctx.user.sub, role: ctx.user.role, ip: getClientIp(req), ua: req.headers.get('user-agent') };
   try {
     const result = parsed.data.action === 'delete'
-      ? await deleteCustomerAccount(id, actor, parsed.data.reason, parsed.data.confirmMoney === true, parsed.data.forceCode ? { code: parsed.data.forceCode } : undefined)
+      ? await deleteCustomerAccount(id, actor, parsed.data.reason, parsed.data.confirmMoney === true, parsed.data.forceCode ? { code: parsed.data.forceCode } : parsed.data.force ? {} : undefined)
       : await resetCustomerKyc(id, actor, parsed.data.reason);
     return NextResponse.json({ success: true, data: result });
   } catch (error) {

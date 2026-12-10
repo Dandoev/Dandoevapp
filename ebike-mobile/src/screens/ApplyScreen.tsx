@@ -1,7 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { clearDrafts, useDraft } from '../lib/resume';
 import { ActivityIndicator, Alert, KeyboardAvoidingView, Platform, Text, View } from 'react-native';
-import { Check, CircleCheck, Fingerprint, UserPen, Landmark, ShieldCheck, Zap } from 'lucide-react-native';
+import { Check, ChevronRight, CircleCheck, Fingerprint, UserPen, Landmark, PiggyBank, ShieldCheck, Zap } from 'lucide-react-native';
 import {
   BikeImage, Button, Card, Cell, Checkbox, Field, Group, Hairline, Note, Pad, Row, Screen, StatusHeader, StepBar, T, TopBar,
 } from '../components/ui';
@@ -13,7 +13,8 @@ import { missingDetails } from '../lib/profileCheck';
 import { isKycDone, nextScreenFor } from '../lib/kycLimits';
 import type { KycProgress, Me } from '../lib/types';
 import { captureLocationOnce } from '../lib/location';
-import { BNPL, everyLabel, quotePlan, quoteSavingsPlan } from '../lib/bnpl';
+import { BNPL, everyLabel, quotePlan, quoteSavingsPlan, type SavingsSelection } from '../lib/bnpl';
+import { SavingsPlanSheet } from '../components/SavingsPlanSheet';
 import { naira } from '../lib/format';
 import { Select } from '../components/Select';
 
@@ -32,7 +33,10 @@ type Gate = 'loading' | 'ok' | 'kyc' | 'profile';
  */
 export default function ApplyScreen() {
   const nav = useNav();
-  const { bike, tenure, savingsPlan } = useParams<'Apply'>();
+  const { bike, tenure, savingsPlan: chosenSavings } = useParams<'Apply'>();
+  // Optional savings chosen on "Choose a plan"; the rider can still add, change or remove it here.
+  const [savingsPlan, setSavingsPlan] = useState<SavingsSelection>(chosenSavings ?? { type: 'none' });
+  const [savingsOpen, setSavingsOpen] = useState(false);
   const sq = quoteSavingsPlan(savingsPlan, tenure);
   const quote = quotePlan(Number(bike.price), tenure, BNPL.interestRate, sq.equivalentDailyRate);
   // The whole form is kept if the phone closes the app in the background (one draft per bike).
@@ -112,7 +116,7 @@ export default function ApplyScreen() {
           totalRepayable: quote.totalRepayable,
           ...(manual ? { bankName: f.bankName.trim(), bankAccountNumber: f.bankAccountNumber, bankAccountName: f.bankAccountName.trim() } : {}),
           ...(applicationLocation ? { applicationLocation } : {}),
-          ...(savingsPlan ? { savingsPlan } : {}),
+          ...(savingsPlan && savingsPlan.type !== 'none' ? { savingsPlan } : {}),
         },
       });
       clearDrafts(d);
@@ -164,10 +168,11 @@ export default function ApplyScreen() {
           <StepBar total={3} current={step + 2} />
           {step === 0 ? <Financial f={f} setF={setF} errors={errors} savedBank={savedBank} /> : null}
           {step === 1 ? (
-            <Review bike={bike} quote={quote} f={f} kyc={kyc} savedBank={savedBank} consent={consent} setConsent={setConsent}
+            <Review bike={bike} quote={quote} sq={sq} onSavings={() => setSavingsOpen(true)} f={f} kyc={kyc} savedBank={savedBank} consent={consent} setConsent={setConsent}
               shareLocation={shareLocation} setShareLocation={setShareLocation} edit={setStep} />
           ) : null}
         </Pad>
+        <SavingsPlanSheet visible={savingsOpen} onClose={() => setSavingsOpen(false)} value={savingsPlan} onChange={setSavingsPlan} tenureMonths={tenure} />
       </Screen>
     </KeyboardAvoidingView>
   );
@@ -259,7 +264,7 @@ function Financial({ f, setF, errors, savedBank }: { f: Finance; setF: (v: Finan
   );
 }
 
-function Review({ bike, quote, f, kyc, savedBank, consent, setConsent, shareLocation, setShareLocation, edit }: any) {
+function Review({ bike, quote, sq, onSavings, f, kyc, savedBank, consent, setConsent, shareLocation, setShareLocation, edit }: any) {
   const c = useTheme();
   const editLink = (s: number) => <Text onPress={() => edit(s)} style={{ fontFamily: font.semibold, fontSize: 14, color: c.brandOnSurface }}>Edit</Text>;
   const done = <Check size={18} color={c.pos} strokeWidth={2.2} />;
@@ -275,8 +280,32 @@ function Review({ bike, quote, f, kyc, savedBank, consent, setConsent, shareLoca
           </View>
         </View>
         <Hairline style={{ marginTop: 14, marginBottom: 4 }} />
-        <Row label="Total repayable" value={naira(quote.totalRepayable)} />
+        <Row label={bike.name} value={naira(Number(bike.price))} />
         <Row label="Down payment" value={naira(0)} />
+        <Row label={`Interest · ${BNPL.interestRate}% monthly`} value={naira(quote.totalInterest)} />
+        <Row label="Processing fee" value={naira(quote.processingFee)} />
+        <Row label={`Comprehensive insurance (${BNPL.insurancePercent}%)`} value={naira(quote.healthInsuranceFee)} />
+        <Row
+          label={sq.type === 'none' ? 'Savings (optional)' : `Savings · ${sq.intervalLabel}`}
+          value={sq.type === 'none' ? 'Not added' : naira(quote.totalSavings)}
+        />
+        <Hairline />
+        <Row label="Total repayable" value={naira(quote.totalRepayable)} bold />
+        <T v="caption" style={{ marginTop: 4, marginBottom: 8 }}>{quote.numberOfInstallments} payments of {naira(quote.installmentAmount)} {everyLabel()} · first payment on the day you receive your bike</T>
+      </Card>
+      <Card onPress={onSavings} style={{ marginTop: 12, padding: 16, flexDirection: 'row', alignItems: 'center', gap: 12, borderWidth: 1, borderColor: sq.type !== 'none' ? c.brandOnSurface : c.line }}>
+        <View style={{ width: 40, height: 40, borderRadius: 12, backgroundColor: c.tint, alignItems: 'center', justifyContent: 'center' }}>
+          <PiggyBank size={20} color={c.brandOnSurface} />
+        </View>
+        <View style={{ flex: 1 }}>
+          <T v="bodyMedium">Savings plan (optional)</T>
+          <T v="caption">
+            {sq.type === 'none'
+              ? 'Tap to add Daily, Weekly, Monthly or Custom savings'
+              : `${sq.intervalLabel} · ${naira(sq.monthlyContribution)}/mo (+${sq.interestRatePercent}%/mo interest) · tap to change`}
+          </T>
+        </View>
+        <ChevronRight size={18} color={c.ink3} />
       </Card>
       <Group style={{ marginTop: 12 }}>
         <Cell leading={done} title="BVN and NIN" subtitle="Checked" />

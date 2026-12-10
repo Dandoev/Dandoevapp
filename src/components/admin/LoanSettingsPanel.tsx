@@ -162,7 +162,17 @@ export default function LoanSettingsPanel({ canEdit = true }: { canEdit?: boolea
 
                 <div className="card card-elevated" style={{ padding: '1.5rem', marginBottom: '1rem' }}>
                     <h3 style={{ fontWeight: 700, marginBottom: '0.25rem' }}>Buying outright</h3>
-                    <p style={{ ...hint, marginBottom: '1rem' }}>Out of hub delivery fees for customers who pay for the bike in full. Hub pick-up is always free.</p>
+                    <p style={{ ...hint, marginBottom: '1rem' }}>What customers who pay for the bike in full are charged on top of the bike. Hub pick-up is always free.</p>
+                    <div style={{ display: 'flex', flexDirection: 'column', gap: '0.5rem', marginBottom: '1rem' }}>
+                        <label style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 'var(--text-sm)', fontWeight: 600 }}>
+                            <input type="checkbox" checked={form.outrightInsurance !== false} onChange={e => set('outrightInsurance', e.target.checked)} />
+                            Charge comprehensive insurance ({form.insurancePercent ?? 10}% of the bike price)
+                        </label>
+                        <label style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 'var(--text-sm)', fontWeight: 600 }}>
+                            <input type="checkbox" checked={form.outrightProcessingFee === true} onChange={e => set('outrightProcessingFee', e.target.checked)} />
+                            Charge the processing fee (₦{Number(form.processingFee).toLocaleString()}, once per checkout)
+                        </label>
+                    </div>
                     <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: '1rem' }}>
                         <label style={field}><span className="form-label">Out of hub fee — Lagos (₦)</span>
                             <input className="form-input" type="number" min={0} value={form.outrightDeliveryFeeLagos} onChange={num('outrightDeliveryFeeLagos')} /></label>

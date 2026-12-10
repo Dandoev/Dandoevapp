@@ -103,7 +103,7 @@ export const POST = withAuth(
           // Plan orders carry their delivery fee in the plan; outright orders (single or cart) pay it once here.
           const terms = await getLoanTerms();
           const deliveryFee = data.loanId ? 0 : outrightDeliveryFeeFor(data.deliveryType, data.deliveryState, terms);
-          // Outright: insurance and processing fee are paid with the bike (plan orders carry them in the plan).
+          // Outright: insurance and the processing fee, where the admin has them on (plan orders carry them in the plan).
           // The processing fee is charged once per checkout: on the first order of a cart.
           const feesFor = (unitPrice: number, quantity: number, first: boolean) =>
             data.loanId ? { insurance: 0, processingFee: 0 } : outrightFeesFor(unitPrice, quantity, terms, first);

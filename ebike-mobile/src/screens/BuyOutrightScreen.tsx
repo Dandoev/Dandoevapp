@@ -202,8 +202,8 @@ export default function BuyOutrightScreen() {
 
           <Card style={{ paddingHorizontal: 18, paddingVertical: 6, marginTop: 18 }}>
             <Row label={quantity > 1 ? `Bikes (${quantity} × ${naira(unitPrice)})` : 'Bike'} value={naira(price)} />
-            <Row label={`Comprehensive insurance (${BNPL.insurancePercent}%)`} value={naira(extra.insurance)} />
-            <Row label="Processing fee" value={naira(extra.processingFee)} />
+            {BNPL.outrightInsurance !== false ? <Row label={`Comprehensive insurance (${BNPL.insurancePercent}%)`} value={naira(extra.insurance)} /> : null}
+            {BNPL.outrightProcessingFee === true ? <Row label="Processing fee" value={naira(extra.processingFee)} /> : null}
             <Row label={delivery === 'pickup' ? 'Hub pick-up' : `Out of hub delivery${form.state ? ` to ${form.state}` : ''}`} value={feeText} />
             <Hairline />
             <Row label="You pay" value={delivery === 'home' && !form.state ? '—' : naira(total)} bold />
@@ -212,7 +212,7 @@ export default function BuyOutrightScreen() {
           {stage === 'waiting' ? (
             <T v="body" style={{ marginTop: 20, textAlign: 'center' }}>Finish paying in the Paystack page that opened, then come back and tap “I’ve paid” to verify.</T>
           ) : (
-            <Note icon={ShieldCheck} iconColor={c.pos}>No KYC needed for outright payment. Insurance and the processing fee are included. Pay in full on Paystack by bank transfer, card or USSD, then verify your payment.</Note>
+            <Note icon={ShieldCheck} iconColor={c.pos}>No KYC needed for outright payment.{BNPL.outrightInsurance !== false ? ' Insurance is included.' : ''} Pay in full on Paystack by bank transfer, card or USSD, then verify your payment.</Note>
           )}
         </Pad>
       </Screen>

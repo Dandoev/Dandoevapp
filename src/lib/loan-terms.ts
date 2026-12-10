@@ -38,6 +38,9 @@ export interface LoanTerms {
   healthInsuranceFee: number;
   /** Comprehensive insurance (health & personal accident) as a % of the bike price. */
   insurancePercent?: number;
+  /** Outright purchases: charge insurance (default on) and the processing fee (default off). Admin → Loan Settings. */
+  outrightInsurance?: boolean;
+  outrightProcessingFee?: boolean;
   savingsPerDay: number;
   tenureOptions: number[]; // months
   defaultTenure: number;
@@ -80,6 +83,8 @@ export const DEFAULT_LOAN_TERMS: LoanTerms = {
   processingFee: 20000,
   healthInsuranceFee: 60000,
   insurancePercent: 10,
+  outrightInsurance: true,
+  outrightProcessingFee: false,
   savingsPerDay: 1000,
   tenureOptions: [6, 12, 18],
   defaultTenure: 12,
@@ -212,20 +217,20 @@ export function repaymentDueDates(start: Date, count: number, intervalDays: numb
 
 /** Home delivery fee for a bike bought outright (pick-up is free). */
 /**
- * Outright purchases pay the same insurance and processing fee as a plan, all in the one payment:
+ * Outright purchases pay, in the one payment and only where the admin has switched them on:
  * insurance at the admin's rate on each bike's price, and one processing fee per checkout
  * (pass withProcessingFee only for the first item of a cart).
  */
 export function outrightFeesFor(
   unitPrice: number,
   quantity: number,
-  terms: Pick<QuoteTerms, 'healthInsuranceFee' | 'insurancePercent'> & { processingFee: number | string },
+  terms: Pick<QuoteTerms, 'healthInsuranceFee' | 'insurancePercent'> & { processingFee: number | string; outrightInsurance?: boolean; outrightProcessingFee?: boolean },
   withProcessingFee = true
 ): { insurance: number; processingFee: number } {
   const qty = Math.max(1, Math.round(quantity));
   return {
-    insurance: insuranceFor(unitPrice, terms) * qty,
-    processingFee: withProcessingFee ? Math.round(Number(terms.processingFee) || 0) : 0,
+    insurance: terms.outrightInsurance === false ? 0 : insuranceFor(unitPrice, terms) * qty,
+    processingFee: withProcessingFee && terms.outrightProcessingFee === true ? Math.round(Number(terms.processingFee) || 0) : 0,
   };
 }
 

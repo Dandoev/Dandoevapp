@@ -19,7 +19,8 @@ export const GET = withRoles(
         loansByStatus,
         recentUsers,
       ] = await Promise.all([
-        prisma.user.count(),
+        // Deleted accounts stay as anonymised rows; they are not users any more.
+        prisma.user.count({ where: { NOT: { email: { endsWith: '@deleted.invalid' } } } }),
         prisma.loan.count({ where: { status: 'active' } }),
         prisma.loan.count({ where: { status: { in: ['pending', 'under_review'] } } }),
         prisma.order.count(),
@@ -28,6 +29,7 @@ export const GET = withRoles(
           _count: { status: true },
         }),
         prisma.user.findMany({
+          where: { NOT: { email: { endsWith: '@deleted.invalid' } } },
           select: { id: true, firstName: true, lastName: true, email: true, createdAt: true },
           orderBy: { createdAt: 'desc' },
           take: 10,

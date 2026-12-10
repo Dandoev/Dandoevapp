@@ -102,6 +102,10 @@ let loading: Promise<void> | null = null;
  */
 export const headlineTenure = () => Math.max(...BNPL.tenureOptions);
 
+/** The plan we suggest: the admin's default plan length, if it is offered; otherwise the longest. */
+export const recommendedTenure = () =>
+  BNPL.tenureOptions.includes(Number(BNPL.defaultTenure)) ? Number(BNPL.defaultTenure) : headlineTenure();
+
 /** Fetch the admin's current loan terms & savings plan rates. */
 export function loadLoanTerms(): Promise<void> {
   loading ??= fetch(apiUrl('/api/loan-settings'))

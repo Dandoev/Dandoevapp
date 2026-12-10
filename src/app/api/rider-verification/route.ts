@@ -104,6 +104,7 @@ export const POST = withAuth(async (req: NextRequest, ctx: ApiContext) => {
   // ---- Upload evidence to private storage ----
   const folder = `rider-verification/${userId}`;
   const uploaded: string[] = [];
+  let stage = 'uploading the profile screenshot';
   try {
     const profile = profileScreenshot
       ? await uploadPrivateFile(Buffer.from(await profileScreenshot.arrayBuffer()), folder, {
@@ -111,16 +112,19 @@ export const POST = withAuth(async (req: NextRequest, ctx: ApiContext) => {
         })
       : null;
     if (profile) uploaded.push(profile.stored);
+    stage = 'uploading the activity screenshot';
     const activity = await uploadPrivateFile(Buffer.from(await activityScreenshot.arrayBuffer()), folder, {
       allowed: ['image'], maxBytes: IMAGE_MAX, label: 'Activity screenshot',
     });
     uploaded.push(activity.stored);
+    stage = 'uploading the recording';
     const video = recording
       ? await uploadPrivateFile(Buffer.from(await recording.arrayBuffer()), folder, {
           allowed: ['video'], maxBytes: VIDEO_MAX, label: 'Screen recording',
         })
       : null;
     if (video) uploaded.push(video.stored);
+    stage = 'checking for duplicates';
 
     // ---- Automatic fraud flags for the reviewer ----
     const flags: string[] = [];
@@ -137,6 +141,7 @@ export const POST = withAuth(async (req: NextRequest, ctx: ApiContext) => {
       if (others.length > 0) flags.push(`Rider ID or phone already used by ${new Set(others.map((o) => o.userId)).size} other customer(s)`);
     }
 
+    stage = 'saving the details';
     const verification = await prisma.riderVerification.create({
       data: {
         userId,
@@ -152,12 +157,14 @@ export const POST = withAuth(async (req: NextRequest, ctx: ApiContext) => {
       select: { id: true, status: true },
     });
 
+    stage = 'replacing the earlier submission';
     // The earlier submission that was still being reviewed is replaced by this one.
     if (replacing) {
       await prisma.riderVerification.deleteMany({ where: { id: replacing.id, status: 'pending' } });
       await deletePrivateFiles([replacing.profileScreenshotPath, replacing.activityScreenshotPath, replacing.recordingPath]).catch(() => null);
     }
 
+    stage = 'recording the submission';
     await prisma.auditLog.create({
       data: {
         userId,
@@ -179,7 +186,20 @@ export const POST = withAuth(async (req: NextRequest, ctx: ApiContext) => {
     if (error instanceof UploadRejectedError) {
       return NextResponse.json({ error: error.message }, { status: 400 });
     }
-    log.error({ error: error.message }, 'Rider verification upload failed');
-    return NextResponse.json({ error: 'We could not upload your files. Please try again.' }, { status: 500 });
+    log.error({ error: error.message, stage }, 'Rider verification upload failed');
+    // Keep the cause where staff can read it (Render's console is not kept).
+    await prisma.auditLog.create({
+      data: {
+        userId,
+        action: 'rider_verification_failed',
+        resource: 'rider_verification',
+        details: `Failed while ${stage}: ${String(error?.message ?? error).slice(0, 400)}`,
+        ipAddress: getClientIp(req),
+      },
+    }).catch(() => null);
+    return NextResponse.json(
+      { error: stage.startsWith('uploading') ? 'We could not upload your files. Please try again.' : 'We could not save your work details. Please try again.', code: 'RIDER_VERIFICATION_FAILED' },
+      { status: 500 }
+    );
   }
 });

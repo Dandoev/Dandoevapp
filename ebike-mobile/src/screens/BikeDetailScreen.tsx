@@ -5,12 +5,12 @@ import { BikeImage, Button, Card, Chip, IconButton, Pad, SafeTop, Screen, STROKE
 import { font, useTheme } from '../theme';
 import { useNav, useParams } from '../navigation';
 import { api } from '../lib/api';
-import { BNPL, everyLabel, fromAmount, headlineTenure as longestTenure, perLabel, quotePlan } from '../lib/bnpl';
+import { BNPL, everyLabel, fromAmount, perLabel, quotePlan, recommendedTenure } from '../lib/bnpl';
 import { addToCart, maxQtyFor, useCart } from '../lib/cart';
 import { isBikeOutOfStock, stockBadgeText, useLiveBike } from '../lib/stockStream';
 import { naira } from '../lib/format';
 import { isKycDone, nextScreenFor } from '../lib/kycLimits';
-import { rememberKycBike } from '../lib/kycBike';
+import { rememberKycBike, rememberKycTenure } from '../lib/kycBike';
 import type { KycProgress } from '../lib/types';
 
 /** 3.7 Bike detail — stage, three key specs, live stock countdown, and payment selection: Buy Now, Pay Later or Outright Payment / Cart. */
@@ -21,9 +21,9 @@ export default function BikeDetailScreen() {
   const bike = useLiveBike(initialBike);
   const { items: cartItems, count: cartCount } = useCart();
   const price = Number(bike.price);
-  // The headline plan is the longest one (lowest payment), matching "or from ₦x" below.
-  const headlineTenure = longestTenure();
-  const quote = quotePlan(price, headlineTenure);
+  // The rider picks the plan length here; we suggest one (the admin's default plan).
+  const recommended = recommendedTenure();
+  const [tenure, setTenure] = useState(recommended);
   const outOfStock = isBikeOutOfStock(bike);
   const available = !outOfStock && bike.bnplEligible;
   const inStock = !outOfStock && bike.availability === 'in_stock';
@@ -61,10 +61,11 @@ export default function BikeDetailScreen() {
     }
     // KYC is done for this bike: remember it so the rider can carry on later from Home.
     rememberKycBike(bike);
+    rememberKycTenure(tenure);
     try {
       const { data: kyc } = await api<{ data: KycProgress }>('/api/kyc/status');
       if (isKycDone(kyc)) {
-        nav.push('PlanPicker', { bike, tenure: headlineTenure });
+        nav.push('PlanPicker', { bike, tenure });
       } else {
         const next = nextScreenFor(kyc, bike);
         if (next) (nav.push as any)(next.name, next.params);
@@ -197,14 +198,32 @@ export default function BikeDetailScreen() {
           ) : null}
 
           {bike.bnplEligible ? (
-            <View style={{ marginTop: 14, backgroundColor: c.tint, borderRadius: 16, padding: 16, flexDirection: 'row', gap: 12, alignItems: 'center' }}>
-              <CalendarDays size={20} color={c.brandOnSurface} strokeWidth={STROKE} />
-              <Text style={{ flex: 1, fontFamily: font.regular, fontSize: 14, lineHeight: 20, color: c.ink }}>
-                <Text style={{ fontFamily: font.semibold }}>₦0 down.</Text> Ride home, then pay {everyLabel()}. Choose your plan:{' '}
-                {BNPL.tenureOptions.map((t, i) => (
-                  <Text key={t}>{i ? (i === BNPL.tenureOptions.length - 1 ? ' or ' : ', ') : ''}<Text style={{ fontFamily: font.semibold }}>{t} months</Text> ({naira(quotePlan(price, t).installmentAmount)})</Text>
-                ))}.
-              </Text>
+            <View style={{ marginTop: 14, backgroundColor: c.tint, borderRadius: 16, padding: 16 }}>
+              <View style={{ flexDirection: 'row', gap: 12, alignItems: 'center' }}>
+                <CalendarDays size={20} color={c.brandOnSurface} strokeWidth={STROKE} />
+                <Text style={{ flex: 1, fontFamily: font.regular, fontSize: 14, lineHeight: 20, color: c.ink }}>
+                  <Text style={{ fontFamily: font.semibold }}>₦0 down.</Text> Ride home, then pay {naira(quotePlan(price, tenure).installmentAmount)} {everyLabel()} for {tenure} months.
+                </Text>
+              </View>
+              <Text style={{ fontFamily: font.semibold, fontSize: 13, color: c.ink2, marginTop: 14 }}>Choose how many months</Text>
+              <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginTop: 8 }}>
+                {BNPL.tenureOptions.map(t => {
+                  const on = t === tenure;
+                  return (
+                    <Pressable key={t} onPress={() => setTenure(t)} accessibilityRole="radio" accessibilityState={{ selected: on }}
+                      style={{ flexGrow: 1, flexBasis: 90, paddingVertical: 10, paddingHorizontal: 8, borderRadius: 14, alignItems: 'center',
+                        backgroundColor: on ? c.surface : 'transparent', borderWidth: on ? 1.5 : 1, borderColor: on ? c.brandOnSurface : c.line2 }}>
+                      <Text style={{ fontFamily: font.semibold, fontSize: 15, color: on ? c.brandOnSurface : c.ink }}>{t} months</Text>
+                      <Text style={{ fontFamily: font.regular, fontSize: 12, marginTop: 2, color: on ? c.brandOnSurface : c.ink2, fontVariant: ['tabular-nums'] }}>
+                        {naira(quotePlan(price, t).installmentAmount)} {perLabel()}
+                      </Text>
+                      {t === recommended ? (
+                        <Text style={{ fontFamily: font.semibold, fontSize: 11, marginTop: 4, color: c.brandOnSurface }}>Recommended</Text>
+                      ) : null}
+                    </Pressable>
+                  );
+                })}
+              </View>
             </View>
           ) : null}
 

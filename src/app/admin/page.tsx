@@ -581,6 +581,7 @@ export default function AdminDashboard() {
         monthlyRevenue: (adminStats?.monthlyRevenue || []) as { month: string; revenue: number; loans: number }[],
         topBikes: (adminStats?.topBikes || []) as { name: string; sales: number }[],
         bikesInStock: adminStats?.bikesInStock || 0,
+        bikeModels: adminStats?.bikeModels || 0,
         totalRevenue: adminStats?.totalRevenue || 0,
         pendingApplications: adminStats?.pendingApplications || 0,
         activeLoans: adminStats?.activeLoans || 0,
@@ -720,7 +721,7 @@ export default function AdminDashboard() {
                         {/* Stats Cards */}
                         <div className="grid grid-4" style={{ gap: 'var(--space-4)', marginBottom: '2rem' }}>
                             {[
-                                { icon: <Users size={22} />, label: 'Total Users', value: stats.totalUsers.toLocaleString(), note: `${stats.bikesInStock} bikes in stock`, bg: '#F0EBFF' },
+                                { icon: <Users size={22} />, label: 'Total Users', value: stats.totalUsers.toLocaleString(), note: `${stats.bikesInStock} ${stats.bikesInStock === 1 ? 'unit' : 'units'} across ${stats.bikeModels} ${stats.bikeModels === 1 ? 'model' : 'models'}`, bg: '#F0EBFF' },
                                 { icon: <ClipboardList size={22} />, label: 'Active Loans', value: stats.activeLoans.toString(), note: `${stats.pendingApplications} application${stats.pendingApplications === 1 ? '' : 's'} waiting`, bg: 'var(--info-bg)' },
                                 { icon: <Wallet size={22} />, label: 'Total Revenue', value: formatNaira(stats.totalRevenue), note: 'Payments received', bg: 'var(--success-bg)' },
                                 { icon: <AlertTriangle size={22} />, label: 'Default Rate', value: `${stats.defaultRate}%`, note: 'Of decided plans', bg: 'var(--danger-bg)' },

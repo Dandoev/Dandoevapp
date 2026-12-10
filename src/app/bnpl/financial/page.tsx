@@ -6,7 +6,7 @@ import { useRouter } from 'next/navigation';
 import { NIGERIAN_BANKS } from '@/lib/constants';
 import { Info, FileText, Building } from 'lucide-react';
 
-const BNPL_STEPS = ['KYC Verification', 'Financial', 'Guarantor', 'Loan Terms', 'Submit'];
+const BNPL_STEPS = ['KYC Verification', 'Financial', 'Loan Terms', 'Guarantor', 'Submit'];
 function Stepper({ current }: { current: number }) {
     return (
         <div className="stepper" style={{ marginBottom: '2rem' }}>
@@ -133,7 +133,7 @@ export default function FinancialInfoPage() {
                             if (incomeVerified) {
                                 const saved = JSON.parse(sessionStorage.getItem('bnpl_data') || '{}');
                                 sessionStorage.setItem('bnpl_data', JSON.stringify({ ...saved, financial: { ...form, incomeVerified } }));
-                                router.push('/bnpl/guarantor');
+                                router.push('/bnpl/loan-terms');
                             } else {
                                 alert('Please complete income verification to continue.');
                             }

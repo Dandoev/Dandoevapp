@@ -1,6 +1,6 @@
 import React from 'react';
 import { RefreshControl, View } from 'react-native';
-import { Bike, Fingerprint, Home, Lock, PartyPopper, ScanFace, ShoppingBag, UserPen, Users } from 'lucide-react-native';
+import { Bike, Fingerprint, Home, Lock, PartyPopper, ScanFace, ShoppingBag, UserPen } from 'lucide-react-native';
 import { Banner, Button, Card, ErrorState, Note, Pad, ProgressBar, Screen, Skeleton, T, TopBar } from '../components/ui';
 import { LevelCard } from '../components/kyc';
 import { useTheme } from '../theme';
@@ -43,7 +43,7 @@ export default function VerifyIdentityScreen() {
 
   const footer = !k ? undefined : done
     ? bike
-      ? <Button title="Select Loan Plan" onPress={() => nav.replace('PlanPicker', { bike })} />
+      ? <Button title="Continue: connect your bank" onPress={() => nav.replace('Apply', { bike })} />
       : undefined
     : needsBike
       ? <Button icon={ShoppingBag} title="Choose your bike" onPress={chooseBike} />
@@ -91,7 +91,7 @@ export default function VerifyIdentityScreen() {
             {done ? (
               <View style={{ marginTop: 14 }}>
                 <Banner tone="pos" icon={PartyPopper} title="KYC complete">
-                  {bike ? 'You can now choose your loan plan and complete your application.' : 'Your KYC is complete. You can now apply for Buy Now, Pay Later on any bike.'}
+                  {bike ? 'Next: connect your bank, choose your plan, then add your 2 guarantors.' : 'Your KYC is complete. You can now apply for Buy Now, Pay Later on any bike.'}
                 </Banner>
               </View>
             ) : null}
@@ -136,19 +136,6 @@ export default function VerifyIdentityScreen() {
                 subtitle={started(k.level3.state) ? 'Address proof submitted' : 'Verify your address via Mono meter lookup or a utility bill'}
                 state={k.level3.state}
                 onPress={step(() => nav.push('KycLevel3', bike ? { bike } : undefined))}
-              />
-              <LevelCard
-                number="Step 6"
-                icon={Users}
-                title="Guarantors"
-                subtitle={
-                  k.guarantors?.state === 'verified' ? 'Both guarantors accepted'
-                    : k.guarantors?.state === 'needs_info' ? 'A guarantor declined: add someone else'
-                    : k.guarantors && started(k.guarantors.state) ? `Added · ${k.guarantors.accepted} of 2 have filled their form`
-                    : 'Add 2 people: we text them a link to fill their details'
-                }
-                state={k.guarantors?.state ?? 'not_started'}
-                onPress={step(() => nav.push('KycGuarantors', bike ? { bike } : undefined))}
               />
             </View>
 

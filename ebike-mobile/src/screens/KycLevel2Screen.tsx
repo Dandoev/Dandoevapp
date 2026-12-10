@@ -225,7 +225,7 @@ export default function KycLevel2Screen() {
         }
       >
         <Pad style={{ paddingTop: 24 }}>
-          <StepDots total={6} current={2} />
+          <StepDots total={5} current={2} />
           <StatusHeader icon={Clock} tone="warn" title="Face check under review">
             Your Mono live selfie and NIN were submitted and are being reviewed by our team. This usually takes less than a day.
           </StatusHeader>
@@ -291,7 +291,7 @@ export default function KycLevel2Screen() {
         }
       >
         <Pad>
-          <StepDots total={6} current={2} />
+          <StepDots total={5} current={2} />
 
           {/* Biometric Hero Card */}
           <View style={{ borderRadius: 24, overflow: 'hidden', padding: 20, marginBottom: 18 }}>

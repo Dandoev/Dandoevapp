@@ -1,4 +1,7 @@
 import React, { useState } from 'react';
+import { api } from '../lib/api';
+import { choosePlan, markReadyForReview } from '../lib/applyFlow';
+import type { KycProgress } from '../lib/types';
 import { Pressable, Text, View } from 'react-native';
 import { ChevronRight, Info, PiggyBank } from 'lucide-react-native';
 import { Button, Card, Hairline, Note, Pad, Row, Screen, StepBar, STROKE, T, TopBar } from '../components/ui';
@@ -13,7 +16,8 @@ import { naira } from '../lib/format';
 export default function PlanPickerScreen() {
   const c = useTheme();
   const nav = useNav();
-  const { bike, tenure: shown } = useParams<'PlanPicker'>();
+  const { bike, tenure: shown, fromApply } = useParams<'PlanPicker'>();
+  const [busy, setBusy] = useState(false);
   const price = Number(bike.price);
   // Start on the plan picked on the bike screen (kept through KYC); otherwise the one we recommend.
   const recommended = recommendedTenure();
@@ -24,16 +28,32 @@ export default function PlanPickerScreen() {
   const [savingsPlan, setSavingsPlan] = useState<SavingsSelection>({ type: 'none' });
   const [sheetOpen, setSheetOpen] = useState(false);
 
+  // In the application: bank (done) → this plan → guarantors (last) → review.
+  const next = async () => {
+    choosePlan(bike.id, { tenure, savingsPlan });
+    if (!fromApply) { nav.push('Apply', { bike, tenure, savingsPlan }); return; }
+    setBusy(true);
+    const k = await api<{ data: KycProgress }>('/api/kyc/status').then(r => r.data).catch(() => null);
+    setBusy(false);
+    const g = k?.guarantors?.state;
+    if (g === 'pending' || g === 'verified') {
+      markReadyForReview(bike.id);
+      nav.back(); // to the application, which opens on the review
+    } else {
+      nav.replace('KycGuarantors', { bike, apply: true });
+    }
+  };
+
   const sq = quoteSavingsPlan(savingsPlan, tenure);
   const q = quotePlan(price, tenure, BNPL.interestRate, sq.equivalentDailyRate);
 
   return (
     <Screen
       topBar={<TopBar title="Choose a plan" onBack={nav.back} />}
-      footer={<Button title="Continue" onPress={() => nav.push('Apply', { bike, tenure, savingsPlan })} />}
+      footer={<Button title="Continue" loading={busy} onPress={next} />}
     >
       <Pad>
-        <StepBar total={5} current={1} />
+        <StepBar total={4} current={2} />
         <T v="overline" style={{ marginTop: 24 }}>Repayment period</T>
         <View style={{ flexDirection: 'row', gap: 10, marginTop: 10 }}>
           {BNPL.tenureOptions.map(t => {

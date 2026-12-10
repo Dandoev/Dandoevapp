@@ -10,7 +10,7 @@ import DocumentUpload, { type DocState } from '@/components/bnpl/DocumentUpload'
 import MonoLiveCheck from '@/components/bnpl/MonoLiveCheck';
 import AddressVisit from '@/components/bnpl/AddressVisit';
 
-const BNPL_STEPS = ['KYC Verification', 'Financial', 'Guarantor', 'Loan Terms', 'Submit'];
+const BNPL_STEPS = ['KYC Verification', 'Financial', 'Loan Terms', 'Guarantor', 'Submit'];
 
 const KYC_STEPS = [
     { key: 'details', title: 'Personal details', subtitle: 'Your date of birth and home address (as written on your utility bill).' },

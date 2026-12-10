@@ -1,8 +1,9 @@
 import React, { useEffect, useState } from 'react';
 import { ActivityIndicator, Alert, KeyboardAvoidingView, Platform, View } from 'react-native';
 import { MessageSquare } from 'lucide-react-native';
-import { Banner, Button, Note, Pad, Screen, T, TopBar } from '../components/ui';
-import { StepDots } from '../components/kyc';
+import { Banner, Button, Note, Pad, Screen, StepBar, T, TopBar } from '../components/ui';
+import { markReadyForReview } from '../lib/applyFlow';
+
 import { GuarantorForm, emptyGuarantors, guarantorPayload, validateGuarantors, GUARANTOR_KINDS, type GuarantorDraft } from '../components/GuarantorForm';
 import { GuarantorLinks } from '../components/GuarantorLinks';
 import { useNav, useParams } from '../navigation';
@@ -16,14 +17,21 @@ type Saved = {
 };
 
 /**
- * KYC step 6 (last): two guarantors, one family member or friend and one working person.
- * Added once: they get a text with a link to fill in their own details, photo, NIN and
+ * Guarantors, the last step of the application (after the bank and the plan): two people,
+ * one family member or friend and one working person. Added once: they get a text with a link to fill in their own details, photo, NIN and
  * documents, and are reused for every application, so nobody has to do it again.
  */
 export default function KycGuarantorsScreen() {
   const nav = useNav();
   const params = useParams<'KycGuarantors'>();
   const bike = params?.bike;
+  const inApply = !!params?.apply && !!bike;
+  const title = inApply ? 'Guarantors' : 'KYC · Guarantors';
+  const dots = inApply ? <StepBar total={4} current={3} /> : null;
+  const carryOn = () => {
+    if (inApply && bike) { markReadyForReview(bike.id); nav.back(); } // back to the application's review
+    else advanceKyc(nav.replace, bike);
+  };
   const [loading, setLoading] = useState(true);
   const [editing, setEditing] = useState(false);
   const [saved, setSaved] = useState<Saved[]>([]);
@@ -83,25 +91,25 @@ export default function KycGuarantorsScreen() {
   };
 
   if (loading) {
-    return <Screen scroll={false} topBar={<TopBar title="KYC · Guarantors" onBack={nav.back} />}><View style={{ flex: 1, alignItems: 'center', justifyContent: 'center' }}><ActivityIndicator /></View></Screen>;
+    return <Screen scroll={false} topBar={<TopBar title={title} onBack={nav.back} />}><View style={{ flex: 1, alignItems: 'center', justifyContent: 'center' }}><ActivityIndicator /></View></Screen>;
   }
 
   if (!editing) {
     return (
       <Screen
-        topBar={<TopBar title="KYC · Guarantors" onBack={nav.back} />}
+        topBar={<TopBar title={title} onBack={nav.back} />}
         footer={
           <>
-            <Button title="Continue" onPress={() => advanceKyc(nav.replace, bike)} />
+            <Button title={inApply ? 'Continue to review' : 'Continue'} onPress={carryOn} />
             <Button variant="text" title="Change a guarantor" onPress={() => setEditing(true)} />
           </>
         }
       >
         <Pad>
-          <StepDots total={6} current={5} />
+          {dots}
           <T v="title1">Your guarantors</T>
           <T v="body" style={{ marginTop: 8 }}>
-            You can carry on now. Your KYC is complete once both guarantors fill in their form. You won't need to add them again for your next bike.
+            You can carry on now. We let you know when both guarantors have filled in their form. You won't need to add them again for your next bike.
           </T>
           {message ? <View style={{ marginTop: 14 }}><Banner tone="info">{message}</Banner></View> : null}
           <GuarantorLinks kyc refreshKey={refreshKey} />
@@ -113,11 +121,11 @@ export default function KycGuarantorsScreen() {
   return (
     <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
       <Screen
-        topBar={<TopBar title="KYC · Guarantors" onBack={() => (saved.length >= 2 && !saved.some(r => r.status === 'declined') ? setEditing(false) : nav.back())} />}
+        topBar={<TopBar title={title} onBack={() => (saved.length >= 2 && !saved.some(r => r.status === 'declined') ? setEditing(false) : nav.back())} />}
         footer={<Button icon={MessageSquare} title="Save and text my guarantors" loading={busy} onPress={save} />}
       >
         <Pad>
-          <StepDots total={6} current={5} />
+          {dots}
           <T v="title1">Add 2 guarantors</T>
           <T v="body" style={{ marginTop: 8, marginBottom: 18 }}>
             People who will support your plan if you can't pay. We text each one a link to add their photo, NIN, address and work details from their own phone.

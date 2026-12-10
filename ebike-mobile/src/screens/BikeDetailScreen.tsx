@@ -65,7 +65,7 @@ export default function BikeDetailScreen() {
     try {
       const { data: kyc } = await api<{ data: KycProgress }>('/api/kyc/status');
       if (isKycDone(kyc)) {
-        nav.push('PlanPicker', { bike, tenure });
+        nav.push('Apply', { bike, tenure });
       } else {
         const next = nextScreenFor(kyc, bike);
         if (next) (nav.push as any)(next.name, next.params);

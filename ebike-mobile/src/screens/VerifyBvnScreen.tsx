@@ -156,7 +156,7 @@ export default function VerifyBvnScreen() {
     <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
       <Screen topBar={<TopBar title="KYC · BVN" onBack={nav.back} />} footer={<Button title="Continue" onPress={start} loading={busy === 'start'} disabled={bvn.length !== 11} />}>
         <Pad style={{ paddingTop: 8 }}>
-          <StepDots total={6} current={3} />
+          <StepDots total={5} current={3} />
           <IconTile icon={Fingerprint} size={52} />
           <T v="title1" style={{ marginTop: 20 }}>Type your BVN</T>
           <T v="body" style={{ marginTop: 8, marginBottom: 26 }}>We check it with your bank to confirm it's you. It doesn't give anyone access to your account.</T>

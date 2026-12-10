@@ -5,7 +5,7 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { Bike, CheckCircle2, Clock, AlertTriangle, ImageIcon, Video } from 'lucide-react';
 
-const BNPL_STEPS = ['Rider', 'Personal Info', 'Identity (KYC)', 'Financial', 'Guarantor', 'Loan Terms', 'Submit'];
+const BNPL_STEPS = ['Rider', 'Personal Info', 'Identity (KYC)', 'Financial', 'Loan Terms', 'Guarantor', 'Submit'];
 
 function Stepper({ current }: { current: number }) {
     return (

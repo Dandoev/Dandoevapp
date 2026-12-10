@@ -59,6 +59,9 @@ export const BNPL = {
   healthInsuranceFee: 60000,
   /** Comprehensive insurance (health & personal accident), % of the bike price. */
   insurancePercent: 10,
+  /** Outright purchases: charge insurance / the processing fee (Admin → Loan Settings). */
+  outrightInsurance: true,
+  outrightProcessingFee: false,
   dailySavings: 1000,
   savingsPlans: DEFAULT_SAVINGS_PLANS,
   tenureOptions: [6, 12, 18],
@@ -118,6 +121,8 @@ export function loadLoanTerms(): Promise<void> {
         processingFee: Number(t.processingFee),
         healthInsuranceFee: Number(t.healthInsuranceFee),
         ...(t.insurancePercent != null ? { insurancePercent: Number(t.insurancePercent) } : {}),
+        outrightInsurance: t.outrightInsurance !== false,
+        outrightProcessingFee: t.outrightProcessingFee === true,
         dailySavings: Number(t.savingsPerDay),
         ...(t.savingsPlans ? { savingsPlans: t.savingsPlans } : {}),
         tenureOptions: Array.isArray(t.tenureOptions) && t.tenureOptions.length ? t.tenureOptions.map(Number) : BNPL.tenureOptions,
@@ -254,12 +259,12 @@ export function fromAmount(price: number): number {
 }
 
 /** Delivery fee when buying outright: by state for home delivery, free for pick-up. */
-/** Outright: insurance at the admin's rate on each bike, and one processing fee per checkout, paid with the bike (the server charges the same). */
+/** Outright: insurance on each bike and one processing fee per checkout, where the admin has them on (the server charges the same). */
 export function outrightFees(unitPrice: number, quantity: number, withProcessingFee = true): { insurance: number; processingFee: number } {
   const qty = Math.max(1, Math.round(quantity));
   return {
-    insurance: Math.round(unitPrice * (BNPL.insurancePercent / 100)) * qty,
-    processingFee: withProcessingFee ? Math.round(Number(BNPL.processingFee) || 0) : 0,
+    insurance: BNPL.outrightInsurance === false ? 0 : Math.round(unitPrice * (BNPL.insurancePercent / 100)) * qty,
+    processingFee: withProcessingFee && BNPL.outrightProcessingFee === true ? Math.round(Number(BNPL.processingFee) || 0) : 0,
   };
 }
 

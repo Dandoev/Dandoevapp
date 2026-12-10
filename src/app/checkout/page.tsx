@@ -32,6 +32,8 @@ function CheckoutPageContent() {
         processingFee: Number(DEFAULT_LOAN_TERMS.processingFee),
         healthInsuranceFee: Number(DEFAULT_LOAN_TERMS.healthInsuranceFee),
         insurancePercent: DEFAULT_LOAN_TERMS.insurancePercent as number | undefined,
+        outrightInsurance: DEFAULT_LOAN_TERMS.outrightInsurance,
+        outrightProcessingFee: DEFAULT_LOAN_TERMS.outrightProcessingFee,
     });
 
     useEffect(() => {
@@ -45,6 +47,8 @@ function CheckoutPageContent() {
                         processingFee: Number(d.data.processingFee),
                         healthInsuranceFee: Number(d.data.healthInsuranceFee),
                         insurancePercent: d.data.insurancePercent != null ? Number(d.data.insurancePercent) : undefined,
+                        outrightInsurance: d.data.outrightInsurance !== false,
+                        outrightProcessingFee: d.data.outrightProcessingFee === true,
                     });
                 }
             })
@@ -73,7 +77,7 @@ function CheckoutPageContent() {
 
     const subtotal = useCartItems ? cartSubtotal : Number(selectedBike!.price);
     const deliveryFee = outrightDeliveryFeeFor(deliveryType, delivery.state, fees);
-    // Outright: insurance and processing fee are paid with the bike (the server charges the same).
+    // Outright: insurance and the processing fee, where the admin has them on (the server charges the same).
     const extra = checkoutItems.reduce((sum, { bike, quantity }, i) => {
         const f = outrightFeesFor(Number(bike.price), quantity, fees, i === 0);
         return { insurance: sum.insurance + f.insurance, processingFee: sum.processingFee + f.processingFee };
@@ -293,8 +297,8 @@ function CheckoutPageContent() {
                             </div>
                             <div className="flex flex-col gap-2" style={{ fontSize: 'var(--text-sm)' }}>
                                 <div className="flex justify-between"><span style={{ color: 'var(--gray-500)' }}>Subtotal</span><span>{formatNaira(subtotal)}</span></div>
-                                <div className="flex justify-between"><span style={{ color: 'var(--gray-500)' }}>Comprehensive insurance{fees.insurancePercent != null ? ` (${fees.insurancePercent}%)` : ''}</span><span>{formatNaira(extra.insurance)}</span></div>
-                                <div className="flex justify-between"><span style={{ color: 'var(--gray-500)' }}>Processing fee</span><span>{formatNaira(extra.processingFee)}</span></div>
+                                {fees.outrightInsurance !== false && <div className="flex justify-between"><span style={{ color: 'var(--gray-500)' }}>Comprehensive insurance{fees.insurancePercent != null ? ` (${fees.insurancePercent}%)` : ''}</span><span>{formatNaira(extra.insurance)}</span></div>}
+                                {fees.outrightProcessingFee === true && <div className="flex justify-between"><span style={{ color: 'var(--gray-500)' }}>Processing fee</span><span>{formatNaira(extra.processingFee)}</span></div>}
                                 <div className="flex justify-between">
                                     <span style={{ color: 'var(--gray-500)' }}>{deliveryType === 'pickup' ? 'Hub pick-up' : 'Out of hub delivery'}</span>
                                     <span style={{ color: deliveryFee === 0 ? 'var(--success)' : 'inherit', fontWeight: 600 }}>{deliveryFee === 0 ? 'Free' : formatNaira(deliveryFee)}</span>

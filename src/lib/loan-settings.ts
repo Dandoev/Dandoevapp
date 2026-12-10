@@ -8,6 +8,23 @@ import { DEFAULT_SAVINGS_PLANS, savingsPlanSettingsSchema, type SavingsPlanSetti
 
 const SAVINGS_PLANS_CONFIG_KEY = 'savings_plan_settings';
 const INSURANCE_CONFIG_KEY = 'insurance_percent';
+const OUTRIGHT_CHARGES_KEY = 'outright_charges';
+
+/** What outright buyers pay on top of the bike: insurance on, processing fee off, until an admin changes it. */
+async function getOutrightCharges(): Promise<{ outrightInsurance: boolean; outrightProcessingFee: boolean }> {
+  const fallback = { outrightInsurance: DEFAULT_LOAN_TERMS.outrightInsurance !== false, outrightProcessingFee: DEFAULT_LOAN_TERMS.outrightProcessingFee === true };
+  try {
+    const row = await prisma.systemConfig.findUnique({ where: { key: OUTRIGHT_CHARGES_KEY } });
+    if (!row?.value) return fallback;
+    const v = JSON.parse(row.value);
+    return {
+      outrightInsurance: typeof v.outrightInsurance === 'boolean' ? v.outrightInsurance : fallback.outrightInsurance,
+      outrightProcessingFee: typeof v.outrightProcessingFee === 'boolean' ? v.outrightProcessingFee : fallback.outrightProcessingFee,
+    };
+  } catch {
+    return fallback;
+  }
+}
 
 let cache: { at: number; terms: LoanTerms } | null = null;
 const CACHE_MS = 30_000;
@@ -73,13 +90,14 @@ async function getSavingsPlansFromConfig(): Promise<SavingsPlanSettings> {
 export async function getLoanTerms(): Promise<LoanTerms & { updatedAt: string | null }> {
   if (cache && Date.now() - cache.at < CACHE_MS) return { ...cache.terms, updatedAt: null };
   try {
-    const [row, savingsPlans, insurancePercent] = await Promise.all([
+    const [row, savingsPlans, insurancePercent, outright] = await Promise.all([
       prisma.loanSettings.findUnique({ where: { id: 'default' } }),
       getSavingsPlansFromConfig(),
       getInsurancePercent(),
+      getOutrightCharges(),
     ]);
     const base = row ? fromRow(row) : DEFAULT_LOAN_TERMS;
-    const terms: LoanTerms = { ...base, insurancePercent, savingsPlans };
+    const terms: LoanTerms = { ...base, insurancePercent, savingsPlans, ...outright };
     cache = { at: Date.now(), terms };
     return { ...terms, updatedAt: row?.updatedAt.toISOString() ?? null };
   } catch {
@@ -97,6 +115,8 @@ export const loanTermsSchema = z
     processingFee: money(1_000_000),
     healthInsuranceFee: money(1_000_000),
     insurancePercent: z.number().min(0).max(50).optional(),
+    outrightInsurance: z.boolean().optional(),
+    outrightProcessingFee: z.boolean().optional(),
     savingsPerDay: money(100_000),
     tenureOptions: z.array(z.number().int().min(1).max(36)).min(1).max(8),
     defaultTenure: z.number().int().min(1).max(36),
@@ -128,7 +148,7 @@ export const loanTermsSchema = z
   .refine((t) => t.minLoanAmount <= t.maxLoanAmount, { message: 'The minimum loan must not be more than the maximum.', path: ['minLoanAmount'] });
 
 export async function saveLoanTerms(input: z.infer<typeof loanTermsSchema>, adminId: string): Promise<LoanTerms> {
-  const { savingsPlans, insurancePercent, ...rest } = input;
+  const { savingsPlans, insurancePercent, outrightInsurance, outrightProcessingFee, ...rest } = input;
   const data = {
     ...rest,
     // A weekday only applies to weekly and fortnightly plans.
@@ -151,9 +171,17 @@ export async function saveLoanTerms(input: z.infer<typeof loanTermsSchema>, admi
       update: { value: String(insurancePercent) },
     });
   }
+  if (outrightInsurance != null || outrightProcessingFee != null) {
+    const current = await getOutrightCharges();
+    const value = JSON.stringify({
+      outrightInsurance: outrightInsurance ?? current.outrightInsurance,
+      outrightProcessingFee: outrightProcessingFee ?? current.outrightProcessingFee,
+    });
+    await prisma.systemConfig.upsert({ where: { key: OUTRIGHT_CHARGES_KEY }, create: { key: OUTRIGHT_CHARGES_KEY, value }, update: { value } });
+  }
   const latestPlans = savingsPlans ?? (await getSavingsPlansFromConfig());
   cache = null;
-  return { ...fromRow(row), insurancePercent: insurancePercent ?? (await getInsurancePercent()), savingsPlans: latestPlans };
+  return { ...fromRow(row), insurancePercent: insurancePercent ?? (await getInsurancePercent()), savingsPlans: latestPlans, ...(await getOutrightCharges()) };
 }
 
 /** The terms copied onto a new loan. The insurance is saved as the ₦ amount for this bike's price. */

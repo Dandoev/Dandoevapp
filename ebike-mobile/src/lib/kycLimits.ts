@@ -14,8 +14,7 @@ export function kycStepCounts(k: KycProgress): { done: number; total: number } {
     started(k.level2.state),
     k.level1.bvn === 'verified',
     started(k.level3.state),
-    // Step 6, guarantors (older servers don't send it).
-    ...(k.guarantors ? [started(k.guarantors.state)] : []),
+    // Guarantors are not part of KYC: they are added last in the application.
   ];
   return { done: parts.filter(Boolean).length, total: parts.length };
 }

@@ -7,9 +7,9 @@ import { useNav, useParams } from '../navigation';
 import { naira } from '../lib/format';
 
 /**
- * Congratulations: shown once all six KYC steps (details, work, selfie & NIN, BVN, proof of
- * address, guarantors) are done. Riders choose their bike before KYC, so it leads straight
- * to choosing the loan plan for that bike.
+ * Congratulations: shown once all five KYC steps (details, work, selfie & NIN, BVN, proof of
+ * address) are done. Riders choose their bike before KYC, so it leads straight on to the
+ * application: connect the bank, choose the plan, then add the guarantors.
  */
 export default function KycLevelDoneScreen() {
   const c = useTheme();
@@ -22,7 +22,7 @@ export default function KycLevelDoneScreen() {
       footer={
         bike ? (
           <>
-            <Button title="Choose my loan plan" onPress={() => nav.replace('PlanPicker', { bike })} />
+            <Button title="Continue: connect your bank" onPress={() => nav.replace('Apply', { bike })} />
             <Button variant="text" title="Back to home" onPress={() => nav.reset('Main')} />
           </>
         ) : (
@@ -37,7 +37,7 @@ export default function KycLevelDoneScreen() {
         <T v="title1" style={{ marginTop: 22, textAlign: 'center' }}>Congratulations!</T>
         <T v="body" style={{ marginTop: 10, textAlign: 'center' }}>
           {bike
-            ? `Your KYC is complete. You're one step away from your ${bike.name}: choose the plan that suits you.`
+            ? `Your KYC is complete. Next for your ${bike.name}: connect your bank, choose your plan, then add your 2 guarantors.`
             : 'Your KYC is complete. Choose a bike to get it on Buy Now, Pay Later.'}
         </T>
         {bike ? (

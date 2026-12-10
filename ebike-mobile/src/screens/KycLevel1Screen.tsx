@@ -100,7 +100,7 @@ export default function KycLevel1Screen() {
       <Screen topBar={<TopBar title={kind === 'bvn' ? 'KYC · BVN' : 'KYC · NIN'} onBack={nav.back} />}
         footer={<Button title="Check" onPress={check} loading={busy} disabled={number.length !== 11} />}>
         <Pad>
-          <StepDots total={6} current={kind === 'bvn' ? 3 : 2} />
+          <StepDots total={5} current={kind === 'bvn' ? 3 : 2} />
           <T v="title1">{t.title}</T>
           <T v="body" style={{ marginTop: 8 }}>{t.what}</T>
 

@@ -15,11 +15,11 @@ export type Routes = {
   Main: { tab?: TabName } | undefined;
   BikeDetail: { bike: Bike };
   /** tenure: the plan length the previous screen showed (defaults to the headline one). */
-  PlanPicker: { bike: Bike; tenure?: number };
+  PlanPicker: { bike: Bike; tenure?: number; fromApply?: boolean };
   /** quantity: how many, as chosen on the bike page (default 1). */
   BuyOutright: { bike: Bike; quantity?: number };
   Cart: undefined;
-  Apply: { bike: Bike; tenure: number; savingsPlan?: SavingsSelection };
+  Apply: { bike: Bike; tenure?: number; savingsPlan?: SavingsSelection };
   ApplicationStatus: { loanId?: string } | undefined;
   Schedule: { loan: Loan };
   PayNow: { loan: Loan; repayment: Repayment };
@@ -43,7 +43,7 @@ export type Routes = {
   KycLevel1: { kind?: 'bvn' | 'nin'; withSelfie?: boolean; bike?: Bike } | undefined;
   KycLevel2: { bike?: Bike } | undefined;
   KycLevel3: { bike?: Bike } | undefined;
-  KycGuarantors: { bike?: Bike } | undefined;
+  KycGuarantors: { bike?: Bike; apply?: boolean } | undefined;
   VerifyBvn: { bike?: Bike } | undefined;
   TopUp: { amount?: number } | undefined;
   Withdraw: undefined;

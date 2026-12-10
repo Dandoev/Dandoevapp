@@ -1,7 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { clearDrafts, useDraft } from '../lib/resume';
 import { ActivityIndicator, Alert, KeyboardAvoidingView, Platform, Text, View } from 'react-native';
-import { Check, ChevronRight, CircleCheck, Fingerprint, UserPen, Landmark, PiggyBank, ShieldCheck, Zap } from 'lucide-react-native';
+import { Check, ChevronRight, CircleCheck, Fingerprint, UserPen, Landmark, PiggyBank, ShieldCheck, Users, Zap } from 'lucide-react-native';
 import {
   BikeImage, Button, Card, Cell, Checkbox, Field, Group, Hairline, Note, Pad, Row, Screen, StatusHeader, StepBar, T, TopBar,
 } from '../components/ui';
@@ -13,7 +13,9 @@ import { missingDetails } from '../lib/profileCheck';
 import { isKycDone, nextScreenFor } from '../lib/kycLimits';
 import type { KycProgress, Me } from '../lib/types';
 import { captureLocationOnce } from '../lib/location';
-import { BNPL, everyLabel, quotePlan, quoteSavingsPlan, type SavingsSelection } from '../lib/bnpl';
+import { BNPL, everyLabel, quotePlan, quoteSavingsPlan, recommendedTenure, type SavingsSelection } from '../lib/bnpl';
+import { chosenPlan, choosePlan, takeReadyForReview, type ChosenPlan } from '../lib/applyFlow';
+import { kycTenure } from '../lib/kycBike';
 import { SavingsPlanSheet } from '../components/SavingsPlanSheet';
 import { naira } from '../lib/format';
 import { Select } from '../components/Select';
@@ -33,9 +35,19 @@ type Gate = 'loading' | 'ok' | 'kyc' | 'profile';
  */
 export default function ApplyScreen() {
   const nav = useNav();
-  const { bike, tenure, savingsPlan: chosenSavings } = useParams<'Apply'>();
-  // Optional savings chosen on "Choose a plan"; the rider can still add, change or remove it here.
-  const [savingsPlan, setSavingsPlan] = useState<SavingsSelection>(chosenSavings ?? { type: 'none' });
+  const { bike, tenure: tenureParam, savingsPlan: savingsParam } = useParams<'Apply'>();
+  // The order: bank (here) → Choose a plan → guarantors (last) → review (here).
+  // The plan comes back from "Choose a plan"; the bike page's pick is the starting point.
+  const [plan, setPlan] = useState<ChosenPlan>(() => {
+    const saved = chosenPlan(bike.id);
+    if (saved && BNPL.tenureOptions.includes(saved.tenure)) return saved;
+    const t = tenureParam ?? kycTenure();
+    return { tenure: t && BNPL.tenureOptions.includes(t) ? t : recommendedTenure(), savingsPlan: savingsParam ?? { type: 'none' } };
+  });
+  const tenure = plan.tenure;
+  const savingsPlan = plan.savingsPlan;
+  // Optional savings: the rider can still add, change or remove it on the review.
+  const setSavingsPlan = (sp: SavingsSelection) => { const p = { ...plan, savingsPlan: sp }; setPlan(p); choosePlan(bike.id, p); };
   const [savingsOpen, setSavingsOpen] = useState(false);
   const sq = quoteSavingsPlan(savingsPlan, tenure);
   const quote = quotePlan(Number(bike.price), tenure, BNPL.interestRate, sq.equivalentDailyRate);
@@ -63,8 +75,14 @@ export default function ApplyScreen() {
       else if (k && !isKycDone(k)) setGate('kyc');
       else setGate('ok'); // the server checks again on submit
     });
-  // Coming back from "About you" or "KYC Verification": check again.
-  useFocusEffect(() => { if (gate === 'profile' || gate === 'kyc') check(); });
+  // Coming back (from KYC, "Choose a plan" or the guarantors): check again, take the plan,
+  // and open the review once the plan and guarantors are done.
+  useFocusEffect(() => {
+    if (gate !== 'loading') check();
+    const p = chosenPlan(bike.id);
+    if (p) setPlan(p);
+    if (takeReadyForReview(bike.id)) setStep(1);
+  });
   useEffect(() => {
     check();
     // Back after the app was closed: the account number wasn't kept, so pick up on the bank step.
@@ -90,7 +108,8 @@ export default function ApplyScreen() {
     return Object.keys(e).length === 0;
   };
 
-  const next = () => { if (validate(step)) setStep(step + 1); };
+  // Bank done → choose the plan (then the guarantors, then back here on the review).
+  const next = () => { if (validate(step)) nav.push('PlanPicker', { bike, tenure, fromApply: true }); };
   const back = () => (step === 0 ? nav.back() : setStep(step - 1));
 
   const submit = async () => {
@@ -165,11 +184,13 @@ export default function ApplyScreen() {
         footer={step < 1 ? <Button title="Continue" onPress={next} /> : <Button title="Submit application" onPress={submit} loading={submitting} disabled={!consent} />}
       >
         <Pad>
-          <StepBar total={3} current={step + 2} />
+          <StepBar total={4} current={step === 0 ? 1 : 4} />
           {step === 0 ? <Financial f={f} setF={setF} errors={errors} savedBank={savedBank} /> : null}
           {step === 1 ? (
             <Review bike={bike} quote={quote} sq={sq} onSavings={() => setSavingsOpen(true)} f={f} kyc={kyc} savedBank={savedBank} consent={consent} setConsent={setConsent}
-              shareLocation={shareLocation} setShareLocation={setShareLocation} edit={setStep} />
+              shareLocation={shareLocation} setShareLocation={setShareLocation} edit={setStep}
+              changePlan={() => nav.push('PlanPicker', { bike, tenure, fromApply: true })}
+              addGuarantors={() => nav.push('KycGuarantors', { bike, apply: true })} />
           ) : null}
         </Pad>
         <SavingsPlanSheet visible={savingsOpen} onClose={() => setSavingsOpen(false)} value={savingsPlan} onChange={setSavingsPlan} tenureMonths={tenure} />
@@ -264,7 +285,7 @@ function Financial({ f, setF, errors, savedBank }: { f: Finance; setF: (v: Finan
   );
 }
 
-function Review({ bike, quote, sq, onSavings, f, kyc, savedBank, consent, setConsent, shareLocation, setShareLocation, edit }: any) {
+function Review({ bike, quote, sq, onSavings, changePlan, addGuarantors, f, kyc, savedBank, consent, setConsent, shareLocation, setShareLocation, edit }: any) {
   const c = useTheme();
   const editLink = (s: number) => <Text onPress={() => edit(s)} style={{ fontFamily: font.semibold, fontSize: 14, color: c.brandOnSurface }}>Edit</Text>;
   const done = <Check size={18} color={c.pos} strokeWidth={2.2} />;
@@ -278,6 +299,7 @@ function Review({ bike, quote, sq, onSavings, f, kyc, savedBank, consent, setCon
             <T v="headline">{bike.name}</T>
             <T v="caption" tabular>{naira(quote.installmentAmount)} {everyLabel()} · {quote.tenure} months</T>
           </View>
+          {changePlan ? <Text onPress={changePlan} style={{ fontFamily: font.semibold, fontSize: 14, color: c.brandOnSurface }}>Change</Text> : null}
         </View>
         <Hairline style={{ marginTop: 14, marginBottom: 4 }} />
         <Row label={bike.name} value={naira(Number(bike.price))} />
@@ -310,7 +332,11 @@ function Review({ bike, quote, sq, onSavings, f, kyc, savedBank, consent, setCon
       <Group style={{ marginTop: 12 }}>
         <Cell leading={done} title="BVN and NIN" subtitle="Checked" />
         <Cell leading={f.method === 'mono' && !savedBank ? <Landmark size={18} color={c.brandOnSurface} /> : done} title="Bank account" subtitle={bank} right={savedBank ? undefined : editLink(0)} />
-        <Cell leading={done} title="Guarantors" subtitle={kyc?.guarantors?.state === 'verified' ? 'Both have accepted' : 'Added in your KYC: we update you when they answer'} />
+        {kyc?.guarantors?.state === 'pending' || kyc?.guarantors?.state === 'verified' ? (
+          <Cell leading={done} title="Guarantors" subtitle={kyc.guarantors.state === 'verified' ? 'Both have accepted' : 'Added: we update you when they answer'} right={<Text onPress={addGuarantors} style={{ fontFamily: font.semibold, fontSize: 14, color: c.brandOnSurface }}>Edit</Text>} />
+        ) : (
+          <Cell leading={<Users size={18} color={c.crit} />} title="Guarantors" subtitle={kyc?.guarantors?.state === 'needs_info' ? 'A guarantor declined: add someone else' : 'Add your 2 guarantors before you submit'} right={<Text onPress={addGuarantors} style={{ fontFamily: font.semibold, fontSize: 14, color: c.brandOnSurface }}>Add</Text>} />
+        )}
       </Group>
       <View style={{ marginTop: 18 }}>
         <Checkbox checked={consent} onChange={setConsent}>

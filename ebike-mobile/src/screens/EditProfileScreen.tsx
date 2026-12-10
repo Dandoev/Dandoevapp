@@ -85,7 +85,7 @@ export default function EditProfileScreen() {
         },
       });
       if (kyc) await advanceKyc(nav.replace, bike);
-      else if (thenPlan) nav.replace('PlanPicker', { bike: thenPlan });
+      else if (thenPlan) nav.replace('Apply', { bike: thenPlan });
       else nav.back();
     } catch (err: any) {
       setErrors({ form: err.message });
@@ -107,7 +107,7 @@ export default function EditProfileScreen() {
   return (
     <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
       <Screen topBar={<TopBar title={kyc ? 'KYC · Your details' : 'Personal details'} onBack={nav.back} />}
-        footer={<Button title={kyc ? 'Continue' : thenPlan ? 'Save and choose a plan' : 'Save'} onPress={save} loading={busy} />}>
+        footer={<Button title={kyc ? 'Continue' : thenPlan ? 'Save and continue' : 'Save'} onPress={save} loading={busy} />}>
         <Pad>
           {kyc ? <StepDots total={6} current={0} /> : null}
           {kyc ? (

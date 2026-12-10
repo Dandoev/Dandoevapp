@@ -5,7 +5,8 @@ import { Button, Card, Hairline, Note, Pad, Row, Screen, StepBar, STROKE, T, Top
 import { SavingsPlanSheet } from '../components/SavingsPlanSheet';
 import { font, useTheme } from '../theme';
 import { useNav, useParams } from '../navigation';
-import { BNPL, everyLabel, headlineTenure, quotePlan, quoteSavingsPlan, type SavingsSelection } from '../lib/bnpl';
+import { BNPL, everyLabel, quotePlan, quoteSavingsPlan, recommendedTenure, type SavingsSelection } from '../lib/bnpl';
+import { kycTenure } from '../lib/kycBike';
 import { naira } from '../lib/format';
 
 /** 3.8 Choose a plan — every fee is shown before the total, with optional savings plans in a bottom sheet. */
@@ -14,8 +15,12 @@ export default function PlanPickerScreen() {
   const nav = useNav();
   const { bike, tenure: shown } = useParams<'PlanPicker'>();
   const price = Number(bike.price);
-  // Start on the plan the bike screen showed; the rider changes it here if they want.
-  const [tenure, setTenure] = useState(() => (shown && BNPL.tenureOptions.includes(shown) ? shown : headlineTenure()));
+  // Start on the plan picked on the bike screen (kept through KYC); otherwise the one we recommend.
+  const recommended = recommendedTenure();
+  const [tenure, setTenure] = useState(() => {
+    const picked = shown ?? kycTenure();
+    return picked && BNPL.tenureOptions.includes(picked) ? picked : recommended;
+  });
   const [savingsPlan, setSavingsPlan] = useState<SavingsSelection>({ type: 'none' });
   const [sheetOpen, setSheetOpen] = useState(false);
 
@@ -42,6 +47,9 @@ export default function PlanPickerScreen() {
                 <Text style={{ fontFamily: font.regular, fontSize: 12, marginTop: 2, color: on ? c.brandOnSurface : c.ink2, fontVariant: ['tabular-nums'] }}>
                   {naira(quotePlan(price, t, BNPL.interestRate, tSq.equivalentDailyRate).installmentAmount)}
                 </Text>
+                {t === recommended ? (
+                  <Text style={{ fontFamily: font.semibold, fontSize: 11, marginTop: 3, color: c.brandOnSurface }}>Recommended</Text>
+                ) : null}
               </Pressable>
             );
           })}

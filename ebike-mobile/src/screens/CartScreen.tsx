@@ -8,7 +8,7 @@ import { useNav } from '../navigation';
 import { api } from '../lib/api';
 import { openPaystackCheckout } from '../lib/paystackCheckout';
 import { supabase } from '../lib/supabase';
-import { BNPL, outrightDeliveryFee } from '../lib/bnpl';
+import { BNPL, outrightDeliveryFee, outrightFees } from '../lib/bnpl';
 import { clearCart, maxQtyFor, removeFromCart, syncCartWithStock, updateCartQty, useCart } from '../lib/cart';
 import { useCheckOnReturn } from '../lib/useCheckOnReturn';
 import { isBikeOutOfStock, useLiveBikes } from '../lib/stockStream';
@@ -60,7 +60,11 @@ export default function CartScreen() {
   }, [liveBikes, order]);
 
   const fee = order?.fee ?? outrightDeliveryFee(delivery, form.state);
-  const total = order?.total ?? subtotal + fee;
+  const extra = items.reduce((sum, x) => {
+    const f = outrightFees(Number(x.bike.price), x.quantity);
+    return { insurance: sum.insurance + f.insurance, processingFee: sum.processingFee + f.processingFee };
+  }, { insurance: 0, processingFee: 0 });
+  const total = order?.total ?? subtotal + extra.insurance + extra.processingFee + fee;
   const u = (k: keyof typeof form) => (v: string) => { setForm(f => ({ ...f, [k]: v })); setErrors(e => ({ ...e, [k]: '' })); };
 
   const validate = () => {
@@ -289,6 +293,8 @@ export default function CartScreen() {
 
           <Card style={{ paddingHorizontal: 18, paddingVertical: 6, marginTop: 18 }}>
             <Row label={`Items (${count})`} value={naira(subtotal)} />
+            <Row label={`Comprehensive insurance (${BNPL.insurancePercent}%)`} value={naira(extra.insurance)} />
+            <Row label="Processing fee" value={naira(extra.processingFee)} />
             <Row label={delivery === 'pickup' ? 'Pick-up' : `Delivery${form.state ? ` to ${form.state}` : ''}`} value={feeText} />
             <Hairline />
             <Row label="Total to pay" value={delivery === 'home' && !form.state ? '—' : naira(total)} bold />

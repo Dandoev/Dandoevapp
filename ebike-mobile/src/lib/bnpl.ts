@@ -254,6 +254,15 @@ export function fromAmount(price: number): number {
 }
 
 /** Delivery fee when buying outright: by state for home delivery, free for pick-up. */
+/** Outright: insurance at the admin's rate and one processing fee per bike, paid with the bike (the server charges the same). */
+export function outrightFees(unitPrice: number, quantity: number): { insurance: number; processingFee: number } {
+  const qty = Math.max(1, Math.round(quantity));
+  return {
+    insurance: Math.round(unitPrice * (BNPL.insurancePercent / 100)) * qty,
+    processingFee: Math.round(Number(BNPL.processingFee) || 0) * qty,
+  };
+}
+
 export function outrightDeliveryFee(type: 'home' | 'pickup', state: string): number {
   if (type !== 'home' || !state) return 0;
   return state.trim().toLowerCase() === 'lagos' ? BNPL.outrightDeliveryFeeLagos : BNPL.outrightDeliveryFeeOtherStates;

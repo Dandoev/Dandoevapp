@@ -31,6 +31,7 @@ import PlanPickerScreen from './src/screens/PlanPickerScreen';
 import ApplyScreen from './src/screens/ApplyScreen';
 import ApplicationStatusScreen from './src/screens/ApplicationStatusScreen';
 import PickupScreen from './src/screens/PickupScreen';
+import ContactSupportScreen from './src/screens/ContactSupportScreen';
 import ScheduleScreen from './src/screens/ScheduleScreen';
 import PayNowScreen from './src/screens/PayNowScreen';
 import BuyOutrightScreen from './src/screens/BuyOutrightScreen';
@@ -79,6 +80,7 @@ const SCREENS: Record<RouteName, React.ComponentType> = {
   Activity: ActivityScreen,
   Order: OrderScreen,
   Pickup: PickupScreen,
+  ContactSupport: ContactSupportScreen,
   VerifyIdentity: VerifyIdentityScreen,
   VerifyBvn: VerifyBvnScreen,
   KycRider: KycRiderScreen,

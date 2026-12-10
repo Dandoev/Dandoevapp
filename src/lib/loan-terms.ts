@@ -211,6 +211,22 @@ export function repaymentDueDates(start: Date, count: number, intervalDays: numb
 }
 
 /** Home delivery fee for a bike bought outright (pick-up is free). */
+/**
+ * Outright purchases pay the same insurance and processing fee as a plan, all in the one payment:
+ * insurance at the admin's rate on each bike's price, and one processing fee per bike.
+ */
+export function outrightFeesFor(
+  unitPrice: number,
+  quantity: number,
+  terms: Pick<QuoteTerms, 'healthInsuranceFee' | 'insurancePercent'> & { processingFee: number | string }
+): { insurance: number; processingFee: number } {
+  const qty = Math.max(1, Math.round(quantity));
+  return {
+    insurance: insuranceFor(unitPrice, terms) * qty,
+    processingFee: Math.round(Number(terms.processingFee) || 0) * qty,
+  };
+}
+
 export function outrightDeliveryFeeFor(type: 'pickup' | 'home' | undefined | null, state: string | undefined | null, terms: Pick<LoanTerms, 'outrightDeliveryFeeLagos' | 'outrightDeliveryFeeOtherStates'>): number {
   return deliveryFeeFor(type, state, { deliveryFeeLagos: terms.outrightDeliveryFeeLagos, deliveryFeeOtherStates: terms.outrightDeliveryFeeOtherStates });
 }

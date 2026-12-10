@@ -296,8 +296,10 @@ model Order {
   bikeId         String
   quantity       Int           @default(1)
   unitPrice      Decimal       @db.Decimal(15, 2)
-  totalAmount    Decimal       @db.Decimal(15, 2) // bike(s) + delivery fee
+  totalAmount    Decimal       @db.Decimal(15, 2) // bike(s) + insurance + processing fee + delivery fee
   deliveryFee    Decimal       @default(0) @db.Decimal(15, 2)
+  insuranceFee   Decimal       @default(0) @db.Decimal(15, 2) // outright: insurance at the admin's rate
+  processingFee  Decimal       @default(0) @db.Decimal(15, 2) // outright: processing fee per bike
   deliveryType   String        @default("home") // home | pickup
   paymentMethod  PaymentMethod
   status         OrderStatus   @default(pending)

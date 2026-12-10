@@ -7,7 +7,7 @@ import { useSelectedBike } from '@/lib/catalogue';
 import { formatNaira } from '@/lib/utils';
 import { PAYMENT_METHODS, NIGERIAN_STATES } from '@/lib/constants';
 import { Bike, ShieldCheck, CheckCircle2 } from 'lucide-react';
-import { DEFAULT_LOAN_TERMS, outrightDeliveryFeeFor } from '@/lib/loan-terms';
+import { DEFAULT_LOAN_TERMS, outrightDeliveryFeeFor, outrightFeesFor } from '@/lib/loan-terms';
 import { useCart } from '@/lib/cart';
 
 function CheckoutPageContent() {
@@ -29,6 +29,9 @@ function CheckoutPageContent() {
     const [fees, setFees] = useState({
         outrightDeliveryFeeLagos: DEFAULT_LOAN_TERMS.outrightDeliveryFeeLagos,
         outrightDeliveryFeeOtherStates: DEFAULT_LOAN_TERMS.outrightDeliveryFeeOtherStates,
+        processingFee: Number(DEFAULT_LOAN_TERMS.processingFee),
+        healthInsuranceFee: Number(DEFAULT_LOAN_TERMS.healthInsuranceFee),
+        insurancePercent: DEFAULT_LOAN_TERMS.insurancePercent as number | undefined,
     });
 
     useEffect(() => {
@@ -39,6 +42,9 @@ function CheckoutPageContent() {
                     setFees({
                         outrightDeliveryFeeLagos: Number(d.data.outrightDeliveryFeeLagos),
                         outrightDeliveryFeeOtherStates: Number(d.data.outrightDeliveryFeeOtherStates),
+                        processingFee: Number(d.data.processingFee),
+                        healthInsuranceFee: Number(d.data.healthInsuranceFee),
+                        insurancePercent: d.data.insurancePercent != null ? Number(d.data.insurancePercent) : undefined,
                     });
                 }
             })
@@ -67,7 +73,12 @@ function CheckoutPageContent() {
 
     const subtotal = useCartItems ? cartSubtotal : Number(selectedBike!.price);
     const deliveryFee = outrightDeliveryFeeFor(deliveryType, delivery.state, fees);
-    const total = subtotal + deliveryFee;
+    // Outright: insurance and processing fee are paid with the bike (the server charges the same).
+    const extra = checkoutItems.reduce((sum, { bike, quantity }) => {
+        const f = outrightFeesFor(Number(bike.price), quantity, fees);
+        return { insurance: sum.insurance + f.insurance, processingFee: sum.processingFee + f.processingFee };
+    }, { insurance: 0, processingFee: 0 });
+    const total = subtotal + extra.insurance + extra.processingFee + deliveryFee;
 
     const uB = (field: string, value: string) => setBuyer(prev => ({ ...prev, [field]: value }));
     const uD = (field: string, value: string) => setDelivery(prev => ({ ...prev, [field]: value }));
@@ -282,6 +293,8 @@ function CheckoutPageContent() {
                             </div>
                             <div className="flex flex-col gap-2" style={{ fontSize: 'var(--text-sm)' }}>
                                 <div className="flex justify-between"><span style={{ color: 'var(--gray-500)' }}>Subtotal</span><span>{formatNaira(subtotal)}</span></div>
+                                <div className="flex justify-between"><span style={{ color: 'var(--gray-500)' }}>Comprehensive insurance{fees.insurancePercent != null ? ` (${fees.insurancePercent}%)` : ''}</span><span>{formatNaira(extra.insurance)}</span></div>
+                                <div className="flex justify-between"><span style={{ color: 'var(--gray-500)' }}>Processing fee</span><span>{formatNaira(extra.processingFee)}</span></div>
                                 <div className="flex justify-between">
                                     <span style={{ color: 'var(--gray-500)' }}>Delivery {deliveryType === 'pickup' && '(Pick Up)'}</span>
                                     <span style={{ color: deliveryFee === 0 ? 'var(--success)' : 'inherit', fontWeight: 600 }}>{deliveryFee === 0 ? 'Free' : formatNaira(deliveryFee)}</span>

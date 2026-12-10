@@ -9,7 +9,7 @@ import { useNav, useParams } from '../navigation';
 import { api } from '../lib/api';
 import { openPaystackCheckout } from '../lib/paystackCheckout';
 import { supabase } from '../lib/supabase';
-import { BNPL, outrightDeliveryFee } from '../lib/bnpl';
+import { BNPL, outrightDeliveryFee, outrightFees } from '../lib/bnpl';
 import { naira } from '../lib/format';
 import { useCheckOnReturn } from '../lib/useCheckOnReturn';
 
@@ -50,7 +50,8 @@ export default function BuyOutrightScreen() {
   }, []);
 
   const fee = order?.fee ?? outrightDeliveryFee(delivery, form.state);
-  const total = order?.total ?? price + fee;
+  const extra = outrightFees(unitPrice, quantity);
+  const total = order?.total ?? price + extra.insurance + extra.processingFee + fee;
   const u = (k: keyof typeof form) => (v: string) => { setForm(f => ({ ...f, [k]: v })); setErrors(e => ({ ...e, [k]: '' })); };
 
   const validate = () => {
@@ -201,6 +202,8 @@ export default function BuyOutrightScreen() {
 
           <Card style={{ paddingHorizontal: 18, paddingVertical: 6, marginTop: 18 }}>
             <Row label={quantity > 1 ? `Bikes (${quantity} × ${naira(unitPrice)})` : 'Bike'} value={naira(price)} />
+            <Row label={`Comprehensive insurance (${BNPL.insurancePercent}%)`} value={naira(extra.insurance)} />
+            <Row label="Processing fee" value={naira(extra.processingFee)} />
             <Row label={delivery === 'pickup' ? 'Pick-up' : `Delivery${form.state ? ` to ${form.state}` : ''}`} value={feeText} />
             <Hairline />
             <Row label="You pay" value={delivery === 'home' && !form.state ? '—' : naira(total)} bold />
@@ -209,7 +212,7 @@ export default function BuyOutrightScreen() {
           {stage === 'waiting' ? (
             <T v="body" style={{ marginTop: 20, textAlign: 'center' }}>Finish paying in the Paystack page that opened, then come back and tap “I’ve paid” to verify.</T>
           ) : (
-            <Note icon={ShieldCheck} iconColor={c.pos}>No KYC needed for outright payment. Pay in full on Paystack by bank transfer, card or USSD, then verify your payment.</Note>
+            <Note icon={ShieldCheck} iconColor={c.pos}>No KYC needed for outright payment. Insurance and the processing fee are included. Pay in full on Paystack by bank transfer, card or USSD, then verify your payment.</Note>
           )}
         </Pad>
       </Screen>

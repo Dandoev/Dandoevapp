@@ -2,6 +2,7 @@
 
 import { useEffect, useMemo, useState } from 'react';
 import CollectionSchedule from './CollectionSchedule';
+import SupportContactSettings from './SupportContactSettings';
 import { Save, RotateCcw } from 'lucide-react';
 import { formatNaira } from '@/lib/utils';
 import { DEFAULT_LOAN_TERMS, REPAYMENT_FREQUENCIES, WEEKDAYS, frequencyOf, quotePlan, type LoanTerms } from '@/lib/loan-terms';
@@ -134,6 +135,7 @@ export default function LoanSettingsPanel({ canEdit = true }: { canEdit?: boolea
 
             {/* Its own save: when payments are collected each day. */}
             <CollectionSchedule canEdit={canEdit} />
+            <SupportContactSettings canEdit={canEdit} />
 
             <fieldset disabled={!canEdit || busy} style={{ border: 'none', padding: 0, margin: 0 }}>
                 <div className="card card-elevated" style={{ padding: '1.5rem', marginBottom: '1rem' }}>

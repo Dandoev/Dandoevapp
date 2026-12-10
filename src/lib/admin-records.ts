@@ -16,6 +16,7 @@ export const COLUMNS: Record<Kind, Col[]> = {
   outright: [
     { key: 'date', label: 'Date' }, { key: 'order', label: 'Order ref' }, { key: 'rider', label: 'Rider' }, { key: 'phone', label: 'Phone' },
     { key: 'bike', label: 'Bike' }, { key: 'qty', label: 'Qty' }, { key: 'unitPrice', label: 'Unit price', money: true },
+    { key: 'insuranceFee', label: 'Insurance', money: true }, { key: 'processingFee', label: 'Processing fee', money: true },
     { key: 'deliveryFee', label: 'Delivery', money: true }, { key: 'total', label: 'Total', money: true }, { key: 'delivery', label: 'Delivery to' },
     { key: 'preorder', label: 'Pre-order' }, { key: 'status', label: 'Status' }, { key: 'reference', label: 'Payment reference' },
   ],
@@ -66,7 +67,7 @@ export async function rowsFor(kind: Kind, p: URLSearchParams): Promise<{ rows: R
       orderBy: { createdAt: 'desc' },
       take: 5000,
       select: {
-        id: true, createdAt: true, quantity: true, unitPrice: true, deliveryFee: true, totalAmount: true, deliveryType: true, deliveryCity: true,
+        id: true, createdAt: true, quantity: true, unitPrice: true, insuranceFee: true, processingFee: true, deliveryFee: true, totalAmount: true, deliveryType: true, deliveryCity: true,
         deliveryState: true, isPreorder: true, status: true,
         bike: { select: { name: true } }, user: { select: { firstName: true, lastName: true, phone: true } },
         transactions: { where: { status: 'success' }, select: { providerRef: true, id: true }, take: 1 },
@@ -74,7 +75,7 @@ export async function rowsFor(kind: Kind, p: URLSearchParams): Promise<{ rows: R
     });
     const rows = orders.map((o): Row => ({
       date: day(o.createdAt), order: ref(o.id), rider: name(o.user), phone: o.user.phone, bike: o.bike.name, qty: o.quantity,
-      unitPrice: Number(o.unitPrice), deliveryFee: Number(o.deliveryFee), total: Number(o.totalAmount),
+      unitPrice: Number(o.unitPrice), insuranceFee: Number(o.insuranceFee), processingFee: Number(o.processingFee), deliveryFee: Number(o.deliveryFee), total: Number(o.totalAmount),
       delivery: o.deliveryType === 'pickup' ? 'Pick-up' : [o.deliveryCity, o.deliveryState].filter(Boolean).join(', ') || 'Home delivery',
       preorder: o.isPreorder ? 'Yes' : 'No', status: o.status, reference: o.transactions[0]?.providerRef ?? o.transactions[0]?.id ?? null,
     })).filter(match);

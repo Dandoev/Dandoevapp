@@ -151,10 +151,10 @@ export default function LoanSettingsPanel({ canEdit = true }: { canEdit?: boolea
                         <label style={field}><span className="form-label">Legacy fallback savings (₦ per day)</span>
                             <input className="form-input" type="number" min={0} value={form.savingsPerDay} onChange={num('savingsPerDay')} />
                             <span style={hint}>Savings are now optional via the 4 plans below.</span></label>
-                        <label style={field}><span className="form-label">Delivery fee — Lagos (₦)</span>
+                        <label style={field}><span className="form-label">Out of hub fee — Lagos (₦)</span>
                             <input className="form-input" type="number" min={0} value={form.deliveryFeeLagos} onChange={num('deliveryFeeLagos')} />
                             <span style={hint}>For bikes on a plan. Added to the plan total.</span></label>
-                        <label style={field}><span className="form-label">Delivery fee — other states (₦)</span>
+                        <label style={field}><span className="form-label">Out of hub fee — other states (₦)</span>
                             <input className="form-input" type="number" min={0} value={form.deliveryFeeOtherStates} onChange={num('deliveryFeeOtherStates')} />
                             <span style={hint}>For bikes on a plan.</span></label>
                     </div>
@@ -162,11 +162,11 @@ export default function LoanSettingsPanel({ canEdit = true }: { canEdit?: boolea
 
                 <div className="card card-elevated" style={{ padding: '1.5rem', marginBottom: '1rem' }}>
                     <h3 style={{ fontWeight: 700, marginBottom: '0.25rem' }}>Buying outright</h3>
-                    <p style={{ ...hint, marginBottom: '1rem' }}>Delivery fees for customers who pay for the bike in full. Pick-up is always free.</p>
+                    <p style={{ ...hint, marginBottom: '1rem' }}>Out of hub delivery fees for customers who pay for the bike in full. Hub pick-up is always free.</p>
                     <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: '1rem' }}>
-                        <label style={field}><span className="form-label">Delivery fee — Lagos (₦)</span>
+                        <label style={field}><span className="form-label">Out of hub fee — Lagos (₦)</span>
                             <input className="form-input" type="number" min={0} value={form.outrightDeliveryFeeLagos} onChange={num('outrightDeliveryFeeLagos')} /></label>
-                        <label style={field}><span className="form-label">Delivery fee — other states (₦)</span>
+                        <label style={field}><span className="form-label">Out of hub fee — other states (₦)</span>
                             <input className="form-input" type="number" min={0} value={form.outrightDeliveryFeeOtherStates} onChange={num('outrightDeliveryFeeOtherStates')} /></label>
                     </div>
                 </div>

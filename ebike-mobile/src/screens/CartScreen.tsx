@@ -60,8 +60,8 @@ export default function CartScreen() {
   }, [liveBikes, order]);
 
   const fee = order?.fee ?? outrightDeliveryFee(delivery, form.state);
-  const extra = items.reduce((sum, x) => {
-    const f = outrightFees(Number(x.bike.price), x.quantity);
+  const extra = items.reduce((sum, x, i) => {
+    const f = outrightFees(Number(x.bike.price), x.quantity, i === 0);
     return { insurance: sum.insurance + f.insurance, processingFee: sum.processingFee + f.processingFee };
   }, { insurance: 0, processingFee: 0 });
   const total = order?.total ?? subtotal + extra.insurance + extra.processingFee + fee;
@@ -266,7 +266,7 @@ export default function CartScreen() {
 
           <T v="overline" style={{ marginTop: 24, marginBottom: 10 }}>How you'll get it</T>
           <Segmented
-            options={[{ label: 'Delivery', value: 'home' as Delivery }, { label: 'Pick up (free)', value: 'pickup' as Delivery }]}
+            options={[{ label: 'Out of hub delivery', value: 'home' as Delivery }, { label: 'Hub pick-up: Free', value: 'pickup' as Delivery }]}
             value={delivery}
             onChange={v => { if (!locked) setDelivery(v); }}
           />
@@ -277,7 +277,7 @@ export default function CartScreen() {
                 <Select label="State" value={form.state} options={STATES} onChange={v => { if (!locked) u('state')(v); }} error={errors.state} />
                 {form.state ? (
                   <Note icon={Truck} iconColor={c.brandOnSurface}>
-                    {`Delivery to ${form.state} is ${naira(fee)}. In Lagos it's ${naira(BNPL.outrightDeliveryFeeLagos)}; other states ${naira(BNPL.outrightDeliveryFeeOtherStates)}.`}
+                    {`Out of hub delivery to ${form.state} is ${naira(fee)}. In Lagos it's ${naira(BNPL.outrightDeliveryFeeLagos)}; other states ${naira(BNPL.outrightDeliveryFeeOtherStates)}. Hub pick-up is free.`}
                   </Note>
                 ) : null}
                 <View style={{ height: 14 }} />
@@ -295,7 +295,7 @@ export default function CartScreen() {
             <Row label={`Items (${count})`} value={naira(subtotal)} />
             <Row label={`Comprehensive insurance (${BNPL.insurancePercent}%)`} value={naira(extra.insurance)} />
             <Row label="Processing fee" value={naira(extra.processingFee)} />
-            <Row label={delivery === 'pickup' ? 'Pick-up' : `Delivery${form.state ? ` to ${form.state}` : ''}`} value={feeText} />
+            <Row label={delivery === 'pickup' ? 'Hub pick-up' : `Out of hub delivery${form.state ? ` to ${form.state}` : ''}`} value={feeText} />
             <Hairline />
             <Row label="Total to pay" value={delivery === 'home' && !form.state ? '—' : naira(total)} bold />
           </Card>

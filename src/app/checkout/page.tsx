@@ -74,8 +74,8 @@ function CheckoutPageContent() {
     const subtotal = useCartItems ? cartSubtotal : Number(selectedBike!.price);
     const deliveryFee = outrightDeliveryFeeFor(deliveryType, delivery.state, fees);
     // Outright: insurance and processing fee are paid with the bike (the server charges the same).
-    const extra = checkoutItems.reduce((sum, { bike, quantity }) => {
-        const f = outrightFeesFor(Number(bike.price), quantity, fees);
+    const extra = checkoutItems.reduce((sum, { bike, quantity }, i) => {
+        const f = outrightFeesFor(Number(bike.price), quantity, fees, i === 0);
         return { insurance: sum.insurance + f.insurance, processingFee: sum.processingFee + f.processingFee };
     }, { insurance: 0, processingFee: 0 });
     const total = subtotal + extra.insurance + extra.processingFee + deliveryFee;
@@ -132,11 +132,11 @@ function CheckoutPageContent() {
                                         <div className="flex gap-4" style={{ marginBottom: '1rem' }}>
                                             <label style={{ flex: 1, display: 'flex', alignItems: 'center', gap: '0.5rem', cursor: 'pointer' }}>
                                                 <input type="radio" name="dType" checked={deliveryType === 'home'} onChange={() => setDeliveryType('home')} />
-                                                <span style={{ fontWeight: 600 }}>Home Delivery</span>
+                                                <span style={{ fontWeight: 600 }}>Out of Hub Delivery</span>
                                             </label>
                                             <label style={{ flex: 1, display: 'flex', alignItems: 'center', gap: '0.5rem', cursor: 'pointer' }}>
                                                 <input type="radio" name="dType" checked={deliveryType === 'pickup'} onChange={() => setDeliveryType('pickup')} />
-                                                <span style={{ fontWeight: 600 }}>Pick Up from Hub (Free)</span>
+                                                <span style={{ fontWeight: 600 }}>Hub Pick-up: Free</span>
                                             </label>
                                         </div>
                                     </div>
@@ -296,7 +296,7 @@ function CheckoutPageContent() {
                                 <div className="flex justify-between"><span style={{ color: 'var(--gray-500)' }}>Comprehensive insurance{fees.insurancePercent != null ? ` (${fees.insurancePercent}%)` : ''}</span><span>{formatNaira(extra.insurance)}</span></div>
                                 <div className="flex justify-between"><span style={{ color: 'var(--gray-500)' }}>Processing fee</span><span>{formatNaira(extra.processingFee)}</span></div>
                                 <div className="flex justify-between">
-                                    <span style={{ color: 'var(--gray-500)' }}>Delivery {deliveryType === 'pickup' && '(Pick Up)'}</span>
+                                    <span style={{ color: 'var(--gray-500)' }}>{deliveryType === 'pickup' ? 'Hub pick-up' : 'Out of hub delivery'}</span>
                                     <span style={{ color: deliveryFee === 0 ? 'var(--success)' : 'inherit', fontWeight: 600 }}>{deliveryFee === 0 ? 'Free' : formatNaira(deliveryFee)}</span>
                                 </div>
                                 <div style={{ borderTop: '1px solid var(--gray-200)', paddingTop: '0.75rem', marginTop: '0.25rem' }} className="flex justify-between">

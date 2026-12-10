@@ -104,8 +104,9 @@ export const POST = withAuth(
           const terms = await getLoanTerms();
           const deliveryFee = data.loanId ? 0 : outrightDeliveryFeeFor(data.deliveryType, data.deliveryState, terms);
           // Outright: insurance and processing fee are paid with the bike (plan orders carry them in the plan).
-          const feesFor = (unitPrice: number, quantity: number) =>
-            data.loanId ? { insurance: 0, processingFee: 0 } : outrightFeesFor(unitPrice, quantity, terms);
+          // The processing fee is charged once per checkout: on the first order of a cart.
+          const feesFor = (unitPrice: number, quantity: number, first: boolean) =>
+            data.loanId ? { insurance: 0, processingFee: 0 } : outrightFeesFor(unitPrice, quantity, terms, first);
           const entries = [...qtyByBike.entries()];
           const cartTag = entries.length > 1 ? `Cart checkout (${entries.length} products)` : null;
           const noteText = [cartTag, data.notes].filter(Boolean).join(' — ') || null;
@@ -119,7 +120,7 @@ export const POST = withAuth(
               const bike = bikeMap.get(bikeId)!;
               const unitPrice = Number(bike.price);
               const feeForOrder = i === 0 ? deliveryFee : 0;
-              const extra = feesFor(unitPrice, quantity);
+              const extra = feesFor(unitPrice, quantity, i === 0);
               const totalAmount = unitPrice * quantity + extra.insurance + extra.processingFee + feeForOrder;
               const isPreorder = !data.loanId && bike.availability === 'pre_order';
 
@@ -163,8 +164,8 @@ export const POST = withAuth(
 
           const subtotal = entries.reduce((sum, [bikeId, qty]) => sum + Number(bikeMap.get(bikeId)!.price) * qty, 0);
           const fees = entries.reduce(
-            (sum, [bikeId, qty]) => {
-              const f = feesFor(Number(bikeMap.get(bikeId)!.price), qty);
+            (sum, [bikeId, qty], i) => {
+              const f = feesFor(Number(bikeMap.get(bikeId)!.price), qty, i === 0);
               return { insurance: sum.insurance + f.insurance, processingFee: sum.processingFee + f.processingFee };
             },
             { insurance: 0, processingFee: 0 }

@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { ActivityIndicator, Alert, Pressable, RefreshControl, Switch, View } from 'react-native';
 import {
-  ArrowLeftRight, ArrowUpRight, Bell, Camera, BellRing, FileText, Fingerprint, History, IdCard, KeyRound, LogOut, Plus, ScanFace, Smartphone, Trash2, Truck, User, UserPen,
+  ArrowLeftRight, ArrowUpRight, Bell, Headset, Camera, BellRing, FileText, Fingerprint, History, IdCard, KeyRound, LogOut, Plus, ScanFace, Smartphone, Trash2, Truck, User, UserPen,
 } from 'lucide-react-native';
 import { Avatar, Card, Cell, Chip, Group, LargeTitle, Pad, SafeTop, Screen, Skeleton, T } from '../components/ui';
 import { useTheme } from '../theme';
@@ -166,6 +166,11 @@ export default function ProfileScreen() {
             subtitle={push === 'granted' ? 'On · reminders, receipts and delivery' : 'Off'}
             chevron={push !== 'granted'} onPress={push === 'granted' ? undefined : () => nav.push('NotificationPermission')} />
           <Cell icon={Bell} tone="neu" title="Activity" chevron onPress={() => nav.push('Activity')} />
+        </Group>
+
+        {section('Help')}
+        <Group>
+          <Cell icon={Headset} tone="neu" title="Contact support" subtitle="Call, WhatsApp or email our team" chevron onPress={() => nav.push('ContactSupport')} />
         </Group>
 
         {section('About')}

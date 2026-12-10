@@ -54,13 +54,14 @@ export const GET = withRoles(
       since.setDate(1);
       since.setHours(0, 0, 0, 0);
       since.setMonth(since.getMonth() - 5);
-      const [paidTx, newLoans, orderBikes, loanBikes, bikesInStock] = await Promise.all([
+      const [paidTx, newLoans, orderBikes, loanBikes, bikesInStock, bikeModels] = await Promise.all([
         prisma.paymentTransaction.findMany({ where: { status: 'success', createdAt: { gte: since } }, select: { amount: true, createdAt: true } }),
         prisma.loan.findMany({ where: { createdAt: { gte: since } }, select: { createdAt: true } }),
         // Top bikes: paid orders plus approved / running plans.
         prisma.order.groupBy({ by: ['bikeId'], where: { status: { notIn: ['pending', 'cancelled'] } }, _count: { bikeId: true } }),
         prisma.loan.groupBy({ by: ['bikeId'], where: { status: { in: ['approved', 'active', 'completed'] } }, _count: { bikeId: true } }),
         prisma.bike.aggregate({ _sum: { stockQuantity: true } }).then((r) => Number(r._sum.stockQuantity ?? 0)).catch(() => 0),
+        prisma.bike.count().catch(() => 0),
       ]);
       const monthKey = (d: Date) => `${d.getFullYear()}-${d.getMonth()}`;
       const monthlyRevenue = Array.from({ length: 6 }, (_, i) => {
@@ -151,6 +152,7 @@ export const GET = withRoles(
           monthlyRevenue: monthlyRevenue.map(({ month, revenue, loans }) => ({ month, revenue, loans })),
           topBikes,
           bikesInStock,
+          bikeModels,
         },
       });
     } catch (error) {

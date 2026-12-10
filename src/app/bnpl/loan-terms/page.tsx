@@ -12,7 +12,7 @@ import { DEFAULT_SAVINGS_PLANS, quoteSavingsPlan, type SavingsSelection } from '
 import SavingsPlanSheet from '@/components/bnpl/SavingsPlanSheet';
 import { Bike, AlertTriangle, PiggyBank } from 'lucide-react';
 
-const BNPL_STEPS = ['KYC Verification', 'Financial', 'Guarantor', 'Loan Terms', 'Submit'];
+const BNPL_STEPS = ['KYC Verification', 'Financial', 'Loan Terms', 'Guarantor', 'Submit'];
 /**
  * Ask the browser for the applicant's location once. Resolves to undefined if
  * they decline, the device can't tell, or it takes too long — never blocks submission.
@@ -103,16 +103,16 @@ export default function LoanTermsPage() {
         <div style={{ minHeight: '100vh', background: 'var(--gray-50)' }}>
             <nav style={{ background: 'var(--white)', borderBottom: '1px solid var(--gray-200)', padding: '0.75rem 0' }}>
                 <div className="container flex items-center gap-4">
-                    <Link href="/bnpl/guarantor" style={{ color: 'var(--gray-600)', fontSize: '1.25rem' }}>←</Link>
+                    <Link href="/bnpl/financial" style={{ color: 'var(--gray-600)', fontSize: '1.25rem' }}>←</Link>
                     <div>
                         <div style={{ fontFamily: 'var(--font-display)', fontWeight: 700, fontSize: 'var(--text-lg)' }}>Loan Terms</div>
-                        <div style={{ fontSize: 'var(--text-xs)', color: 'var(--gray-500)' }}>Step 4 of 5</div>
+                        <div style={{ fontSize: 'var(--text-xs)', color: 'var(--gray-500)' }}>Step 3 of 5</div>
                     </div>
                 </div>
             </nav>
 
             <div className="container-sm" style={{ padding: '1.5rem 1rem' }}>
-                <Stepper current={3} />
+                <Stepper current={2} />
                 <h1 style={{ fontSize: 'var(--text-2xl)', fontWeight: 800, marginBottom: '1.5rem' }}>Review Loan Terms</h1>
 
                 {/* Bike Summary */}
@@ -283,7 +283,7 @@ export default function LoanTermsPage() {
                 </div>
 
                 <div className="flex justify-between" style={{ marginTop: '1.5rem' }}>
-                    <Link href="/bnpl/guarantor" className="btn btn-ghost">← Back</Link>
+                    <Link href="/bnpl/financial" className="btn btn-ghost">← Back</Link>
                     <button 
                         onClick={async () => {
                             if (!accepted || (deliveryType === 'home' && (!deliveryState || !deliveryAddress))) return;
@@ -336,29 +336,15 @@ export default function LoanTermsPage() {
                                     // Documents are uploaded during the KYC step and attached to the loan by the server.
                                 };
                                 
-                                const res = await fetch('/api/loans', { 
-                                    method: 'POST', 
-                                    headers: {
-                                        'Content-Type': 'application/json',
-                                        'Authorization': `Bearer ${token}`
-                                    },
-                                    body: JSON.stringify(payload) 
-                                });
-                                
-                                if (res.ok) {
-                                    sessionStorage.removeItem('bnpl_data');
-                                    const created = await res.json().catch(() => ({}));
-                                    router.push(created.loanId ? `/bnpl/submit?loanId=${encodeURIComponent(created.loanId)}` : '/bnpl/submit');
-                                } else {
-                                    const err = await res.json();
-                                    alert(`Failed to submit application: ${err.error || 'Unknown error'}`);
-                                }
-                            } catch (e) { alert('Network error.'); }
+                                // Guarantors come last: they submit the application with this plan.
+                                sessionStorage.setItem('bnpl_application', JSON.stringify(payload));
+                                router.push('/bnpl/guarantor');
+                            } catch (e) { alert('Something went wrong. Please try again.'); }
                             finally { setLoading(false); }
                         }}
                         className={`btn btn-primary ${(!accepted || (deliveryType === 'home' && (!deliveryState || !deliveryAddress)) || loading) ? 'disabled' : ''}`}
                         style={{ pointerEvents: (accepted && (deliveryType === 'pickup' || (deliveryState && deliveryAddress)) && !loading) ? 'auto' : 'none', opacity: (accepted && (deliveryType === 'pickup' || (deliveryState && deliveryAddress))) ? 1 : 0.5 }}>
-                        {loading ? 'Submitting...' : 'Submit Application →'}
+                        {loading ? 'Saving…' : 'Continue to guarantors →'}
                     </button>
                 </div>
             </div>

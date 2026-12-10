@@ -6,7 +6,7 @@ import { useRouter } from 'next/navigation';
 import { RELATIONSHIP_TYPES } from '@/lib/constants';
 import { CheckCircle2, Info, Briefcase, Users } from 'lucide-react';
 
-const BNPL_STEPS = ['KYC Verification', 'Financial', 'Guarantor', 'Loan Terms', 'Submit'];
+const BNPL_STEPS = ['KYC Verification', 'Financial', 'Loan Terms', 'Guarantor', 'Submit'];
 function Stepper({ current }: { current: number }) {
     return (
         <div className="stepper" style={{ marginBottom: '2rem' }}>
@@ -50,6 +50,43 @@ export default function GuarantorPage() {
         });
     };
 
+    const [submitting, setSubmitting] = useState(false);
+    const bothInvited = guarantors[0].invited && guarantors[1].invited;
+
+    /** Last step: send the application saved on the plan page, with the guarantors. */
+    const submitApplication = async () => {
+        if (!bothInvited || submitting) return;
+        const saved = JSON.parse(sessionStorage.getItem('bnpl_data') || '{}');
+        sessionStorage.setItem('bnpl_data', JSON.stringify({ ...saved, guarantors }));
+        const application = JSON.parse(sessionStorage.getItem('bnpl_application') || 'null');
+        if (!application) { router.push('/bnpl/loan-terms'); return; } // choose the plan first
+        setSubmitting(true);
+        try {
+            const token = document.cookie.split('token=')[1]?.split(';')[0];
+            const res = await fetch('/api/loans', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${token}` },
+                body: JSON.stringify({
+                    ...application,
+                    guarantors: guarantors.map(g => ({ fullName: g.fullName, email: g.email || undefined, phone: g.phone, relationship: g.relationship })),
+                }),
+            });
+            if (res.ok) {
+                sessionStorage.removeItem('bnpl_data');
+                sessionStorage.removeItem('bnpl_application');
+                const created = await res.json().catch(() => ({}));
+                router.push(created.loanId ? `/bnpl/submit?loanId=${encodeURIComponent(created.loanId)}` : '/bnpl/submit');
+            } else {
+                const err = await res.json().catch(() => ({}));
+                alert(`Failed to submit application: ${err.error || 'Unknown error'}`);
+            }
+        } catch {
+            alert('Network error.');
+        } finally {
+            setSubmitting(false);
+        }
+    };
+
     const handleInvite = (index: number) => {
         const g = guarantors[index];
         if (g.fullName && g.phone && (index === 1 ? g.relationship : true)) {
@@ -61,16 +98,16 @@ export default function GuarantorPage() {
         <div style={{ minHeight: '100vh', background: 'var(--gray-50)' }}>
             <nav style={{ background: 'var(--white)', borderBottom: '1px solid var(--gray-200)', padding: '0.75rem 0' }}>
                 <div className="container flex items-center gap-4">
-                    <Link href="/bnpl/financial" style={{ color: 'var(--gray-600)', fontSize: '1.25rem' }}>←</Link>
+                    <Link href="/bnpl/loan-terms" style={{ color: 'var(--gray-600)', fontSize: '1.25rem' }}>←</Link>
                     <div>
                         <div style={{ fontFamily: 'var(--font-display)', fontWeight: 700, fontSize: 'var(--text-lg)' }}>Guarantor Details</div>
-                        <div style={{ fontSize: 'var(--text-xs)', color: 'var(--gray-500)' }}>Step 3 of 5</div>
+                        <div style={{ fontSize: 'var(--text-xs)', color: 'var(--gray-500)' }}>Step 4 of 5</div>
                     </div>
                 </div>
             </nav>
 
             <div className="container-sm" style={{ padding: '1.5rem 1rem' }}>
-                <Stepper current={2} />
+                <Stepper current={3} />
                 <h1 style={{ fontSize: 'var(--text-2xl)', fontWeight: 800, marginBottom: '0.5rem' }}>Add Guarantors</h1>
                 <p style={{ color: 'var(--gray-600)', fontSize: 'var(--text-sm)', marginBottom: '1.5rem', lineHeight: 1.6 }}>
                     You must provide two guarantors: one <strong>Civil Servant</strong> and one <strong>Family Member</strong>. They will verify their identity using their Work ID or formal identification.
@@ -146,12 +183,8 @@ export default function GuarantorPage() {
                 </div>
 
                 <div className="flex justify-between" style={{ marginTop: '1.5rem' }}>
-                    <Link href="/bnpl/financial" className="btn btn-ghost">← Back</Link>
-                    <button onClick={() => {
-                        const saved = JSON.parse(sessionStorage.getItem('bnpl_data') || '{}');
-                        sessionStorage.setItem('bnpl_data', JSON.stringify({ ...saved, guarantors }));
-                        router.push('/bnpl/loan-terms');
-                    }} className={`btn btn-primary ${(!guarantors[0].invited || !guarantors[1].invited) ? 'disabled' : ''}`} style={{ opacity: (guarantors[0].invited && guarantors[1].invited) ? 1 : 0.5, pointerEvents: (guarantors[0].invited && guarantors[1].invited) ? 'auto' : 'none' }}>Continue →</button>
+                    <Link href="/bnpl/loan-terms" className="btn btn-ghost">← Back</Link>
+                    <button onClick={submitApplication} className={`btn btn-primary ${!bothInvited || submitting ? 'disabled' : ''}`} style={{ opacity: bothInvited && !submitting ? 1 : 0.5, pointerEvents: bothInvited && !submitting ? 'auto' : 'none' }}>{submitting ? 'Submitting…' : 'Submit Application →'}</button>
                 </div>
             </div>
         </div>

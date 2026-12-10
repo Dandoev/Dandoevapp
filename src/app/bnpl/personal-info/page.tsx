@@ -5,7 +5,7 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { NIGERIAN_STATES } from '@/lib/constants';
 
-const BNPL_STEPS = ['Rider', 'Personal Info', 'Identity (KYC)', 'Financial', 'Guarantor', 'Loan Terms', 'Submit'];
+const BNPL_STEPS = ['Rider', 'Personal Info', 'Identity (KYC)', 'Financial', 'Loan Terms', 'Guarantor', 'Submit'];
 
 function Stepper({ current }: { current: number }) {
     return (

@@ -90,6 +90,103 @@ workflows:
     #       success: true
     #       failure: true
 
+  # ----------------------------------------------------------------
+  # Android App Bundle (.aab) for the Google Play Store, signed with the
+  # DandoEV upload keystore.
+  #
+  # One-time setup in Codemagic:
+  #   1. Team settings > Code signing identities > Android keystores: upload
+  #      the .jks file, enter its keystore password, key alias and key password,
+  #      and name the reference  dandoev_upload  (exactly).
+  #   2. Optional, so builds go to Play by themselves: a Google Play service
+  #      account JSON (Play Console > Setup > API access) saved as the secret
+  #      variable GCLOUD_SERVICE_ACCOUNT_CREDENTIALS in the "prod" group, then
+  #      uncomment "publishing" below. Without it, download the .aab from the
+  #      build's Artifacts and upload it in Play Console yourself.
+  #   3. Optional: LAST_KNOWN_VERSION_CODE in "prod" = the highest version code
+  #      already in Play Console (each upload must be higher).
+  # ----------------------------------------------------------------
+  android-playstore:
+    name: Android → Play Store (.aab)
+    max_build_duration: 60
+    instance_type: linux_x2
+    working_directory: ebike-mobile
+
+    environment:
+      groups:
+        - prod
+      android_signing:
+        - dandoev_upload
+      vars:
+        NODE_OPTIONS: --max-old-space-size=4096
+        PACKAGE_NAME: com.dandoev.app
+      node: 22
+      java: 17
+
+    scripts:
+      - name: Sync env names & check settings
+        script: |
+          export EXPO_PUBLIC_API_URL="${EXPO_PUBLIC_API_URL:-$NEXT_PUBLIC_APP_URL}"
+          export EXPO_PUBLIC_SUPABASE_URL="${EXPO_PUBLIC_SUPABASE_URL:-$NEXT_PUBLIC_SUPABASE_URL}"
+          export EXPO_PUBLIC_SUPABASE_ANON_KEY="${EXPO_PUBLIC_SUPABASE_ANON_KEY:-$NEXT_PUBLIC_SUPABASE_ANON_KEY}"
+          export EXPO_PUBLIC_PAYSTACK_PUBLIC_KEY="${EXPO_PUBLIC_PAYSTACK_PUBLIC_KEY:-${NEXT_PUBLIC_PAYSTACK_PUBLIC_KEY:-$PAYSTACK_PUBLIC_KEY}}"
+          export EXPO_PUBLIC_MONO_PUBLIC_KEY="${EXPO_PUBLIC_MONO_PUBLIC_KEY:-$NEXT_PUBLIC_MONO_PUBLIC_KEY}"
+          export EXPO_PUBLIC_MONO_ENVIRONMENT="${EXPO_PUBLIC_MONO_ENVIRONMENT:-${NEXT_PUBLIC_MONO_ENVIRONMENT:-live}}"
+          for v in EXPO_PUBLIC_API_URL EXPO_PUBLIC_SUPABASE_URL EXPO_PUBLIC_SUPABASE_ANON_KEY EXPO_PUBLIC_PAYSTACK_PUBLIC_KEY EXPO_PUBLIC_MONO_PUBLIC_KEY EXPO_PUBLIC_MONO_ENVIRONMENT; do
+            if [ -n "${!v}" ]; then echo "$v=${!v}" >> "$CM_ENV"; fi
+          done
+          for v in EXPO_PUBLIC_API_URL EXPO_PUBLIC_SUPABASE_URL EXPO_PUBLIC_SUPABASE_ANON_KEY; do
+            if [ -z "${!v}" ]; then echo "Missing $v (or matching NEXT_PUBLIC_*): add it to the prod group in Codemagic."; exit 1; fi
+          done
+          if [ -z "$CM_KEYSTORE_PATH" ]; then echo "No keystore: upload it under Code signing identities > Android keystores with the reference name dandoev_upload."; exit 1; fi
+
+      - name: Install packages
+        script: npm ci
+
+      - name: Next version code
+        script: |
+          # Each Play upload needs a higher version code than the last one.
+          LATEST=0
+          if [ -n "$GCLOUD_SERVICE_ACCOUNT_CREDENTIALS" ]; then
+            LATEST=$(google-play get-latest-build-number --package-name "$PACKAGE_NAME" 2>/dev/null || echo 0)
+          fi
+          case "$LATEST" in ''|*[!0-9]*) LATEST=0 ;; esac
+          FLOOR=${LAST_KNOWN_VERSION_CODE:-1}
+          [ "$LATEST" -lt "$FLOOR" ] && LATEST=$FLOOR
+          NEXT=$((LATEST + 1))
+          # Codemagic's own counter, if it is already higher.
+          [ "${BUILD_NUMBER:-0}" -gt "$NEXT" ] 2>/dev/null && NEXT=$BUILD_NUMBER
+          echo "Last version code: $LATEST. This build: $NEXT"
+          echo "BUILD_NUMBER=$NEXT" >> "$CM_ENV"
+
+      - name: Generate the Android project
+        # app.config.js reads BUILD_NUMBER and writes it as the versionCode.
+        script: npx expo prebuild --platform android --clean --no-install
+
+      - name: Sign release builds with the upload key
+        script: |
+          G=android/app/build.gradle
+          perl -0pi -e 's/signingConfigs \{\n/signingConfigs {\n        release {\n            storeFile file(System.getenv("CM_KEYSTORE_PATH"))\n            storePassword System.getenv("CM_KEYSTORE_PASSWORD")\n            keyAlias System.getenv("CM_KEY_ALIAS")\n            keyPassword System.getenv("CM_KEY_PASSWORD")\n        }\n/' "$G"
+          perl -0pi -e 's/(buildTypes \{.*?release \{[^}]*?)signingConfig signingConfigs\.debug/$1signingConfig signingConfigs.release/s' "$G"
+          grep -q 'signingConfig signingConfigs.release' "$G" || { echo "Could not set the release signing in $G"; exit 1; }
+
+      - name: Build the App Bundle
+        script: |
+          cd android
+          chmod +x gradlew
+          ./gradlew bundleRelease --no-daemon
+
+    artifacts:
+      - android/app/build/outputs/bundle/release/*.aab
+
+    # Uncomment once GCLOUD_SERVICE_ACCOUNT_CREDENTIALS is set (see step 2 above).
+    # The first ever upload of a new app must be done by hand in Play Console.
+    # publishing:
+    #   google_play:
+    #     credentials: $GCLOUD_SERVICE_ACCOUNT_CREDENTIALS
+    #     track: internal
+    #     submit_as_draft: true
+
   ios-testflight:
     name: iOS → TestFlight
     max_build_duration: 60

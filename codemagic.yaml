@@ -37,7 +37,7 @@ workflows:
   android-apk:
     name: Android → APK (install on device)
     max_build_duration: 60
-    instance_type: linux_x2
+    instance_type: mac_mini_m2
     working_directory: ebike-mobile
 
     environment:
@@ -109,7 +109,7 @@ workflows:
   android-playstore:
     name: Android → Play Store (.aab)
     max_build_duration: 60
-    instance_type: linux_x2
+    instance_type: mac_mini_m2
     working_directory: ebike-mobile
 
     environment:

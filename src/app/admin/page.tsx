@@ -1715,7 +1715,7 @@ export default function AdminDashboard() {
                                                             <img src={url as string} alt={label as string} style={{ width: '100%', height: 220, objectFit: 'contain', background: 'var(--gray-100)', borderRadius: 'var(--radius-lg)' }} />
                                                         </a>
                                                     ) : (
-                                                        <div style={{ height: 220, display: 'grid', placeItems: 'center', background: 'var(--gray-100)', borderRadius: 'var(--radius-lg)', fontSize: 'var(--text-xs)', color: 'var(--gray-400)' }}>Not available</div>
+                                                        <div style={{ height: 220, display: 'grid', placeItems: 'center', background: 'var(--gray-100)', borderRadius: 'var(--radius-lg)', fontSize: 'var(--text-xs)', color: 'var(--gray-400)', padding: '0 1rem', textAlign: 'center' }}>{label === 'Customer selfie (KYC)' ? 'No selfie yet: the selfie is KYC step 3, after the work details' : 'Could not load this file'}</div>
                                                     )}
                                                 </div>
                                             ))}

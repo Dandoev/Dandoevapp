@@ -151,7 +151,7 @@ workflows:
             LATEST=$(google-play get-latest-build-number --package-name "$PACKAGE_NAME" 2>/dev/null || echo 0)
           fi
           case "$LATEST" in ''|*[!0-9]*) LATEST=0 ;; esac
-          FLOOR=${LAST_KNOWN_VERSION_CODE:-1}
+          FLOOR=${LAST_KNOWN_VERSION_CODE:-49}  # 49 = last release in Play Console (Dec 2026)
           [ "$LATEST" -lt "$FLOOR" ] && LATEST=$FLOOR
           NEXT=$((LATEST + 1))
           # Codemagic's own counter, if it is already higher.

@@ -27,7 +27,7 @@
         "monochromeImage": "./assets/android-icon-monochrome.png"
       },
       "predictiveBackGestureEnabled": false,
-      "package": "com.dandoev.app",
+      "package": "com.dandoev.mobile",
       "versionCode": 1
     },
     "web": {

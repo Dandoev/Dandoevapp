@@ -15,6 +15,7 @@ import logger from './logger';
 import { decryptField, encryptField } from './field-encryption';
 import { getSetting } from './integration-settings';
 import { enqueueNotification } from './queue';
+import { getCustomerMessage } from './customer-messages';
 import { getLoanTerms } from './loan-settings';
 import {
   getMonoSecretKey,
@@ -410,13 +411,18 @@ export async function customerView(loanId: string) {
     prisma.loan.findUnique({ where: { id: loanId }, select: { affordability: true } }),
     prisma.creditCheck.findMany({ where: { loanId }, orderBy: { createdAt: 'asc' } }),
   ]);
-  const accounts = checks
-    .filter((c) => c.status !== 'link_started' && c.message !== 'Bank linking was not finished.')
+  const shown = checks
+    .filter((c) => c.status !== 'link_started' && c.message !== 'Bank linking was not finished.');
+  // A corporate account: the customer sees the admin's wording (Customer messages).
+  const businessText = checks.some((c) => c.message === BUSINESS_ACCOUNT) ? (await getCustomerMessage('corporate_account')).text : null;
+  const accounts = shown
     .map((c) => ({
       bankName: c.bankName,
       accountLast4: c.accountLast4,
       state: c.status === 'completed' ? 'checked' : c.status === 'failed' ? 'failed' : 'checking',
-      message: c.status === 'failed' && c.message === ALREADY_CHECKED ? ALREADY_CHECKED : null,
+      message: c.status === 'failed' && c.message === ALREADY_CHECKED ? ALREADY_CHECKED
+        : c.status === 'failed' && c.message === BUSINESS_ACCOUNT ? businessText
+        : null,
     }));
   return {
     affordability: (loan?.affordability ?? null) as Affordability | null,
@@ -446,11 +452,31 @@ function monoReason(raw: string): string {
 }
 
 async function fail(checkId: string, message: string) {
-  await prisma.creditCheck.update({
+  const check = await prisma.creditCheck.update({
     where: { id: checkId },
     data: { status: 'failed', message, completedAt: new Date() },
+    select: { userId: true, bankName: true, accountLast4: true },
   });
   logger.warn({ checkId, message }, 'Credit check failed');
+  if (message === BUSINESS_ACCOUNT) await tellCustomerBusinessAccount(checkId, check);
+}
+
+/** Corporate / business account: tell the rider to connect their personal account (admin's wording). Never throws. */
+async function tellCustomerBusinessAccount(checkId: string, check: { userId: string; bankName: string | null; accountLast4: string | null }) {
+  try {
+    const m = await getCustomerMessage('corporate_account');
+    const which = check.bankName ? ` (${check.bankName}${check.accountLast4 ? ` ••${check.accountLast4}` : ''})` : '';
+    await enqueueNotification({
+      userId: check.userId,
+      type: 'corporate_account',
+      title: m.title,
+      message: which ? m.text.replace(/^The account you connected/, `The account you connected${which}`) : m.text,
+      channels: ['push', 'sms'],
+      payload: { creditCheckId: checkId },
+    });
+  } catch (error) {
+    logger.warn({ checkId, error: error instanceof Error ? error.message : String(error) }, 'Could not send the corporate account notice');
+  }
 }
 
 /** Staff action: run the assessment again on the same linked account. */

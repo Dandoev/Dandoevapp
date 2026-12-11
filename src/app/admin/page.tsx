@@ -5,7 +5,7 @@ import type { ReactNode } from 'react';
 import Link from 'next/link';
 import { formatNaira, formatDate, capitalize, getStatusColor, timeAgo } from '@/lib/utils';
 import { APP_NAME } from '@/lib/constants';
-import { Landmark, LayoutDashboard, ClipboardList, Bike, Wallet, AlertTriangle, TrendingUp, Users, Zap, X, Menu, XCircle, Mail, Scale, MessageSquare, UserCheck, Lock, Calendar, CheckCircle, Clock, BarChart2, PiggyBank, UserX, MapPin, KeyRound, Bell } from 'lucide-react';
+import { Landmark, LayoutDashboard, ClipboardList, Bike, Wallet, AlertTriangle, TrendingUp, Users, Zap, X, Menu, XCircle, Mail, Scale, MessageSquare, UserCheck, Lock, Calendar, CheckCircle, Clock, BarChart2, PiggyBank, UserX, MapPin, KeyRound, Bell, LogOut } from 'lucide-react';
 import BikeModal from '@/components/admin/BikeModal';
 import NotificationsPanel from '@/components/admin/NotificationsPanel';
 import { CreditChecksPanel } from '@/components/admin/CreditCheckPanel';
@@ -712,6 +712,17 @@ export default function AdminDashboard() {
                     <div className="flex items-center gap-3">
                         <Link href="/dashboard" className="btn btn-ghost btn-sm">Customer View</Link>
                         <Link href="/" className="btn btn-outline btn-sm">🏠 Home</Link>
+                        <button
+                            className="btn btn-ghost btn-sm"
+                            style={{ color: 'var(--danger, #c0392b)', display: 'inline-flex', alignItems: 'center', gap: 6 }}
+                            onClick={async () => {
+                                if (!confirm('Log out of the admin dashboard?')) return;
+                                await fetch('/api/auth/signout', { method: 'POST', credentials: 'same-origin' }).catch(() => null);
+                                window.location.href = '/auth/signin';
+                            }}
+                        >
+                            <LogOut size={16} /> Log out
+                        </button>
                     </div>
                 </div>
 

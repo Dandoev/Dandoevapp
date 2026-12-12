@@ -75,7 +75,8 @@
         }
       ],
       "./plugins/with-ui-scene",
-      "./plugins/with-optional-hardware"
+      "./plugins/with-optional-hardware",
+      "./plugins/with-release-shrinking"
     ],
     "scheme": "dandoev"
   }

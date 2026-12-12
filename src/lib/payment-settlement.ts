@@ -12,6 +12,7 @@ import { naira, Notice, pushNotices, saveNotice } from './customer-notice';
 import type { TxClient } from './prisma-types';
 import { OutOfStockError, reserveBikeStock } from './inventory';
 import { CUSTOMER_CANCELLED_NOTE, EXPIRED_NOTE } from './order-expiry';
+import { payerFromCharge } from './admin-money';
 
 /** Compulsory savings credited per paid repayment: the loan's savings per day × days between payments. */
 async function savingsForRepayment(tx: TxClient, repaymentId: string): Promise<number> {
@@ -34,6 +35,8 @@ interface PaystackCharge {
   paid_at?: string;
   metadata?: Record<string, unknown> | string | null;
   customer?: { email?: string; customer_code?: string };
+  fees?: number | null; // kobo, what Paystack kept
+  authorization?: Record<string, unknown> | null; // card, or the sender of a bank transfer
 }
 
 /**
@@ -70,6 +73,10 @@ export async function settleSuccessfulCharge(charge: PaystackCharge): Promise<Se
     if (claimed.count === 0) return { applied: false, reason: 'already settled' } as SettleResult;
 
     const meta = (transaction.metadata ?? {}) as Record<string, unknown>;
+    // Keep who paid and Paystack's fee with the payment, for the admin's money breakdown.
+    if (transaction.provider === 'paystack' && (charge.authorization || typeof charge.fees === 'number')) {
+      await tx.paymentTransaction.update({ where: { id: transaction.id }, data: { metadata: { ...meta, ...payerFromCharge(charge) } } });
+    }
 
     if (meta.purpose === 'wallet_topup') {
       await creditMainWallet(tx, transaction.userId, amount, transaction.id, 'Wallet top-up (card)');
@@ -234,7 +241,7 @@ async function settleDedicatedTransfer(charge: PaystackCharge, amount: number): 
         providerRef: charge.reference,
         amount,
         status: 'success',
-        metadata: { purpose: 'wallet_topup', channel: 'bank_transfer' },
+        metadata: { purpose: 'wallet_topup', channel: 'bank_transfer', ...payerFromCharge(charge) },
       },
     });
     await creditMainWallet(tx, user.id, amount, record.id, 'Wallet top-up (bank transfer)');

@@ -68,6 +68,11 @@ export default function TopUpScreen() {
 
   const transfer = funding && funding !== 'loading' && 'accountNumber' in funding ? funding : null;
 
+  // Nothing chosen yet and an instalment is due: start on that amount, so "Pay by card" is ready.
+  useEffect(() => {
+    if (!amountText && instalment && instalment >= MIN_TOPUP) setAmountText(String(Math.ceil(instalment)));
+  }, [instalment]); // eslint-disable-line react-hooks/exhaustive-deps
+
   const copy = async () => {
     if (!transfer) return;
     await Clipboard.setStringAsync(transfer.accountNumber);
@@ -76,7 +81,10 @@ export default function TopUpScreen() {
   };
 
   const payByCard = async () => {
-    if (amount < MIN_TOPUP) { Alert.alert('Enter an amount', `The smallest top‑up is ${naira(MIN_TOPUP)}.`); return; }
+    if (amount < MIN_TOPUP) {
+      Alert.alert('Choose an amount', amount ? `The smallest top‑up is ${naira(MIN_TOPUP)}.` : 'Type how much to add, or tap one of the amounts under it, then tap Pay by card.');
+      return;
+    }
     setBusy(true);
     try {
       const res = await api<{ data: { authorizationUrl: string; reference: string } }>('/api/payments/initialize', {
@@ -147,7 +155,7 @@ export default function TopUpScreen() {
     ? <><Button title="I've paid" onPress={() => verify()} loading={busy} /><Button variant="text" icon={ExternalLink} title="Open checkout again" onPress={() => checkout && openPaystackCheckout(checkout.url).then(() => verify(true))} /></>
     : method === 'transfer' && transfer
       ? <Button title="I've sent the money" onPress={() => { clearDrafts('topup'); setStage('sent'); }} />
-      : <Button title={amount >= MIN_TOPUP ? `Pay ${naira(amount)} by card` : 'Pay by card'} onPress={payByCard} loading={busy} disabled={amount < MIN_TOPUP} />;
+      : <Button title={amount >= MIN_TOPUP ? `Pay ${naira(amount)} by card` : 'Pay by card'} onPress={payByCard} loading={busy} />;
 
   return (
     <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
@@ -169,7 +177,7 @@ export default function TopUpScreen() {
               />
             </View>
             <T v="caption" style={{ marginTop: 6 }}>
-              {account.data ? `Balance after top‑up: ${naira(balance + amount)}` : ' '}
+              {!amount ? 'Type an amount or tap one below' : account.data ? `Balance after top‑up: ${naira(balance + amount)}` : ' '}
             </T>
           </View>
 

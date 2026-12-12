@@ -29,6 +29,8 @@ export const SECTION_ACCESS = {
   bikes: ['super_admin', 'operations_admin'],
   sales: ['super_admin', 'finance_admin', 'operations_admin'],
   payments: ['super_admin', 'finance_admin'],
+  // Money in and out: payments and who paid them, fees, payouts, expenses, wallets.
+  money: ['super_admin', 'finance_admin'],
   'bank-accounts': ['super_admin', 'finance_admin'],
   reconciliation: ['super_admin', 'finance_admin'],
   defaults: ['super_admin', 'finance_admin'],

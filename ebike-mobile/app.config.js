@@ -2,9 +2,10 @@
 //
 // Firebase (Android push): Expo delivers Android notifications through
 // Firebase Cloud Messaging. Download google-services.json from your Firebase
-// project (Android app, package com.dandoev.app) and put it next to this
-// file; it's picked up automatically. Without it the app still builds, but
-// Android phones won't receive push notifications.
+// project (Android app, package com.dandoev.mobile: the same ID as the Play
+// Store listing) and put it next to this file; it's picked up automatically
+// when its package matches. Without it the app still builds, but Android
+// phones won't receive push notifications.
 //
 // EAS project: run `eas init` once, then either paste the project ID into
 // app.json under expo.extra.eas.projectId or set EAS_PROJECT_ID.
@@ -23,7 +24,10 @@ module.exports = ({ config }) => {
     android: {
       ...config.android,
       ...(buildNumber ? { versionCode: Number(buildNumber) } : {}),
-      ...(has('google-services.json') ? { googleServicesFile: './google-services.json' } : {}),
+      // Only if it was downloaded for this package (a file for another package fails the build).
+      ...(has('google-services.json') && fs.readFileSync(path.join(__dirname, 'google-services.json'), 'utf8').includes(`"package_name": "${config.android?.package}"`)
+        ? { googleServicesFile: './google-services.json' }
+        : {}),
     },
     // iPhone pushes go through Apple (APNs); the Firebase file is included so
     // Firebase services work on iOS too if you add them later.

@@ -46,3 +46,7 @@ next-env.d.ts
 
 # Browser downloads (e.g. env files saved from a dashboard)
 *.download
+
+# Android signing keys: never commit
+*.jks
+*.keystore

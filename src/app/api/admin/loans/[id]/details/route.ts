@@ -26,7 +26,7 @@ export const GET = withRoles(['super_admin', 'finance_admin', 'compliance_office
       user: {
         select: {
           id: true, firstName: true, lastName: true, email: true, phone: true, isPhoneVerified: true, dateOfBirth: true,
-          address: true, city: true, state: true, createdAt: true, bvnVerified: true, ninVerified: true, bankName: true, bankAccountName: true,
+          address: true, city: true, state: true, createdAt: true, bvnVerified: true, ninVerified: true, bankName: true, bankAccountName: true, monoAccountId: true,
         },
       },
     },
@@ -66,6 +66,8 @@ export const GET = withRoles(['super_admin', 'finance_admin', 'compliance_office
         phoneVerified: u.isPhoneVerified, dateOfBirth: u.dateOfBirth, address: [u.address, u.city, u.state].filter(Boolean).join(', ') || null,
         joined: u.createdAt, bvnVerified: u.bvnVerified, ninVerified: u.ninVerified,
         bank: u.bankName ? `${u.bankName}${u.bankAccountName ? ` · ${u.bankAccountName}` : ''}` : null,
+        // Mono fills the bank details in when the customer links; otherwise they were typed in.
+        bankFromMono: !!u.monoAccountId,
       },
       kyc: {
         nextStep: kyc.nextStep, completed: kyc.kycCompleted, verified: kyc.kycVerified,

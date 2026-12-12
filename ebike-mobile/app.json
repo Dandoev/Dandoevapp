@@ -27,7 +27,7 @@
         "monochromeImage": "./assets/android-icon-monochrome.png"
       },
       "predictiveBackGestureEnabled": false,
-      "package": "com.dandoev.app",
+      "package": "com.dandoev.mobile",
       "versionCode": 1
     },
     "web": {
@@ -59,6 +59,7 @@
         {
           "cameraPermission": "DandoEV uses the camera to photograph your ID and a selfie for verification, and to scan the QR code when you pick up your bike.",
           "microphonePermission": false,
+          "recordAudioAndroid": false,
           "recordAudioAndroid": false
         }
       ],
@@ -73,7 +74,9 @@
           "mode": "production"
         }
       ],
-      "./plugins/with-ui-scene"
+      "./plugins/with-ui-scene",
+      "./plugins/with-optional-hardware",
+      "./plugins/with-release-shrinking"
     ],
     "scheme": "dandoev"
   }

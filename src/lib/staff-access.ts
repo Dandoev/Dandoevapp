@@ -173,6 +173,7 @@ const API_SECTIONS: [prefix: string, sections: AdminSection[]][] = [
   ['/api/admin/audit-logs', ['activity']],
   ['/api/admin/sign-in-events', ['activity']],
   ['/api/admin/reconciliation', ['reconciliation']],
+  ['/api/admin/money', ['money']],
   ['/api/admin/reports', ['reports', 'overview']],
   ['/api/admin/deletion-requests', ['deletions']],
   ['/api/admin/deleted-accounts', ['deletions']],

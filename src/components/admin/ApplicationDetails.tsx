@@ -12,7 +12,7 @@ type Step = { label: string; state: string };
 type Details = {
     loan: { id: string; status: string; createdAt: string; tenure: number; repaymentIntervalDays: number; loanAmount: number; installment: number; totalRepayable: number; payments: number | null; deliveryFee: number; insurance: number; rejectionReason: string | null; guarantorsVerified: boolean };
     bike: { name: string; brand: string; price: number; image: string | null } | null;
-    applicant: { id: string; name: string; email: string | null; phone: string | null; phoneVerified: boolean; dateOfBirth: string | null; address: string | null; joined: string; bvnVerified: boolean; ninVerified: boolean; bank: string | null };
+    applicant: { id: string; name: string; email: string | null; phone: string | null; phoneVerified: boolean; dateOfBirth: string | null; address: string | null; joined: string; bvnVerified: boolean; ninVerified: boolean; bank: string | null; bankFromMono?: boolean };
     kyc: { nextStep: string; completed: boolean; verified: boolean; steps: Step[] };
     faceCheck: { provider: string; status: string; reason: string | null; at: string; ninLast4: string | null } | null;
     work: { platform: string; status: string; startedWorkingAt: string | null; riderId: string | null; flags: string[]; activityScreenshot: string | null; profileScreenshot: string | null; recording: string | null }[];
@@ -101,7 +101,7 @@ export default function ApplicationDetails({ loanId, onClose, onAccountAction, s
                             <Row k="Email" v={data.applicant.email ?? '—'} />
                             <Row k="Date of birth" v={date(data.applicant.dateOfBirth)} />
                             <Row k="Home address" v={data.applicant.address ?? '—'} />
-                            <Row k="Bank account" v={data.applicant.bank ?? 'Not added yet'} />
+                            <Row k={!data.applicant.bank ? 'Bank account' : data.applicant.bankFromMono ? 'Bank account (from Mono)' : 'Bank account (typed in, not Mono)'} v={data.applicant.bank ?? 'Not added yet'} />
                             <Row k="Joined" v={date(data.applicant.joined)} />
                             {onAccountAction && (
                                 <div className="flex" style={{ gap: '0.5rem', marginTop: '0.75rem' }}>

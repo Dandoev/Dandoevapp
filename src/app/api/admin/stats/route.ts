@@ -37,12 +37,10 @@ export const GET = withRoles(
       ]);
 
       // Calculate revenue from successful transactions
-      const revenueResult = await prisma.paymentTransaction.aggregate({
-        _sum: { amount: true },
-        where: { status: 'success' },
-      });
-
-      const totalRevenue = Number(revenueResult._sum.amount || 0);
+      // (Withdrawals and refunds paid out to customers are payment records too: not money in.)
+      const isPayout = (m: unknown) => (m as { kind?: string } | null)?.kind === 'payout';
+      const received = await prisma.paymentTransaction.findMany({ where: { status: 'success' }, select: { amount: true, metadata: true } });
+      const totalRevenue = received.filter((t) => !isPayout(t.metadata)).reduce((s, t) => s + Number(t.amount), 0);
 
       // Default rate
       const totalLoans = await prisma.loan.count({ where: { status: { not: 'pending' } } });
@@ -55,7 +53,7 @@ export const GET = withRoles(
       since.setHours(0, 0, 0, 0);
       since.setMonth(since.getMonth() - 5);
       const [paidTx, newLoans, orderBikes, loanBikes, bikesInStock, bikeModels] = await Promise.all([
-        prisma.paymentTransaction.findMany({ where: { status: 'success', createdAt: { gte: since } }, select: { amount: true, createdAt: true } }),
+        prisma.paymentTransaction.findMany({ where: { status: 'success', createdAt: { gte: since } }, select: { amount: true, createdAt: true, metadata: true } }).then((r) => r.filter((t) => !isPayout(t.metadata))),
         prisma.loan.findMany({ where: { createdAt: { gte: since } }, select: { createdAt: true } }),
         // Top bikes: paid orders plus approved / running plans.
         prisma.order.groupBy({ by: ['bikeId'], where: { status: { notIn: ['pending', 'cancelled'] } }, _count: { bikeId: true } }),

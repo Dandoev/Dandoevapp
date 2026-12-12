@@ -5,13 +5,15 @@ import type { ReactNode } from 'react';
 import Link from 'next/link';
 import { formatNaira, formatDate, capitalize, getStatusColor, timeAgo } from '@/lib/utils';
 import { APP_NAME } from '@/lib/constants';
-import { Landmark, LayoutDashboard, ClipboardList, Bike, Wallet, AlertTriangle, TrendingUp, Users, Zap, X, Menu, XCircle, Mail, Scale, MessageSquare, UserCheck, Lock, Calendar, CheckCircle, Clock, BarChart2, PiggyBank, UserX, MapPin, KeyRound, Bell, LogOut } from 'lucide-react';
+import { Landmark, LayoutDashboard, ClipboardList, Bike, Wallet, AlertTriangle, TrendingUp, Users, Zap, X, Menu, XCircle, Mail, Scale, MessageSquare, UserCheck, Lock, Calendar, CheckCircle, Clock, BarChart2, PiggyBank, UserX, MapPin, KeyRound, Bell, LogOut, Banknote } from 'lucide-react';
 import BikeModal from '@/components/admin/BikeModal';
 import NotificationsPanel from '@/components/admin/NotificationsPanel';
 import { CreditChecksPanel } from '@/components/admin/CreditCheckPanel';
 import LoanSettingsPanel from '@/components/admin/LoanSettingsPanel';
 import InvoiceSettingsPanel from '@/components/admin/InvoiceSettingsPanel';
 import RecordsPanel from '@/components/admin/RecordsPanel';
+import MoneyPanel from '@/components/admin/MoneyPanel';
+import WalletDrawer from '@/components/admin/WalletDrawer';
 import MonoAccountsPanel from '@/components/admin/MonoAccountsPanel';
 import MonoProfile from '@/components/admin/MonoProfile';
 import UserAvatar from '@/components/admin/UserAvatar';
@@ -33,7 +35,7 @@ const FleetMap = dynamic(() => import('@/components/admin/FleetMap'), {
     loading: () => <div className="text-center py-10 text-gray-400">Loading map…</div>,
 });
 
-type Tab = 'bank-accounts' | 'overview' | 'applications' | 'bikes' | 'payments' | 'defaults' | 'reports' | 'users' | 'settings' | 'reconciliation' | 'compliance' | 'riders' | 'sales' | 'integrations' | 'deletions' | 'fleet' | 'activity' | 'notifications' | 'loan-settings';
+type Tab = 'bank-accounts' | 'overview' | 'applications' | 'bikes' | 'payments' | 'money' | 'defaults' | 'reports' | 'users' | 'settings' | 'reconciliation' | 'compliance' | 'riders' | 'sales' | 'integrations' | 'deletions' | 'fleet' | 'activity' | 'notifications' | 'loan-settings';
 
 /** Applications list filters (loan statuses each one shows). */
 const APP_FILTERS = [
@@ -84,6 +86,7 @@ export default function AdminDashboard() {
     // Reset KYC / delete account on a customer (super admin and logistics admin).
     const [accountAction, setAccountAction] = useState<{ userId: string; action: 'reset_kyc' | 'delete' } | null>(null);
     const [monoUser, setMonoUser] = useState<{ id: string; name: string } | null>(null);
+    const [walletUser, setWalletUser] = useState<{ id: string; name: string } | null>(null);
     // Dashboard → Recent Activity: rows shown ("View more" adds 20).
     const [activityShown, setActivityShown] = useState(10);
     const visibleLoans = (() => {
@@ -601,6 +604,7 @@ export default function AdminDashboard() {
         { id: 'bikes', icon: <Bike size={18} />, label: 'Bikes' },
         { id: 'sales', icon: <ClipboardList size={18} />, label: 'Sales & Receipts' },
         { id: 'payments', icon: <Wallet size={18} />, label: 'Payments & Records' },
+        { id: 'money', icon: <Banknote size={18} />, label: 'Money in & out' },
         { id: 'bank-accounts', icon: <Landmark size={18} />, label: 'Bank accounts (Mono)' },
         { id: 'reconciliation', icon: <Scale size={18} />, label: 'Reconciliation' },
         { id: 'defaults', icon: <AlertTriangle size={18} />, label: 'Defaults' },
@@ -692,6 +696,7 @@ export default function AdminDashboard() {
                                 {activeTab === 'bikes' && 'Manage bike inventory'}
                                 {activeTab === 'sales' && 'Allocate bikes by chassis, issue receipts and complete BNPL ownership'}
                                 {activeTab === 'payments' && 'Statement of BNPL payments, outright purchases and BNPL plans'}
+                                {activeTab === 'money' && 'Where the money came from: who paid, Paystack fees, payouts, expenses and customer wallets'}
                                 {activeTab === 'bank-accounts' && 'Bank accounts riders connected with Mono, and their balances'}
                                 {activeTab === 'defaults' && 'Manage defaults and collections'}
                                 {activeTab === 'reports' && 'View analytics and reports'}
@@ -734,16 +739,20 @@ export default function AdminDashboard() {
                             {[
                                 { icon: <Users size={22} />, label: 'Total Users', value: stats.totalUsers.toLocaleString(), note: `${stats.bikesInStock} ${stats.bikesInStock === 1 ? 'unit' : 'units'} across ${stats.bikeModels} ${stats.bikeModels === 1 ? 'model' : 'models'}`, bg: '#F0EBFF' },
                                 { icon: <ClipboardList size={22} />, label: 'Active Loans', value: stats.activeLoans.toString(), note: `${stats.pendingApplications} application${stats.pendingApplications === 1 ? '' : 's'} waiting`, bg: 'var(--info-bg)' },
-                                { icon: <Wallet size={22} />, label: 'Total Revenue', value: formatNaira(stats.totalRevenue), note: 'Payments received', bg: 'var(--success-bg)' },
+                                { icon: <Wallet size={22} />, label: 'Total Revenue', value: formatNaira(stats.totalRevenue), note: staff && allowed(staff, 'money') ? 'Payments received · see the breakdown →' : 'Payments received', bg: 'var(--success-bg)', go: 'money' as Tab },
                                 { icon: <AlertTriangle size={22} />, label: 'Default Rate', value: `${stats.defaultRate}%`, note: 'Of decided plans', bg: 'var(--danger-bg)' },
-                            ].map(s => (
-                                <div key={s.label} className="stat-card">
-                                    <div className="stat-icon" style={{ background: s.bg }}>{s.icon}</div>
-                                    <div className="stat-value">{s.value}</div>
-                                    <div className="stat-label">{s.label}</div>
-                                    <div style={{ fontSize: 'var(--text-xs)', color: 'var(--gray-500)', marginTop: '0.25rem' }}>{s.note}</div>
-                                </div>
-                            ))}
+                            ].map((s: { icon: ReactNode; label: string; value: string; note: string; bg: string; go?: Tab }) => {
+                                const open = s.go && staff && allowed(staff, s.go) ? () => setActiveTab(s.go!) : undefined;
+                                return (
+                                    <div key={s.label} className="stat-card" onClick={open} role={open ? 'button' : undefined} tabIndex={open ? 0 : undefined}
+                                        onKeyDown={open ? (e) => { if (e.key === 'Enter') open(); } : undefined} style={open ? { cursor: 'pointer' } : undefined}>
+                                        <div className="stat-icon" style={{ background: s.bg }}>{s.icon}</div>
+                                        <div className="stat-value">{s.value}</div>
+                                        <div className="stat-label">{s.label}</div>
+                                        <div style={{ fontSize: 'var(--text-xs)', color: open ? 'var(--primary)' : 'var(--gray-500)', marginTop: '0.25rem' }}>{s.note}</div>
+                                    </div>
+                                );
+                            })}
                         </div>
 
                         <div className="grid-cols-2-1" style={{ marginBottom: '2rem' }}>
@@ -853,6 +862,7 @@ export default function AdminDashboard() {
                         </div>
                     </div>
                 )}
+                {walletUser && <WalletDrawer userId={walletUser.id} name={walletUser.name} onClose={() => setWalletUser(null)} />}
                 {accountAction && (
                     <AccountActionModal userId={accountAction.userId} action={accountAction.action} onClose={() => setAccountAction(null)}
                         onDone={async () => {
@@ -1121,6 +1131,7 @@ export default function AdminDashboard() {
 
                 {/* ========== PAYMENTS TAB ========== */}
                 {activeTab === 'payments' && <RecordsPanel />}
+                {activeTab === 'money' && <MoneyPanel onOpenWallet={(id, name) => setWalletUser({ id, name })} />}
                 {activeTab === 'bank-accounts' && <MonoAccountsPanel onOpenApplication={(id) => setDetailsLoanId(id)} />}
 
                 {/* ========== DEFAULTS TAB ========== */}
@@ -1325,6 +1336,7 @@ export default function AdminDashboard() {
                                                 {staff && (ACCOUNT_ACTION_ROLES as string[]).includes(staff.role) && u.role === 'customer' ? (
                                                     <div className="flex" style={{ gap: 4 }}>
                                                         {staff.role === 'super_admin' && <button className="btn btn-ghost btn-sm" style={{ fontSize: 'var(--text-xs)' }} onClick={() => setMonoUser({ id: u.id, name: `${u.firstName} ${u.lastName}`.trim() })}>Mono data</button>}
+                                                        <button className="btn btn-ghost btn-sm" style={{ fontSize: 'var(--text-xs)' }} onClick={() => setWalletUser({ id: u.id, name: `${u.firstName} ${u.lastName}`.trim() })}>Wallet</button>
                                                         <button className="btn btn-ghost btn-sm" style={{ fontSize: 'var(--text-xs)' }} onClick={() => setAccountAction({ userId: u.id, action: 'reset_kyc' })}>Reset KYC</button>
                                                         <button className="btn btn-ghost btn-sm" style={{ fontSize: 'var(--text-xs)', color: 'var(--danger)' }} onClick={() => setAccountAction({ userId: u.id, action: 'delete' })}>Delete</button>
                                                     </div>

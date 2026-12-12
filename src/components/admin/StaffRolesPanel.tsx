@@ -10,7 +10,7 @@ type Person = { id: string; name: string; email: string | null; phone: string | 
 
 const SECTION_NAMES: Record<string, string> = {
     overview: 'Dashboard', applications: 'Applications', compliance: 'Compliance', deletions: 'Account deletions', riders: 'Rider verification',
-    fleet: 'Fleet map', bikes: 'Bikes', sales: 'Sales & receipts', payments: 'Payments & records', 'bank-accounts': 'Bank accounts (Mono)',
+    fleet: 'Fleet map', bikes: 'Bikes', sales: 'Sales & receipts', payments: 'Payments & records', money: 'Money in & out', 'bank-accounts': 'Bank accounts (Mono)',
     reconciliation: 'Reconciliation', defaults: 'Defaults', reports: 'Reports', notifications: 'Notifications', activity: 'Audit logs',
     'loan-settings': 'Loan settings', users: 'Users', settings: 'Settings (staff & roles)', integrations: 'Integrations',
 };

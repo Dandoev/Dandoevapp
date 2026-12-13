@@ -16,12 +16,15 @@ import { staffView } from '@/lib/credit-check';
 import { broadcastStockUpdates, OutOfStockError, reserveBikeStock, type StockUpdateEvent } from '@/lib/inventory';
 
 /**
- * GET /api/loans — List loans for authenticated user (or all for admins)
+ * GET /api/loans — the signed-in person's own loans. Staff get everyone's only when they ask
+ * with ?scope=all (the admin dashboard). A staff member who is also a customer sees just
+ * their own plan in the app, never another customer's.
  */
 export const GET = withAuth(
   async (req: NextRequest, ctx: ApiContext) => {
     try {
-      const isAdmin = ['super_admin', 'finance_admin', 'compliance_officer', 'operations_admin'].includes(ctx.user.role);
+      const isAdmin = ['super_admin', 'finance_admin', 'compliance_officer', 'operations_admin'].includes(ctx.user.role)
+        && req.nextUrl.searchParams.get('scope') === 'all';
       const loans = await prisma.loan.findMany({
         // Staff: not deleted accounts (their records stay in Payments & Records, anonymised).
         where: isAdmin ? { user: { NOT: { email: { endsWith: '@deleted.invalid' } } } } : { userId: ctx.user.sub },

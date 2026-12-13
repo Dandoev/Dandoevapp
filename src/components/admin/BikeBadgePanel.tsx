@@ -62,8 +62,8 @@ async function drawBadge(s: Settings): Promise<string> {
     let qr: HTMLCanvasElement | null = null;
     if (s.showQr && s.qrUrl) {
         qr = document.createElement('canvas');
-        // Black on a white tile so every phone camera can read it.
-        await QRCode.toCanvas(qr, s.qrUrl, { width: H - 40, margin: 2, errorCorrectionLevel: 'M', color: { dark: '#000000', light: '#FFFFFF' } });
+        // White on black, like the print on the battery.
+        await QRCode.toCanvas(qr, s.qrUrl, { width: H - 40, margin: 2, errorCorrectionLevel: 'M', color: { dark: '#FFFFFF', light: '#000000' } });
     }
 
     const gap = 34;

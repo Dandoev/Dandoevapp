@@ -5,7 +5,7 @@ import { BikeImage, Button, Card, Chip, IconButton, Pad, SafeTop, Screen, STROKE
 import { font, useTheme } from '../theme';
 import { useNav, useParams } from '../navigation';
 import { api } from '../lib/api';
-import { BNPL, allowedFrequencies, defaultFrequency, everyLabel, frequencyTitle, fromAmount, perLabel, quotePlan, recommendedTenure, usableFrequency } from '../lib/bnpl';
+import { BNPL, allowedFrequencies, defaultFrequency, everyLabel, frequencyTitle, fromAmount, perLabel, quotePlan, recommendedTenure, restDayNote, usableFrequency } from '../lib/bnpl';
 import { addToCart, maxQtyFor, useCart } from '../lib/cart';
 import { isBikeOutOfStock, stockBadgeText, useLiveBike } from '../lib/stockStream';
 import { naira } from '../lib/format';
@@ -261,6 +261,7 @@ export default function BikeDetailScreen() {
                   <Text style={{ fontFamily: font.regular, fontSize: 13, color: c.ink2 }}>Number of payments</Text>
                   <Text style={{ fontFamily: font.regular, fontSize: 13, color: c.ink, fontVariant: ['tabular-nums'] }}>{quote.numberOfInstallments}</Text>
                 </View>
+                {restDayNote(frequency) ? <Text style={{ fontFamily: font.regular, fontSize: 11, color: c.ink3, marginTop: -2 }}>{restDayNote(frequency)}</Text> : null}
                 <View style={{ flexDirection: 'row', justifyContent: 'space-between' }}>
                   <Text style={{ fontFamily: font.regular, fontSize: 13, color: c.ink2 }}>Total you pay</Text>
                   <Text style={{ fontFamily: font.regular, fontSize: 13, color: c.ink, fontVariant: ['tabular-nums'] }}>{naira(quote.totalRepayable)}</Text>

@@ -16,6 +16,7 @@ const toForm = (t: LoanTerms): Form => ({
     tenureOptions: t.tenureOptions.join(', '),
     savingsPlans: t.savingsPlans ?? DEFAULT_SAVINGS_PLANS,
     paymentFrequencies: allowedFrequencies(t),
+    dailyRestDay: t.dailyRestDay === undefined ? 0 : t.dailyRestDay,
 });
 
 const field: React.CSSProperties = { display: 'flex', flexDirection: 'column', gap: '0.3rem' };
@@ -138,6 +139,16 @@ export default function LoanSettingsPanel({ canEdit = true }: { canEdit?: boolea
                                     <option value="">Same weekday as approval</option>
                                     {WEEKDAYS.map((d, i) => <option key={d} value={i}>{d}</option>)}
                                 </select>
+                            </label>
+                        )}
+                        {offered.includes(1) && (
+                            <label style={field}>
+                                <span className="form-label">Rest day (daily plans)</span>
+                                <select className="form-input" value={form.dailyRestDay ?? ''} onChange={e => set('dailyRestDay', e.target.value === '' ? null : Number(e.target.value))}>
+                                    <option value="">No rest day (pay 7 days a week)</option>
+                                    {WEEKDAYS.map((d, i) => <option key={d} value={i}>{d} (pay 6 days a week)</option>)}
+                                </select>
+                                <span style={hint}>No daily payment falls on this day. The plan total stays the same; each payment is a little higher.</span>
                             </label>
                         )}
                         <label style={field}>

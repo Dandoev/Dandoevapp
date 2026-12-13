@@ -5,7 +5,7 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { formatNaira } from '@/lib/utils';
 import { NIGERIAN_STATES } from '@/lib/constants';
-import { quotePlan, deliveryFeeFor, frequencyOf, allowedFrequencies, defaultFrequency } from '@/lib/loan-terms';
+import { quotePlan, deliveryFeeFor, frequencyOf, allowedFrequencies, defaultFrequency, restDayNote } from '@/lib/loan-terms';
 import { useLoanTerms } from '@/lib/use-loan-terms';
 import { useSelectedBike } from '@/lib/catalogue';
 import { DEFAULT_SAVINGS_PLANS, quoteSavingsPlan, type SavingsSelection } from '@/lib/savings-plans';
@@ -191,7 +191,7 @@ export default function LoanTermsPage() {
                         ))}
                     </div>
                     <div style={{ textAlign: 'center', marginTop: '1rem', fontSize: 'var(--text-sm)', color: 'var(--gray-600)' }}>
-                        <strong>{numberOfInstallments}</strong> {frequency.noun} payments
+                        <strong>{numberOfInstallments}</strong> {frequency.noun} payments{restDayNote(repaymentIntervalDays, terms.dailyRestDay) ? ` (${restDayNote(repaymentIntervalDays, terms.dailyRestDay)})` : ''}
                     </div>
 
                                     {/* How often to pay (the admin chooses which are offered) */}

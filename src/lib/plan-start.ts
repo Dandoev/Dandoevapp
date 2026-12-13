@@ -35,7 +35,7 @@ export async function startRepayments(tx: TxClient, loanId: string, receivedAt: 
   // Start of the day of receipt, so "due today" covers the whole day.
   const start = new Date(receivedAt);
   start.setHours(0, 0, 0, 0);
-  const dates = repaymentDueDates(start, repayments.length, loan.repaymentIntervalDays, null, true);
+  const dates = repaymentDueDates(start, repayments.length, loan.repaymentIntervalDays, loan.repaymentIntervalDays === 1 ? loan.repaymentDayOfWeek : null, true);
 
   for (let i = 0; i < repayments.length; i++) {
     const r = repayments[i];

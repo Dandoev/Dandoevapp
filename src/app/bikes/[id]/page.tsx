@@ -6,7 +6,7 @@ import { useParams, useRouter } from 'next/navigation';
 import { useCatalogueBike, rememberSelectedBike } from '@/lib/catalogue';
 import { formatNaira, calculateDownPayment } from '@/lib/utils';
 import { APP_NAME } from '@/lib/constants';
-import { quotePlan, perPaymentLabel, frequencyOf, allowedFrequencies, defaultFrequency } from '@/lib/loan-terms';
+import { quotePlan, perPaymentLabel, frequencyOf, allowedFrequencies, defaultFrequency, restDayNote } from '@/lib/loan-terms';
 import { useLoanTerms } from '@/lib/use-loan-terms';
 import { DEFAULT_SAVINGS_PLANS, quoteSavingsPlan, type SavingsSelection } from '@/lib/savings-plans';
 import SavingsPlanSheet from '@/components/bnpl/SavingsPlanSheet';
@@ -257,7 +257,7 @@ export default function BikeDetailPage() {
                                         <span style={{ color: 'var(--gray-500)', fontSize: 'var(--text-sm)' }}>{perPaymentLabel(repaymentIntervalDays)}</span>
                                     </div>
                                     <div style={{ fontSize: 'var(--text-xs)', color: 'var(--gray-500)', marginBottom: '1rem' }}>
-                                        {numberOfInstallments} {frequencyOf(repaymentIntervalDays).noun} payments over {selectedTenure} months
+                                        {numberOfInstallments} {frequencyOf(repaymentIntervalDays).noun} payments over {selectedTenure} months{restDayNote(repaymentIntervalDays, terms.dailyRestDay) ? ` (${restDayNote(repaymentIntervalDays, terms.dailyRestDay)})` : ''}
                                     </div>
 
                                     {/* Tenure selector */}

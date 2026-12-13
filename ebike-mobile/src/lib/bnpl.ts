@@ -70,6 +70,8 @@ export const BNPL = {
   /** How often riders may choose to pay (1 daily, 7 weekly, 30 monthly): Admin → Loan Settings. */
   paymentFrequencies: [1, 7, 30] as number[],
   repaymentDayOfWeek: null as number | null,
+  /** Daily plans: no payment on this weekday (0 Sunday); null = every day. Admin → Loan Settings. */
+  dailyRestDay: 0 as number | null,
   lateFeePercent: 2,
   gracePeriodDays: 3,
   minMonthlyIncome: 50000,
@@ -117,6 +119,17 @@ export const paymentWeekday = (days = BNPL.repaymentFrequencyDays) =>
     ? WEEKDAYS[BNPL.repaymentDayOfWeek] ?? null
     : null;
 
+/** Daily plans: the weekday with no payment, or null. */
+const restDayFor = (days: number): number | null =>
+  days === 1 && BNPL.dailyRestDay != null && BNPL.dailyRestDay >= 0 && BNPL.dailyRestDay <= 6 ? BNPL.dailyRestDay : null;
+
+/** "Monday to Saturday, no payment on Sundays" for daily plans with a rest day; otherwise null. */
+export const restDayNote = (days?: number): string | null => {
+  const r = restDayFor(days ?? defaultFrequency());
+  if (r === null) return null;
+  return `${WEEKDAYS[(r + 1) % 7]} to ${WEEKDAYS[(r + 6) % 7]}, no payment on ${WEEKDAYS[r]}s`;
+};
+
 let loading: Promise<void> | null = null;
 
 /**
@@ -150,6 +163,7 @@ export function loadLoanTerms(): Promise<void> {
         repaymentFrequencyDays: Number(t.repaymentIntervalDays),
         ...(Array.isArray(t.paymentFrequencies) && t.paymentFrequencies.length ? { paymentFrequencies: t.paymentFrequencies.map(Number) } : {}),
         repaymentDayOfWeek: t.repaymentDayOfWeek ?? null,
+        ...(t.dailyRestDay !== undefined ? { dailyRestDay: t.dailyRestDay ?? null } : {}),
         lateFeePercent: Number(t.lateFeePercent),
         gracePeriodDays: Number(t.gracePeriodDays),
         minMonthlyIncome: Number(t.minMonthlyIncome),
@@ -261,7 +275,9 @@ export function quotePlan(
   const totalSavings = Math.round(totalDays * dailySavings);
   const insurance = Math.round(principal * (BNPL.insurancePercent / 100));
   const totalRepayable = principal + totalInterest + insurance + BNPL.processingFee + totalSavings;
-  const numberOfInstallments = Math.max(1, interval === 30 ? tenureMonths : Math.floor(totalDays / interval));
+  // Daily with a rest day: 6 payments a week (same rule as the server).
+  const rest = restDayFor(interval);
+  const numberOfInstallments = Math.max(1, interval === 30 ? tenureMonths : rest !== null ? Math.round((totalDays * 6) / 7) : Math.floor(totalDays / interval));
   return {
     principal,
     tenure: tenureMonths,
@@ -272,7 +288,7 @@ export function quotePlan(
     healthInsuranceFee: insurance,
     processingFee: BNPL.processingFee,
     totalSavings,
-    savingsPerPayment: Math.round(dailySavings * (interval === 30 ? 30 : interval)),
+    savingsPerPayment: Math.round(dailySavings * (interval === 30 ? 30 : rest !== null ? 7 / 6 : interval)),
     totalRepayable,
   };
 }

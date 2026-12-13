@@ -18,7 +18,7 @@ import { payerFromCharge } from './admin-money';
 async function savingsForRepayment(tx: TxClient, repaymentId: string): Promise<number> {
   const r = await tx.repayment.findUnique({
     where: { id: repaymentId },
-    select: { loanRelation: { select: { savingsPerDay: true, repaymentIntervalDays: true } } },
+    select: { loanRelation: { select: { savingsPerDay: true, repaymentIntervalDays: true, repaymentDayOfWeek: true } } },
   });
   return r?.loanRelation ? savingsPerRepayment(r.loanRelation) : 0;
 }

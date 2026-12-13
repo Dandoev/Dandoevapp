@@ -8,7 +8,8 @@
 //   savings        = savings per day × days (months × 30)         (compulsory, locked)
 //   insurance      = principal × insurance %  (comprehensive: health & personal accident; 10% by default)
 //   total          = principal + interest + insurance + processing fee + savings + delivery
-//   payments       = days ÷ days between payments  (monthly: one per month)
+//   payments       = days ÷ days between payments  (monthly: one per month;
+//                    daily with a rest day: 6 payments a week, days × 6 ÷ 7)
 //   each payment   = total ÷ payments, rounded up
 // Savings are part of each payment and are moved to the customer's locked savings
 // when it is paid (savings per day × days between payments).
@@ -44,10 +45,37 @@ export function defaultFrequency(terms: Pick<LoanTerms, 'paymentFrequencies' | '
 
 export const WEEKDAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'] as const;
 
+/** Daily plans: the weekday with no payment (0 Sunday … 6 Saturday), or null when every day is a payment day. */
+export function dailyRestDayOf(intervalDays: number, restDay: number | null | undefined): number | null {
+  return intervalDays === 1 && restDay != null && restDay >= 0 && restDay <= 6 ? restDay : null;
+}
+
+/** Payments in a plan. Daily with a rest day: 6 a week (a month counted as 30 days). */
+export function paymentCount(tenureMonths: number, intervalDays: number, restDay: number | null | undefined = null): number {
+  if (intervalDays === 30) return Math.max(1, tenureMonths);
+  const totalDays = tenureMonths * 30;
+  if (dailyRestDayOf(intervalDays, restDay) !== null) return Math.max(1, Math.round((totalDays * 6) / 7));
+  return Math.max(1, Math.floor(totalDays / intervalDays));
+}
+
+/** "Monday to Saturday, no payment on Sundays" for daily plans with a rest day; otherwise null. */
+export function restDayNote(intervalDays: number, restDay: number | null | undefined): string | null {
+  const r = dailyRestDayOf(intervalDays, restDay);
+  return r === null ? null : `${WEEKDAYS[(r + 1) % 7]} to ${WEEKDAYS[(r + 6) % 7]}, no payment on ${WEEKDAYS[r]}s`;
+}
+
+/** Calendar days one payment covers (savings moved per payment = savings per day × this). */
+export function daysPerPayment(intervalDays: number, restDay: number | null | undefined = null): number {
+  if (intervalDays === 30) return 30;
+  return dailyRestDayOf(intervalDays, restDay) !== null ? 7 / 6 : intervalDays;
+}
+
 export interface LoanTerms {
   repaymentIntervalDays: number;
   /** Weekly / fortnightly: 0 Sunday … 6 Saturday. null = same weekday as approval. */
   repaymentDayOfWeek: number | null;
+  /** Daily plans: no payment on this weekday (0 Sunday … 6 Saturday); null = pay every day. */
+  dailyRestDay?: number | null;
   interestRatePercent: number; // flat, per month
   processingFee: number;
   /** Legacy fixed insurance fee (₦). Only used when insurancePercent is not set (older saved loans). */
@@ -100,6 +128,7 @@ export interface LoanTerms {
 export const DEFAULT_LOAN_TERMS: LoanTerms = {
   repaymentIntervalDays: 7,
   repaymentDayOfWeek: null,
+  dailyRestDay: 0,
   paymentFrequencies: [1, 7, 30],
   interestRatePercent: 4,
   processingFee: 20000,
@@ -161,7 +190,7 @@ export interface PlanQuote {
   totalRepayable: number;
 }
 
-type QuoteTerms = Pick<LoanTerms, 'repaymentIntervalDays' | 'interestRatePercent' | 'processingFee' | 'healthInsuranceFee' | 'savingsPerDay'> & { insurancePercent?: number };
+type QuoteTerms = Pick<LoanTerms, 'repaymentIntervalDays' | 'interestRatePercent' | 'processingFee' | 'healthInsuranceFee' | 'savingsPerDay'> & { insurancePercent?: number; dailyRestDay?: number | null };
 
 /** Comprehensive insurance for a plan: a % of the bike price, or the fixed fee saved on an older loan. */
 export const insuranceFor = (principal: number, terms: Pick<QuoteTerms, 'healthInsuranceFee' | 'insurancePercent'>): number =>
@@ -174,7 +203,7 @@ export function quotePlan(principal: number, tenureMonths: number, terms: QuoteT
   const totalSavings = Math.round(totalDays * terms.savingsPerDay);
   const insurance = insuranceFor(principal, terms);
   const totalRepayable = principal + totalInterest + insurance + terms.processingFee + totalSavings + deliveryFee;
-  const numberOfInstallments = Math.max(1, interval === 30 ? tenureMonths : Math.floor(totalDays / interval));
+  const numberOfInstallments = paymentCount(tenureMonths, interval, terms.dailyRestDay);
   return {
     principal,
     tenure: tenureMonths,
@@ -186,7 +215,7 @@ export function quotePlan(principal: number, tenureMonths: number, terms: QuoteT
     processingFee: terms.processingFee,
     totalSavings,
     deliveryFee,
-    savingsPerPayment: Math.round(terms.savingsPerDay * (interval === 30 ? 30 : interval)),
+    savingsPerPayment: Math.round(terms.savingsPerDay * daysPerPayment(interval, terms.dailyRestDay)),
     totalRepayable,
   };
 }
@@ -204,9 +233,21 @@ export function fromAmount(price: number, terms: LoanTerms = DEFAULT_LOAN_TERMS)
  * firstOnStart: the first payment falls on the start date itself and the rest follow every
  * interval from there (the set weekday is ignored). Used when the customer receives their
  * bike: the first weekly payment is due that day.
+ *
+ * Daily plans: dayOfWeek is the rest day (no payment that weekday; the payment moves to the next day).
  */
 export function repaymentDueDates(start: Date, count: number, intervalDays: number, dayOfWeek: number | null, firstOnStart = false): Date[] {
   const dates: Date[] = [];
+  const restDay = dailyRestDayOf(intervalDays, dayOfWeek);
+  if (restDay !== null) {
+    const d = new Date(start);
+    if (!firstOnStart) d.setDate(d.getDate() + 1);
+    while (dates.length < count) {
+      if (d.getDay() !== restDay) dates.push(new Date(d));
+      d.setDate(d.getDate() + 1);
+    }
+    return dates;
+  }
   if (firstOnStart) {
     for (let i = 0; i < count; i++) {
       const d = new Date(start);

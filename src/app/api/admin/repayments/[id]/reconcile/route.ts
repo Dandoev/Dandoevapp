@@ -50,7 +50,7 @@ export const POST = withRoles(
 
          // ---- Compulsory Savings Hook (Phase 3) ----
          // Still credit locked savings matching installment
-         const loanTerms = await tx.loan.findUnique({ where: { id: repayment.loanId }, select: { savingsPerDay: true, repaymentIntervalDays: true } });
+         const loanTerms = await tx.loan.findUnique({ where: { id: repayment.loanId }, select: { savingsPerDay: true, repaymentIntervalDays: true, repaymentDayOfWeek: true } });
          const savings = loanTerms ? savingsPerRepayment(loanTerms) : 0;
          if (savings > 0) {
             await creditLockedSavings(tx, repayment.userId, savings, id, `Manual reconciliation sweep: ${overrideReason}`);

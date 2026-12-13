@@ -93,6 +93,11 @@ export default function HomeScreen() {
               <Plus size={15} color="#fff" strokeWidth={2} />
               <Text style={{ fontFamily: font.semibold, fontSize: 13, color: '#fff' }}>Top up</Text>
             </Pressable>
+            <Pressable onPress={() => nav.push('Withdraw')} accessibilityRole="button" accessibilityLabel="Withdraw to your bank"
+              style={({ pressed }) => ({ flexDirection: 'row', alignItems: 'center', gap: 5, height: 34, paddingHorizontal: 12, borderRadius: 17, marginBottom: 6, marginLeft: 8, backgroundColor: 'rgba(255,255,255,0.1)', borderWidth: 1, borderColor: 'rgba(255,255,255,0.14)', opacity: pressed ? 0.7 : 1 })}>
+              <ArrowUpRight size={15} color="#fff" strokeWidth={2} />
+              <Text style={{ fontFamily: font.semibold, fontSize: 13, color: '#fff' }}>Withdraw</Text>
+            </Pressable>
           </View>
 
           {a?.loan && a.nextDue ? (

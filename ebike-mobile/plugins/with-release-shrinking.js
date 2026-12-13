@@ -32,6 +32,10 @@ const RULES = `
 -dontwarn com.facebook.**
 -dontwarn expo.modules.**
 -dontwarn javax.annotation.**
+# Firebase Kotlin extensions (ktx) are referenced but not shipped: nothing calls them.
+-dontwarn com.google.firebase.ktx.**
+-dontwarn com.google.firebase.**
+-dontwarn com.google.android.gms.**
 `;
 
 function setProp(props, key, value) {

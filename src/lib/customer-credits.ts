@@ -17,7 +17,7 @@
 import crypto from 'crypto';
 import prisma from './prisma';
 import logger from './logger';
-import { ensureWallet, unlockSavings } from './wallet';
+import { ensureWallet, holdAsBonus, unlockSavings } from './wallet';
 import { postLedgerEntries } from './ledger';
 import { enqueueNotification } from './queue';
 import { naira } from './customer-notice';
@@ -29,6 +29,8 @@ export const CREDIT_KINDS = {
   top_up: 'Goodwill top-up',
 } as const;
 export type CreditKind = keyof typeof CREDIT_KINDS;
+/** Kinds that can only be spent on payments, never withdrawn. */
+export const PAYMENTS_ONLY: CreditKind[] = ['bonus', 'top_up'];
 
 export const CREDIT_GROUPS = {
   all: 'All customers',
@@ -109,6 +111,8 @@ async function payOne(batch: CreditBatch, userId: string): Promise<boolean> {
       { account: `expense:customer_credits:${batch.kind}`, debit: batch.amount, credit: 0, reference, details },
       { account: `wallet_main:${userId}`, debit: 0, credit: batch.amount, reference, details },
     ]);
+    // Bonuses and goodwill top-ups pay instalments but can't be withdrawn; refunds and compensation can.
+    if (PAYMENTS_ONLY.includes(batch.kind)) await holdAsBonus(tx, userId, batch.amount, reference);
     return true;
   });
   if (paid) {

@@ -148,6 +148,46 @@ export async function creditLockedSavings(
  * Debit Wallet (Main) for a BNPL Loan Repayment.
  * Decrements Main Wallet liability and credits platform loan asset/revenue.
  */
+// ---- Bonus money: for payments only ----
+// Bonuses and goodwill top-ups from DandoEV sit in the main wallet but can't be withdrawn.
+// How much of the wallet is still bonus is kept in the ledger as a memo pair
+// (bonus_held:<userId> / bonus_memo:<userId>): added when a bonus is given, used up first
+// when the wallet pays an instalment. Withdrawable = main balance − bonus still held.
+
+/** Bonus money still in the customer's wallet (not withdrawable). */
+export async function bonusHeld(db: TxClient, userId: string): Promise<number> {
+  const a = await db.ledgerEntry.aggregate({ where: { account: `bonus_held:${userId}` }, _sum: { credit: true, debit: true } });
+  return Math.max(0, Math.round((Number(a._sum.credit ?? 0) - Number(a._sum.debit ?? 0)) * 100) / 100);
+}
+
+/** Mark money just added to the wallet as bonus (payments only). */
+export async function holdAsBonus(tx: TxClient, userId: string, amount: number, reference: string) {
+  if (!(amount > 0)) return;
+  await postLedgerEntries(tx, [
+    { account: `bonus_memo:${userId}`, debit: amount, credit: 0, reference, details: 'Bonus: for payments only' },
+    { account: `bonus_held:${userId}`, debit: 0, credit: amount, reference, details: 'Bonus: for payments only' },
+  ]);
+}
+
+/** A payment from the wallet uses bonus money first. */
+async function useBonusFirst(tx: TxClient, userId: string, amount: number, reference: string) {
+  const held = await bonusHeld(tx, userId);
+  const use = Math.min(held, amount);
+  if (use <= 0) return;
+  await postLedgerEntries(tx, [
+    { account: `bonus_held:${userId}`, debit: use, credit: 0, reference, details: 'Bonus used for a payment' },
+    { account: `bonus_memo:${userId}`, debit: 0, credit: use, reference, details: 'Bonus used for a payment' },
+  ]);
+}
+
+/** What the customer may withdraw: the main balance less bonus money. */
+export async function withdrawableBalance(db: TxClient, userId: string): Promise<{ main: number; bonus: number; withdrawable: number }> {
+  const wallet = await ensureWallet(db, userId);
+  const main = Number(wallet.mainBalance);
+  const bonus = Math.min(main, await bonusHeld(db, userId));
+  return { main, bonus, withdrawable: Math.max(0, Math.round((main - bonus) * 100) / 100) };
+}
+
 export async function debitWalletForRepayment(
   tx: TxClient,
   userId: string,
@@ -187,6 +227,8 @@ export async function debitWalletForRepayment(
       details: details || 'BNPL Installment Payment',
     },
   ], groupId);
+
+  await useBonusFirst(tx, userId, amount, repaymentId);
 
   return groupId;
 }

@@ -76,7 +76,7 @@ export function GiveMoneyForm({ userId, name, onDone }: { userId?: string; name?
         <div style={{ fontSize: 'var(--text-sm)' }}>
           <strong className="flex items-center" style={{ gap: 6 }}><Gift size={16} /> {forGroup ? 'Send money to many customers' : 'Give money from DandoEV'}</strong>
           <div style={{ color: 'var(--gray-500)' }}>
-            Bonus, refund, compensation after a complaint, or a goodwill top-up. It goes into {forGroup ? 'each customer\'s' : 'their'} wallet, marked as from DandoEV. Locked savings are never touched.
+            Bonus, refund, compensation after a complaint, or a goodwill top-up. It goes into {forGroup ? 'each customer\'s' : 'their'} wallet, marked as from DandoEV. Bonuses and goodwill top-ups pay instalments only (they can't be withdrawn); refunds and compensation can be withdrawn. Locked savings are never touched.
           </div>
         </div>
         {!open && <button className="btn btn-primary btn-sm" onClick={() => { setOpen(true); setMsg(null); }}>{forGroup ? 'Send to a group' : 'Give money'}</button>}

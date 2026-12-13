@@ -91,6 +91,7 @@ export const GET = withAuth(async (req: NextRequest, ctx: ApiContext) => {
       if (/saving/i.test(details)) { kind = 'savings'; title = amount < 0 ? 'Daily savings' : 'Savings released'; subtitle = amount < 0 ? 'To savings vault' : 'From savings vault'; }
       else if (/instal|repayment|bnpl/i.test(details)) { kind = 'repayment'; title = 'Repayment'; subtitle = instalment.get(e.reference) ?? 'From wallet'; }
       else if (/late fee/i.test(details)) { kind = 'late_fee'; title = 'Late fee'; }
+      else if (/paid out by dandoev/i.test(details)) { kind = 'withdrawal'; title = 'Paid to your bank'; subtitle = 'Sent by DandoEV'; }
       else if (/withdraw/i.test(details)) { kind = 'withdrawal'; title = 'Withdrawal'; subtitle = 'To your bank'; }
       else if (/refund/i.test(details)) { kind = 'refund'; title = 'Refund'; }
       else if (/top-?up|overpayment/i.test(details)) { kind = 'topup'; title = /overpayment/i.test(details) ? 'Overpayment returned' : 'Wallet top‑up'; }

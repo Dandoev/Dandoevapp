@@ -157,6 +157,57 @@ export async function syncGuarantorAnswer(guarantorId: string) {
   for (const id of loanIds) await refreshLoanGuarantorsVerified(id);
 }
 
+/** Applications still being decided: a change of guarantor in the app is copied onto these. */
+const OPEN_LOANS = ['pending', 'under_review', 'approved'] as const;
+
+/** Clears a guarantor's answers (a different person now takes their place). */
+export const CLEARED_ANSWERS = {
+  occupation: null, address: null, ninEncrypted: null, ninLast4: null, ninVerified: false, ninNameOnRecord: null, ninCheckedAt: null,
+  idDocumentUrl: null, photoUrl: null, addressProofUrl: null, workplaceProofUrl: null, addressProofStatus: null, consentText: null,
+  acceptedAt: null, respondedAt: null, signatureUrl: null,
+} satisfies Prisma.GuarantorUpdateManyMutationInput;
+
+/**
+ * The customer changed a guarantor in the app (the KYC row): copy the new person onto every
+ * open application that uses them, so staff see the same guarantor and link as the customer.
+ * Returns how many application copies were updated.
+ */
+export async function syncKycGuarantorToLoans(kycGuarantorId: string): Promise<number> {
+  const g = await prisma.guarantor.findUnique({ where: { id: kycGuarantorId } });
+  if (!g || g.loanId) return 0;
+  const copies = await prisma.guarantor.findMany({
+    where: { sourceGuarantorId: g.id, loan: { status: { in: [...OPEN_LOANS] } } },
+    select: { id: true, loanId: true },
+  });
+  if (!copies.length) return 0;
+  await prisma.guarantor.updateMany({
+    where: { id: { in: copies.map((c) => c.id) } },
+    data: { ...answerFields(g), email: g.email, kind: g.kind, jobType: g.jobType, invitedAt: g.invitedAt, signatureUrl: g.signatureUrl },
+  });
+  for (const loanId of new Set(copies.map((c) => c.loanId).filter((x): x is string => !!x))) {
+    if (g.status === 'accepted' && g.ninVerified) await refreshLoanGuarantorsVerified(loanId);
+    else await prisma.loan.update({ where: { id: loanId }, data: { guarantorsVerified: false } });
+  }
+  return copies.length;
+}
+
+/**
+ * An open application's guarantor copies that no longer match the customer's guarantor
+ * (changed in the app before copies were kept in step): bring them up to date.
+ */
+export async function repairLoanGuarantorCopies(loanId: string): Promise<number> {
+  const copies = await prisma.guarantor.findMany({
+    where: { loanId, sourceGuarantorId: { not: null }, loan: { status: { in: [...OPEN_LOANS] } } },
+    select: { sourceGuarantorId: true, fullName: true, phone: true, status: true },
+  });
+  let fixed = 0;
+  for (const c of copies) {
+    const src = await prisma.guarantor.findUnique({ where: { id: c.sourceGuarantorId! }, select: { fullName: true, phone: true, status: true } });
+    if (src && (src.fullName !== c.fullName || src.phone !== c.phone || src.status !== c.status)) fixed += await syncKycGuarantorToLoans(c.sourceGuarantorId!);
+  }
+  return fixed;
+}
+
 /**
  * The customer's guarantors: the ones added in KYC, or (customers who applied before
  * guarantors moved into KYC) the ones on their most recent application.

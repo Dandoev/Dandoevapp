@@ -78,7 +78,8 @@ export function nameMatches(accountName: string, ...names: (string | null | unde
 }
 
 export type PayoutBank = { code: string; name: string; accountNumber: string; accountName: string };
-export type PayoutPurpose = 'withdrawal' | 'account_closure_refund';
+/** withdrawal: the customer's own; admin_payout: staff sent wallet money to the customer's bank. */
+export type PayoutPurpose = 'withdrawal' | 'account_closure_refund' | 'admin_payout';
 
 /** Move wallet money back in (a refused or failed transfer). */
 async function creditBack(tx: TxClient, userId: string, amount: number, reference: string) {
@@ -98,9 +99,11 @@ async function creditBack(tx: TxClient, userId: string, amount: number, referenc
 export async function payoutFromWallet(opts: { userId: string; amount: number; bank: PayoutBank; purpose: PayoutPurpose; reason: string; actorId?: string }) {
   const amount = Math.round(opts.amount * 100) / 100;
   if (!(amount > 0)) throw new PayoutError('Enter an amount.');
-  const reference = `dev-${opts.purpose === 'withdrawal' ? 'wd' : 'rf'}-${crypto.randomUUID()}`;
+  const reference = `dev-${opts.purpose === 'withdrawal' ? 'wd' : opts.purpose === 'admin_payout' ? 'ap' : 'rf'}-${crypto.randomUUID()}`;
   const last4 = opts.bank.accountNumber.slice(-4);
-  const details = opts.purpose === 'withdrawal' ? `Withdrawal to ${opts.bank.name} ••${last4}` : `Refund withdrawal to ${opts.bank.name} ••${last4} (account closed)`;
+  const details = opts.purpose === 'withdrawal' ? `Withdrawal to ${opts.bank.name} ••${last4}`
+    : opts.purpose === 'admin_payout' ? `Paid out by DandoEV to ${opts.bank.name} ••${last4}`
+    : `Refund withdrawal to ${opts.bank.name} ••${last4} (account closed)`;
 
   // 1. Take it off the wallet, only if it's there.
   const txn = await prisma.$transaction(async (tx) => {
@@ -177,10 +180,10 @@ export async function handleTransferEvent(event: string, data: { reference?: str
     });
     return true;
   });
-  if (done && meta.purpose === 'withdrawal') {
+  if (done && (meta.purpose === 'withdrawal' || meta.purpose === 'admin_payout')) {
     await enqueueNotification({
-      userId: txn.userId, type: 'payment_failed', title: 'Withdrawal not completed',
-      message: `Your withdrawal of ${naira(amount)} to ${meta.bankName} ••${meta.accountLast4} did not go through, so the money is back in your wallet.`,
+      userId: txn.userId, type: 'payment_failed', title: meta.purpose === 'admin_payout' ? 'Payment to your bank not completed' : 'Withdrawal not completed',
+      message: `${meta.purpose === 'admin_payout' ? 'Our payment' : 'Your withdrawal'} of ${naira(amount)} to ${meta.bankName} ••${meta.accountLast4} did not go through, so the money is back in your wallet.`,
       channels: ['push', 'email'],
     }).catch(() => null);
   }

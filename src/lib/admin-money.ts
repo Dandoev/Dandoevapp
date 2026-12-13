@@ -189,7 +189,7 @@ export async function moneyOverview(from?: string | null, to?: string | null) {
     const m = (t.metadata ?? {}) as Meta;
     return {
       id: t.id, date: t.createdAt.toISOString(), customerId: t.userId, customer: customerName(t.user), amount: Number(t.amount), status: t.status,
-      what: m.purpose === 'account_closure_refund' ? 'Refund (account closed)' : 'Withdrawal',
+      what: m.purpose === 'account_closure_refund' ? 'Refund (account closed)' : m.purpose === 'admin_payout' ? 'Paid out by staff' : 'Withdrawal',
       to: [str(m.bankName), str(m.accountLast4) ? `••${str(m.accountLast4)}` : null, str(m.accountName)].filter(Boolean).join(' · '),
       reference: t.providerRef ?? t.id,
     };
@@ -242,7 +242,7 @@ export async function moneyOverview(from?: string | null, to?: string | null) {
 // ---------------- One customer's wallet ----------------
 
 const WALLET_LABEL: [RegExp, string][] = [
-  [/top-up/i, 'Top-up'], [/withdrawal reversed/i, 'Withdrawal returned'], [/withdrawal|refund/i, 'Withdrawal'],
+  [/top-up/i, 'Top-up'], [/paid out by dandoev/i, 'Paid out by staff'], [/withdrawal reversed/i, 'Withdrawal returned'], [/withdrawal|refund/i, 'Withdrawal'],
   [/instal|repayment/i, 'Instalment paid'], [/overpayment/i, 'Overpayment returned'], [/order|refunded|cancelled/i, 'Order money returned'],
   [/saving/i, 'Savings'],
 ];

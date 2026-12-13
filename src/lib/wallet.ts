@@ -170,7 +170,7 @@ export async function holdAsBonus(tx: TxClient, userId: string, amount: number, 
 }
 
 /** A payment from the wallet uses bonus money first. */
-async function useBonusFirst(tx: TxClient, userId: string, amount: number, reference: string) {
+async function spendBonusFirst(tx: TxClient, userId: string, amount: number, reference: string) {
   const held = await bonusHeld(tx, userId);
   const use = Math.min(held, amount);
   if (use <= 0) return;
@@ -228,7 +228,7 @@ export async function debitWalletForRepayment(
     },
   ], groupId);
 
-  await useBonusFirst(tx, userId, amount, repaymentId);
+  await spendBonusFirst(tx, userId, amount, repaymentId);
 
   return groupId;
 }

@@ -64,3 +64,39 @@ export const supabaseAdmin = createLazyClient('SUPABASE_SERVICE_ROLE_KEY', {
     persistSession: false,
   },
 });
+
+/** What kind of key a value is, and which project it is for (nothing secret). */
+function describeKey(key: string): { kind: string; project: string | null } {
+  if (!key) return { kind: 'not set', project: null };
+  if (key.startsWith('sb_secret_')) return { kind: 'secret (sb_secret_…): correct for the server', project: null };
+  if (key.startsWith('sb_publishable_')) return { kind: 'publishable (sb_publishable_…): PUBLIC key, wrong here', project: null };
+  try {
+    const p = JSON.parse(Buffer.from(key.split('.')[1] ?? '', 'base64url').toString('utf8'));
+    const kind = p.role === 'service_role' ? 'service_role: correct for the server' : p.role === 'anon' ? 'anon: PUBLIC key, wrong here' : `role "${p.role}"`;
+    return { kind, project: typeof p.ref === 'string' ? p.ref : null };
+  } catch {
+    return { kind: 'not a Supabase key (check for quotes or extra characters)', project: null };
+  }
+}
+
+/** For the admin storage check: which keys the server has, without revealing them. */
+export function describeServerKeys() {
+  const url = process.env.NEXT_PUBLIC_SUPABASE_URL || '';
+  const urlProject = /^https:\/\/([a-z0-9]+)\.supabase\.co/i.exec(url)?.[1] ?? null;
+  const row = (name: string) => {
+    const raw = process.env[name] || '';
+    const d = describeKey(raw.trim());
+    return {
+      setting: name,
+      kind: d.kind,
+      sameProjectAsUrl: d.project && urlProject ? d.project === urlProject : null,
+      hasQuotesOrSpaces: raw !== raw.trim() || /^["']|["']$/.test(raw.trim()),
+    };
+  };
+  const used = serverKey();
+  return {
+    supabaseUrlProject: urlProject,
+    keys: [row('SUPABASE_SERVICE_ROLE_KEY'), row('SUPABASE_SECRET_KEY'), row('NEXT_PUBLIC_SUPABASE_ANON_KEY')],
+    serverUses: used && used === (process.env.SUPABASE_SECRET_KEY || '').trim() && used !== (process.env.SUPABASE_SERVICE_ROLE_KEY || '').trim() ? 'SUPABASE_SECRET_KEY' : 'SUPABASE_SERVICE_ROLE_KEY',
+  };
+}

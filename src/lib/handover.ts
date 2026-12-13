@@ -146,6 +146,11 @@ export async function handoverStatus(loanId: string) {
   };
 }
 
+/** The handover record (who handed over, when, how the rider confirmed), or null before handover. */
+export async function handoverRecord(loanId: string): Promise<HandoverRecord | null> {
+  return readJson<HandoverRecord>(DONE_PREFIX + loanId);
+}
+
 /** Staff: cancel an open code. */
 export async function cancelHandoverCode(loanId: string) {
   await prisma.systemConfig.delete({ where: { key: OPEN_PREFIX + loanId } }).catch(() => {});

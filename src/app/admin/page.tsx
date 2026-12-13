@@ -11,6 +11,7 @@ import NotificationsPanel from '@/components/admin/NotificationsPanel';
 import { CreditChecksPanel } from '@/components/admin/CreditCheckPanel';
 import LoanSettingsPanel from '@/components/admin/LoanSettingsPanel';
 import InvoiceSettingsPanel from '@/components/admin/InvoiceSettingsPanel';
+import BikeBadgePanel from '@/components/admin/BikeBadgePanel';
 import RecordsPanel from '@/components/admin/RecordsPanel';
 import MoneyPanel from '@/components/admin/MoneyPanel';
 import WalletDrawer from '@/components/admin/WalletDrawer';
@@ -1164,6 +1165,7 @@ export default function AdminDashboard() {
                                 </tbody>
                             </table>
                         </div>
+                        <div style={{ marginTop: '1.5rem' }}><BikeBadgePanel /></div>
                     </div>
                 )}
 

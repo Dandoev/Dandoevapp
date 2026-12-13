@@ -262,7 +262,7 @@ export default function AdminDashboard() {
         if (activeTab === 'riders') { fetchRiderQueue(riderStatus); fetchRiderPlatforms(); }
         if (activeTab === 'integrations') fetchIntegrations();
         if (activeTab === 'sales') { fetchPendingSales(); fetchBikeUnits(); searchReceipts(''); }
-        if (activeTab === 'compliance') fetchAddressReviews();
+        if (activeTab === 'compliance') { fetchAddressReviews(); fetchGuarantorProofs(); }
         if (activeTab === 'users') fetchSignInEvents(flaggedOnly);
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [activeTab, flaggedOnly, riderStatus]);
@@ -397,6 +397,25 @@ export default function AdminDashboard() {
     };
 
     const [smileReviews, setSmileReviews] = useState<any[]>([]);
+    const [guarantorProofs, setGuarantorProofs] = useState<any[]>([]);
+
+    const fetchGuarantorProofs = async () => {
+        try {
+            const r = await fetch('/api/admin/compliance/guarantor-proofs');
+            if (r.ok) setGuarantorProofs((await r.json()).data);
+        } catch (e) {}
+    };
+
+    const decideGuarantorProof = async (g: { id: string; loanId: string | null }, status: 'approved' | 'rejected') => {
+        if (!g.loanId) { alert('This guarantor is not on an application.'); return; }
+        const res = await fetch(`/api/admin/loans/${g.loanId}/guarantors`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ action: 'address', guarantorId: g.id, status }),
+        });
+        if (!res.ok) alert((await res.json().catch(() => ({}))).error || 'Action failed');
+        fetchGuarantorProofs();
+    };
 
     const fetchSmileReviews = async () => {
         try {
@@ -571,6 +590,7 @@ export default function AdminDashboard() {
         fetchKycDocs();
         fetchBvnReviews();
         fetchSmileReviews();
+        fetchGuarantorProofs();
         fetchDeletionRequests();
         fetchAuditLogs();
     }, []);
@@ -1427,6 +1447,7 @@ export default function AdminDashboard() {
                     // Grouped by customer: everything waiting for a person, in one card each.
                     <CompliancePanel
                         bvn={bvnReviews} address={addressReviews} face={smileReviews} docs={kycDocs}
+                        guarantorProofs={guarantorProofs} onGuarantorProof={decideGuarantorProof}
                         onBvn={reviewBvn} onAddress={actOnAddress} onFace={reviewSmile} onDocsChanged={fetchKycDocs} />
                 )}
 

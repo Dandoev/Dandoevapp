@@ -1,8 +1,8 @@
 'use client';
 
 /* eslint-disable @next/next/no-img-element */
-import { useMemo, useState, type ReactNode } from 'react';
-import { ChevronDown, ChevronRight, FileText, Fingerprint, Home, ScanFace, Search } from 'lucide-react';
+import { useEffect, useMemo, useState, type ReactNode } from 'react';
+import { Bike, ChevronDown, ChevronRight, FileText, Fingerprint, Home, ScanFace, Search, Users } from 'lucide-react';
 import UserAvatar from './UserAvatar';
 
 // ============================================================
@@ -11,12 +11,13 @@ import UserAvatar from './UserAvatar';
 // (BVN → face → address → documents), each with what didn't match and Approve / Reject.
 // ============================================================
 
-type Kind = 'bvn' | 'face' | 'address' | 'doc';
+type Kind = 'bvn' | 'face' | 'address' | 'doc' | 'guarantor';
 const KINDS: { kind: Kind; label: string; icon: ReactNode; why: string }[] = [
   { kind: 'bvn', label: 'BVN', icon: <Fingerprint size={15} />, why: "The code was right, but their details don't match the BVN record, or the BVN is watch-listed." },
   { kind: 'face', label: 'Face check', icon: <ScanFace size={15} />, why: "Borderline face match, or the NIMC name / date of birth doesn't match their profile or BVN. Compare the two photos." },
   { kind: 'address', label: 'Address', icon: <Home size={15} />, why: 'Mono only partly matched the address, or could not check it against the electricity meter.' },
   { kind: 'doc', label: 'Documents', icon: <FileText size={15} />, why: 'Uploaded documents waiting to be checked.' },
+  { kind: 'guarantor', label: 'Guarantor proofs', icon: <Users size={15} />, why: "A guarantor's proof of address: check the name and address on it match what they typed." },
 ];
 
 interface Props {
@@ -24,6 +25,9 @@ interface Props {
   address: any[];
   face: any[];
   docs: any[];
+  /** Guarantors' proofs of address waiting for a check. */
+  guarantorProofs: any[];
+  onGuarantorProof: (g: { id: string; loanId: string | null }, status: 'approved' | 'rejected') => void;
   onBvn: (id: string, action: 'approve' | 'reject', notes?: string) => void;
   onAddress: (id: string, action: 'approve' | 'reject', notes?: string) => void;
   onFace: (id: string, action: 'approve' | 'reject', notes?: string) => void;
@@ -65,7 +69,8 @@ function Actions({ onApprove, onReject, approveLabel = 'Approve', confirmText }:
   );
 }
 
-export default function CompliancePanel({ bvn, address, face, docs, onBvn, onAddress, onFace, onDocsChanged }: Props) {
+export default function CompliancePanel({ bvn, address, face, docs, guarantorProofs, onGuarantorProof, onBvn, onAddress, onFace, onDocsChanged }: Props) {
+  const [view, setView] = useState<'waiting' | 'done'>('waiting');
   const [filter, setFilter] = useState<Kind | 'all'>('all');
   const [q, setQ] = useState('');
   const [open, setOpen] = useState<Set<string>>(new Set());
@@ -87,14 +92,15 @@ export default function CompliancePanel({ bvn, address, face, docs, onBvn, onAdd
     for (const j of face) add(j.userId, j.customer?.name ?? '', j.customer?.email && !/@phone\.dandoev\./.test(j.customer.email) ? j.customer.email : '', 'face', dateOf(j.completedAt, j.createdAt), j);
     for (const a of address) add(a.userId ?? a.user?.id, nameOf(a.user), contactOf(a.user), 'address', dateOf(a.createdAt), a);
     for (const d of docs) add(d.userId ?? d.user?.id, nameOf(d.user), contactOf(d.user), 'doc', dateOf(d.uploadedAt, d.createdAt), d);
-    const order: Kind[] = ['bvn', 'face', 'address', 'doc'];
+    for (const g of guarantorProofs) add(g.userId, nameOf(g.user), contactOf(g.user), 'guarantor', dateOf(g.respondedAt), g);
+    const order: Kind[] = ['bvn', 'face', 'address', 'doc', 'guarantor'];
     for (const p of map.values()) p.items.sort((a, b) => order.indexOf(a.kind) - order.indexOf(b.kind) || a.at - b.at);
     // Waiting longest first.
     return [...map.values()].sort((a, b) => a.oldest - b.oldest);
-  }, [bvn, address, face, docs]);
+  }, [bvn, address, face, docs, guarantorProofs]);
 
-  const counts: Record<Kind, number> = { bvn: bvn.length, face: face.length, address: address.length, doc: docs.length };
-  const total = bvn.length + face.length + address.length + docs.length;
+  const counts: Record<Kind, number> = { bvn: bvn.length, face: face.length, address: address.length, doc: docs.length, guarantor: guarantorProofs.length };
+  const total = bvn.length + face.length + address.length + docs.length + guarantorProofs.length;
   const needle = q.trim().toLowerCase();
   const shown = people.filter((p) =>
     (filter === 'all' || p.items.some((i) => i.kind === filter)) &&
@@ -166,6 +172,24 @@ export default function CompliancePanel({ bvn, address, face, docs, onBvn, onAdd
         <Actions approveLabel="Accept address" confirmText={`Accept ${personName}'s address as verified?`} onApprove={() => onAddress(x.id, 'approve')} onReject={(r) => onAddress(x.id, 'reject', r)} />
       </>
     );
+    if (kind === 'guarantor') return (
+      <>
+        {x.addressProof
+          ? <a href={x.addressProof} target="_blank" rel="noreferrer" style={{ width: 150, height: 100, borderRadius: 'var(--radius-lg)', overflow: 'hidden', background: 'var(--gray-100)', flexShrink: 0, display: 'block' }}>
+              <img src={x.addressProof} alt="Proof of address" style={{ width: 150, height: 100, objectFit: 'cover' }} />
+            </a>
+          : <div style={{ width: 150, height: 100, borderRadius: 'var(--radius-lg)', background: 'var(--gray-100)', display: 'grid', placeItems: 'center', fontSize: 'var(--text-xs)', color: 'var(--gray-400)' }}>Could not load</div>}
+        <div style={{ flex: 1, minWidth: 220 }}>
+          <Field label="Guarantor"><strong>{x.fullName}</strong>{x.relationship ? ` · ${x.relationship}` : ''}{x.phone ? ` · ${x.phone}` : ''}</Field>
+          <Field label="Address they typed"><strong>{x.address || '—'}</strong></Field>
+          {x.addressProof && <Field label="Full size"><a href={x.addressProof} target="_blank" rel="noreferrer" style={{ color: 'var(--primary)', fontWeight: 600 }}>Open the document</a></Field>}
+        </div>
+        <div className="flex gap-2" style={{ flexShrink: 0, alignItems: 'flex-start' }}>
+          <button className="btn btn-success btn-sm" onClick={() => { if (confirm(`Does ${x.fullName}'s proof of address match the address they typed?`)) onGuarantorProof(x, 'approved'); }}>Address matches</button>
+          <button className="btn btn-danger btn-sm" onClick={() => { if (confirm(`Mark ${x.fullName}'s proof of address as not accepted?`)) onGuarantorProof(x, 'rejected'); }}>Doesn&apos;t match</button>
+        </div>
+      </>
+    );
     return (
       <>
         <a href={x.fileUrl} target="_blank" rel="noreferrer" style={{ width: 150, height: 100, borderRadius: 'var(--radius-lg)', overflow: 'hidden', background: 'var(--gray-100)', flexShrink: 0, display: 'block' }}>
@@ -180,8 +204,17 @@ export default function CompliancePanel({ bvn, address, face, docs, onBvn, onAdd
     );
   };
 
+  const viewSwitch = (
+    <div className="flex" style={{ gap: 6, marginBottom: '1rem' }}>
+      <button className={`btn btn-sm ${view === 'waiting' ? 'btn-primary' : 'btn-outline'}`} onClick={() => setView('waiting')}>Waiting for a person ({total})</button>
+      <button className={`btn btn-sm ${view === 'done' ? 'btn-primary' : 'btn-outline'}`} onClick={() => setView('done')}>Done</button>
+    </div>
+  );
+  if (view === 'done') return <div className="animate-fade-in">{viewSwitch}<DoneView /></div>;
+
   return (
     <div className="animate-fade-in">
+      {viewSwitch}
       {/* ---- What is waiting ---- */}
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(160px, 1fr))', gap: '0.75rem', marginBottom: '1rem' }}>
         {KINDS.map((k) => (
@@ -259,5 +292,121 @@ export default function CompliancePanel({ bvn, address, face, docs, onBvn, onAdd
         })}
       </div>
     </div>
+  );
+}
+
+// ---------------- Done: every finished check ----------------
+
+type HistoryItem = {
+  id: string; kind: 'bvn' | 'face' | 'address' | 'doc' | 'guarantor' | 'rider'; userId: string;
+  user: { id: string; firstName: string | null; lastName: string | null; email: string | null; phone: string | null };
+  at: string; result: 'passed' | 'failed' | 'cancelled' | 'waiting'; label: string; detail: string | null; byStaff: boolean;
+};
+const HISTORY_ICON: Record<HistoryItem['kind'], ReactNode> = {
+  bvn: <Fingerprint size={14} />, face: <ScanFace size={14} />, address: <Home size={14} />, doc: <FileText size={14} />, guarantor: <Users size={14} />, rider: <Bike size={14} />,
+};
+const RESULT: Record<HistoryItem['result'], { text: string; badge: string }> = {
+  passed: { text: 'Passed', badge: 'badge-success' },
+  failed: { text: 'Failed', badge: 'badge-danger' },
+  cancelled: { text: 'Not finished', badge: 'badge-default' },
+  waiting: { text: 'Waiting', badge: 'badge-warning' },
+};
+
+function DoneView() {
+  const [days, setDays] = useState(30);
+  const [items, setItems] = useState<HistoryItem[] | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [q, setQ] = useState('');
+  const [result, setResult] = useState<HistoryItem['result'] | 'all'>('all');
+  const [open, setOpen] = useState<Set<string>>(new Set());
+
+  useEffect(() => {
+    fetch(`/api/admin/compliance/history?days=${days}`, { credentials: 'same-origin' })
+      .then(async (r) => { const d = await r.json(); if (!r.ok) throw new Error(d.error || 'Could not load.'); setItems(d.data); })
+      .catch((e) => setError(e.message));
+  }, [days]);
+
+  const needle = q.trim().toLowerCase();
+  const people = useMemo(() => {
+    const map = new Map<string, { userId: string; name: string; contact: string; latest: string; items: HistoryItem[] }>();
+    for (const i of items ?? []) {
+      if (result !== 'all' && i.result !== result) continue;
+      const name = `${i.user.firstName ?? ''} ${i.user.lastName ?? ''}`.trim() || 'Customer';
+      const contact = [i.user.email && !/@phone\.dandoev\./.test(i.user.email) ? i.user.email : null, i.user.phone].filter(Boolean).join(' · ');
+      if (needle && !name.toLowerCase().includes(needle) && !contact.toLowerCase().includes(needle)) continue;
+      const p = map.get(i.userId) ?? { userId: i.userId, name, contact, latest: i.at, items: [] };
+      p.items.push(i);
+      if (i.at > p.latest) p.latest = i.at;
+      map.set(i.userId, p);
+    }
+    return [...map.values()].sort((a, b) => b.latest.localeCompare(a.latest));
+  }, [items, result, needle]);
+  const count = (r: HistoryItem['result']) => (items ?? []).filter((i) => i.result === r).length;
+  const toggle = (id: string) => setOpen((s) => { const n = new Set(s); if (n.has(id)) n.delete(id); else n.add(id); return n; });
+
+  return (
+    <>
+      <div className="flex items-center" style={{ gap: '0.75rem', marginBottom: '1rem', flexWrap: 'wrap' }}>
+        <div style={{ position: 'relative', flex: '1 1 260px' }}>
+          <Search size={16} style={{ position: 'absolute', left: 12, top: '50%', transform: 'translateY(-50%)', color: 'var(--gray-400)' }} />
+          <input className="form-input" style={{ paddingLeft: 36 }} placeholder="Search by name, email or phone" value={q} onChange={(e) => setQ(e.target.value)} />
+        </div>
+        <select className="form-select" style={{ width: 'auto' }} value={days} onChange={(e) => { setItems(null); setError(null); setDays(Number(e.target.value)); }}>
+          <option value={7}>Last 7 days</option><option value={30}>Last 30 days</option><option value={90}>Last 90 days</option><option value={365}>Last year</option>
+        </select>
+        <div className="flex" style={{ gap: 6, flexWrap: 'wrap' }}>
+          <button className={`btn btn-sm ${result === 'all' ? 'btn-primary' : 'btn-outline'}`} onClick={() => setResult('all')}>All ({items?.length ?? 0})</button>
+          {(['passed', 'failed', 'cancelled', 'waiting'] as const).map((r) => (
+            <button key={r} className={`btn btn-sm ${result === r ? 'btn-primary' : 'btn-outline'}`} onClick={() => setResult(r)}>{RESULT[r].text} ({count(r)})</button>
+          ))}
+        </div>
+      </div>
+      <p style={{ fontSize: 'var(--text-xs)', color: 'var(--gray-500)', marginBottom: '0.75rem' }}>
+        Every check customers went through: BVN, face, address, documents, guarantor proofs and rider work. &quot;Not finished&quot; means the customer stopped (for example closed the face scan) or the link expired.
+      </p>
+
+      {error && <div className="badge badge-danger" style={{ padding: '0.75rem 1rem' }}>{error}</div>}
+      {!items && !error && <div style={{ color: 'var(--gray-500)' }}>Loading…</div>}
+      {items && people.length === 0 && <div className="card" style={{ padding: '2rem', textAlign: 'center', color: 'var(--gray-500)' }}>No checks for this period, search or filter.</div>}
+
+      <div className="flex flex-col" style={{ gap: '0.75rem' }}>
+        {people.map((p) => {
+          const isOpen = open.has(p.userId);
+          const tally = (['passed', 'failed', 'cancelled', 'waiting'] as const).map((r) => [r, p.items.filter((i) => i.result === r).length] as const).filter(([, n]) => n);
+          return (
+            <div key={p.userId} className="card card-elevated" style={{ padding: 0, overflow: 'hidden', borderRadius: 'var(--radius-xl)' }}>
+              <div role="button" tabIndex={0} onClick={() => toggle(p.userId)} onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); toggle(p.userId); } }}
+                className="flex items-center" style={{ gap: '0.9rem', padding: '1rem 1.25rem', cursor: 'pointer', flexWrap: 'wrap' }}>
+                {isOpen ? <ChevronDown size={18} color="var(--gray-500)" /> : <ChevronRight size={18} color="var(--gray-500)" />}
+                <UserAvatar userId={p.userId} name={p.name} size={40} />
+                <div style={{ flex: '1 1 200px', minWidth: 0 }}>
+                  <div style={{ fontWeight: 700 }}>{p.name}</div>
+                  <div style={{ fontSize: 'var(--text-xs)', color: 'var(--gray-500)' }}>{p.contact || '—'}</div>
+                </div>
+                <div className="flex" style={{ gap: 6, flexWrap: 'wrap' }}>
+                  {tally.map(([r, n]) => <span key={r} className={`badge ${RESULT[r].badge}`}>{n} {RESULT[r].text.toLowerCase()}</span>)}
+                </div>
+                <div style={{ fontSize: 'var(--text-xs)', color: 'var(--gray-500)', whiteSpace: 'nowrap' }}>last {when(new Date(p.latest).getTime())}</div>
+              </div>
+              {isOpen && (
+                <div style={{ borderTop: '1px solid var(--gray-100)' }}>
+                  {p.items.map((i) => (
+                    <div key={`${i.kind}:${i.id}`} className="flex items-center" style={{ gap: '0.75rem', padding: '0.6rem 1.25rem', borderBottom: '1px solid var(--gray-100)', flexWrap: 'wrap', fontSize: 'var(--text-sm)' }}>
+                      <span style={{ color: 'var(--gray-500)', display: 'flex' }}>{HISTORY_ICON[i.kind]}</span>
+                      <div style={{ flex: '1 1 240px' }}>
+                        <div style={{ fontWeight: 600 }}>{i.label}</div>
+                        {i.detail && <div style={{ fontSize: 'var(--text-xs)', color: 'var(--gray-500)' }}>{i.detail}</div>}
+                      </div>
+                      <span className={`badge ${RESULT[i.result].badge}`}>{RESULT[i.result].text}{i.byStaff ? ' · by staff' : ''}</span>
+                      <span style={{ fontSize: 'var(--text-xs)', color: 'var(--gray-400)', whiteSpace: 'nowrap' }}>{when(new Date(i.at).getTime())}</span>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          );
+        })}
+      </div>
+    </>
   );
 }

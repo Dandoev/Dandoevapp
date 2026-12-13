@@ -74,7 +74,12 @@ export const POST = withRoles(['super_admin', 'finance_admin', 'compliance_offic
 
   if (body.action === 'address') {
     if (!loan.guarantors.some((g) => g.id === body.guarantorId)) return NextResponse.json({ error: 'Guarantor not found' }, { status: 404 });
-    const g = await prisma.guarantor.update({ where: { id: body.guarantorId }, data: { addressProofStatus: body.status }, select: { fullName: true } });
+    const g = await prisma.guarantor.findUniqueOrThrow({ where: { id: body.guarantorId }, select: { fullName: true, addressProofUrl: true } });
+    // The same document is on every copy of this guarantor (one per application): decide them all.
+    await prisma.guarantor.updateMany({
+      where: g.addressProofUrl ? { OR: [{ id: body.guarantorId }, { addressProofUrl: g.addressProofUrl }] } : { id: body.guarantorId },
+      data: { addressProofStatus: body.status },
+    });
     await prisma.auditLog.create({
       data: { userId: ctx.user.sub, action: body.status === 'approved' ? 'guarantor_address_approved' : 'guarantor_address_rejected', resource: 'loan', resourceId: loanId, details: `${g.fullName}'s proof of address ${body.status === 'approved' ? 'checked and accepted' : 'not accepted'}.` },
     }).catch((error) => log.warn({ error }, 'Audit log failed'));

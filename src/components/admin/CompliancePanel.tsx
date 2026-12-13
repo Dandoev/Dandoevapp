@@ -11,13 +11,14 @@ import UserAvatar from './UserAvatar';
 // (BVN → face → address → documents), each with what didn't match and Approve / Reject.
 // ============================================================
 
-type Kind = 'bvn' | 'face' | 'address' | 'doc' | 'guarantor';
+type Kind = 'bvn' | 'face' | 'address' | 'doc' | 'guarantor' | 'rider';
 const KINDS: { kind: Kind; label: string; icon: ReactNode; why: string }[] = [
   { kind: 'bvn', label: 'BVN', icon: <Fingerprint size={15} />, why: "The code was right, but their details don't match the BVN record, or the BVN is watch-listed." },
   { kind: 'face', label: 'Face check', icon: <ScanFace size={15} />, why: "Borderline face match, or the NIMC name / date of birth doesn't match their profile or BVN. Compare the two photos." },
   { kind: 'address', label: 'Address', icon: <Home size={15} />, why: 'Mono only partly matched the address, or could not check it against the electricity meter.' },
   { kind: 'doc', label: 'Documents', icon: <FileText size={15} />, why: 'Uploaded documents waiting to be checked.' },
   { kind: 'guarantor', label: 'Guarantor proofs', icon: <Users size={15} />, why: "A guarantor's proof of address: check the name and address on it match what they typed." },
+  { kind: 'rider', label: 'Rider work', icon: <Bike size={15} />, why: 'Proof the customer rides for a delivery or ride-hailing platform: check the name, photo and recent activity.' },
 ];
 
 interface Props {
@@ -28,6 +29,9 @@ interface Props {
   /** Guarantors' proofs of address waiting for a check. */
   guarantorProofs: any[];
   onGuarantorProof: (g: { id: string; loanId: string | null }, status: 'approved' | 'rejected') => void;
+  /** Rider work verifications waiting for review (same as Rider Verification → Waiting for review). */
+  riders: any[];
+  onRider: (id: string, body: Record<string, string>) => void;
   onBvn: (id: string, action: 'approve' | 'reject', notes?: string) => void;
   onAddress: (id: string, action: 'approve' | 'reject', notes?: string) => void;
   onFace: (id: string, action: 'approve' | 'reject', notes?: string) => void;
@@ -69,7 +73,7 @@ function Actions({ onApprove, onReject, approveLabel = 'Approve', confirmText }:
   );
 }
 
-export default function CompliancePanel({ bvn, address, face, docs, guarantorProofs, onGuarantorProof, onBvn, onAddress, onFace, onDocsChanged }: Props) {
+export default function CompliancePanel({ bvn, address, face, docs, guarantorProofs, onGuarantorProof, riders, onRider, onBvn, onAddress, onFace, onDocsChanged }: Props) {
   const [view, setView] = useState<'waiting' | 'done'>('waiting');
   const [filter, setFilter] = useState<Kind | 'all'>('all');
   const [q, setQ] = useState('');
@@ -93,14 +97,15 @@ export default function CompliancePanel({ bvn, address, face, docs, guarantorPro
     for (const a of address) add(a.userId ?? a.user?.id, nameOf(a.user), contactOf(a.user), 'address', dateOf(a.createdAt), a);
     for (const d of docs) add(d.userId ?? d.user?.id, nameOf(d.user), contactOf(d.user), 'doc', dateOf(d.uploadedAt, d.createdAt), d);
     for (const g of guarantorProofs) add(g.userId, nameOf(g.user), contactOf(g.user), 'guarantor', dateOf(g.respondedAt), g);
-    const order: Kind[] = ['bvn', 'face', 'address', 'doc', 'guarantor'];
+    for (const r of riders) add(r.customer?.id, r.customer?.name ?? '', contactOf(r.customer), 'rider', dateOf(r.createdAt), r);
+    const order: Kind[] = ['bvn', 'face', 'address', 'doc', 'guarantor', 'rider'];
     for (const p of map.values()) p.items.sort((a, b) => order.indexOf(a.kind) - order.indexOf(b.kind) || a.at - b.at);
     // Waiting longest first.
     return [...map.values()].sort((a, b) => a.oldest - b.oldest);
-  }, [bvn, address, face, docs, guarantorProofs]);
+  }, [bvn, address, face, docs, guarantorProofs, riders]);
 
-  const counts: Record<Kind, number> = { bvn: bvn.length, face: face.length, address: address.length, doc: docs.length, guarantor: guarantorProofs.length };
-  const total = bvn.length + face.length + address.length + docs.length + guarantorProofs.length;
+  const counts: Record<Kind, number> = { bvn: bvn.length, face: face.length, address: address.length, doc: docs.length, guarantor: guarantorProofs.length, rider: riders.length };
+  const total = bvn.length + face.length + address.length + docs.length + guarantorProofs.length + riders.length;
   const needle = q.trim().toLowerCase();
   const shown = people.filter((p) =>
     (filter === 'all' || p.items.some((i) => i.kind === filter)) &&
@@ -115,6 +120,45 @@ export default function CompliancePanel({ bvn, address, face, docs, guarantorPro
   };
 
   const renderItem = (kind: Kind, x: any, personName: string) => {
+    if (kind === 'rider') {
+      const shots: [string, string | null][] = [
+        ['Dashboard work activity', x.evidence?.activityScreenshotUrl ?? null],
+        ...(x.evidence?.profileScreenshotUrl ? [['Profile screenshot', x.evidence.profileScreenshotUrl] as [string, string]] : []),
+        ['Customer selfie (KYC)', x.customer?.selfieUrl ?? null],
+      ];
+      return (
+        <div style={{ flex: 1, minWidth: 260 }}>
+          <Field label="Platform"><strong>{x.platform?.name}</strong></Field>
+          <Field label={x.platform?.riderIdLabel || 'Rider ID'}><strong>{x.riderIdOnPlatform || '—'}</strong></Field>
+          <Field label="Platform phone"><strong>{x.platformPhone || '—'}</strong></Field>
+          <Field label="Started working"><strong>{x.startedWorkingAt ? new Date(x.startedWorkingAt).toLocaleDateString('en-GB', { month: 'long', year: 'numeric', timeZone: 'UTC' }) : 'Not given'}</strong></Field>
+          <Field label="Name on BVN"><strong>{x.customer?.bvnName || (x.customer?.bvnVerified ? 'Verified' : 'Not verified yet')}</strong></Field>
+          {x.flags?.length ? <Field label="Flags">{x.flags.map((f: string) => <Mismatch key={f}>{f}</Mismatch>)}</Field> : null}
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(150px, 1fr))', gap: '0.75rem', margin: '0.75rem 0' }}>
+            {shots.map(([label, url]) => (
+              <div key={label}>
+                <div style={{ fontSize: 'var(--text-xs)', color: 'var(--gray-500)', marginBottom: '0.25rem' }}>{label}</div>
+                {url
+                  ? <a href={url} target="_blank" rel="noreferrer"><img src={url} alt={label} style={{ width: '100%', height: 180, objectFit: 'contain', background: 'var(--gray-100)', borderRadius: 'var(--radius-lg)' }} /></a>
+                  : <div style={{ height: 180, display: 'grid', placeItems: 'center', background: 'var(--gray-100)', borderRadius: 'var(--radius-lg)', fontSize: 'var(--text-xs)', color: 'var(--gray-400)', padding: '0 0.75rem', textAlign: 'center' }}>{label === 'Customer selfie (KYC)' ? 'No selfie yet' : 'Could not load this file'}</div>}
+              </div>
+            ))}
+            {x.evidence?.recordingUrl && (
+              <div>
+                <div style={{ fontSize: 'var(--text-xs)', color: 'var(--gray-500)', marginBottom: '0.25rem' }}>Screen recording</div>
+                <video src={x.evidence.recordingUrl} controls style={{ width: '100%', height: 180, background: '#000', borderRadius: 'var(--radius-lg)' }} />
+              </div>
+            )}
+          </div>
+          <div style={{ fontSize: 'var(--text-xs)', color: 'var(--gray-500)', marginBottom: '0.75rem' }}>Check: name matches the BVN, photo matches the selfie, activity is from the last 30 days, and screenshots don&apos;t look edited.</div>
+          <div className="flex gap-2" style={{ flexWrap: 'wrap' }}>
+            <button className="btn btn-success btn-sm" onClick={() => { if (confirm(`Confirm ${personName} rides for ${x.platform?.name}?`)) onRider(x.id, { action: 'approve' }); }}>Approve</button>
+            <button className="btn btn-ghost btn-sm" onClick={() => { const reason = prompt('What should the rider send instead? (shown to the rider)', 'Please send screenshots from this week that clearly show your full name.'); if (reason) onRider(x.id, { action: 'request_info', reason }); }}>Ask for more</button>
+            <button className="btn btn-danger btn-sm" onClick={() => { const reason = prompt('Reason for rejecting (shown to the rider):'); if (reason) onRider(x.id, { action: 'reject', reason }); }}>Reject</button>
+          </div>
+        </div>
+      );
+    }
     if (kind === 'bvn') return (
       <>
         <div style={{ flex: 1, minWidth: 260 }}>

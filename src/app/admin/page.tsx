@@ -14,6 +14,7 @@ import InvoiceSettingsPanel from '@/components/admin/InvoiceSettingsPanel';
 import RecordsPanel from '@/components/admin/RecordsPanel';
 import MoneyPanel from '@/components/admin/MoneyPanel';
 import WalletDrawer from '@/components/admin/WalletDrawer';
+import { PaymentCalendarDrawer } from '@/components/admin/PaymentCalendar';
 import MonoAccountsPanel from '@/components/admin/MonoAccountsPanel';
 import MonoProfile from '@/components/admin/MonoProfile';
 import UserAvatar from '@/components/admin/UserAvatar';
@@ -87,6 +88,7 @@ export default function AdminDashboard() {
     const [accountAction, setAccountAction] = useState<{ userId: string; action: 'reset_kyc' | 'delete' } | null>(null);
     const [monoUser, setMonoUser] = useState<{ id: string; name: string } | null>(null);
     const [walletUser, setWalletUser] = useState<{ id: string; name: string } | null>(null);
+    const [calendarUser, setCalendarUser] = useState<{ id: string; name: string } | null>(null);
     // Dashboard → Recent Activity: rows shown ("View more" adds 20).
     const [activityShown, setActivityShown] = useState(10);
     const visibleLoans = (() => {
@@ -262,7 +264,7 @@ export default function AdminDashboard() {
         if (activeTab === 'riders') { fetchRiderQueue(riderStatus); fetchRiderPlatforms(); }
         if (activeTab === 'integrations') fetchIntegrations();
         if (activeTab === 'sales') { fetchPendingSales(); fetchBikeUnits(); searchReceipts(''); }
-        if (activeTab === 'compliance') { fetchAddressReviews(); fetchGuarantorProofs(); }
+        if (activeTab === 'compliance') { fetchAddressReviews(); fetchGuarantorProofs(); fetchRiderPending(); }
         if (activeTab === 'users') fetchSignInEvents(flaggedOnly);
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [activeTab, flaggedOnly, riderStatus]);
@@ -404,6 +406,20 @@ export default function AdminDashboard() {
             const r = await fetch('/api/admin/compliance/guarantor-proofs');
             if (r.ok) setGuarantorProofs((await r.json()).data);
         } catch (e) {}
+    };
+
+    // Rider work waiting for review, also shown in Compliance (deleted accounts left out).
+    const [riderPending, setRiderPending] = useState<any[]>([]);
+    const fetchRiderPending = async () => {
+        try {
+            const r = await fetch('/api/admin/rider-verifications?status=pending');
+            if (r.ok) setRiderPending(((await r.json()).data as any[]).filter((v) => !String(v.customer?.email ?? '').endsWith('@deleted.invalid')));
+        } catch (e) {}
+    };
+    const reviewRiderFromCompliance = async (id: string, body: Record<string, string>) => {
+        const res = await fetch(`/api/admin/rider-verifications/${id}`, { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+        if (!res.ok) alert((await res.json().catch(() => ({}))).error || 'Action failed');
+        fetchRiderPending();
     };
 
     const decideGuarantorProof = async (g: { id: string; loanId: string | null }, status: 'approved' | 'rejected') => {
@@ -591,6 +607,7 @@ export default function AdminDashboard() {
         fetchBvnReviews();
         fetchSmileReviews();
         fetchGuarantorProofs();
+        fetchRiderPending();
         fetchDeletionRequests();
         fetchAuditLogs();
     }, []);
@@ -883,6 +900,7 @@ export default function AdminDashboard() {
                     </div>
                 )}
                 {walletUser && <WalletDrawer userId={walletUser.id} name={walletUser.name} onClose={() => setWalletUser(null)} />}
+                {calendarUser && <PaymentCalendarDrawer userId={calendarUser.id} name={calendarUser.name} onClose={() => setCalendarUser(null)} />}
                 {accountAction && (
                     <AccountActionModal userId={accountAction.userId} action={accountAction.action} onClose={() => setAccountAction(null)}
                         onDone={async () => {
@@ -1357,6 +1375,7 @@ export default function AdminDashboard() {
                                                     <div className="flex" style={{ gap: 4 }}>
                                                         {staff.role === 'super_admin' && <button className="btn btn-ghost btn-sm" style={{ fontSize: 'var(--text-xs)' }} onClick={() => setMonoUser({ id: u.id, name: `${u.firstName} ${u.lastName}`.trim() })}>Mono data</button>}
                                                         <button className="btn btn-ghost btn-sm" style={{ fontSize: 'var(--text-xs)' }} onClick={() => setWalletUser({ id: u.id, name: `${u.firstName} ${u.lastName}`.trim() })}>Wallet</button>
+                                                        <button className="btn btn-ghost btn-sm" style={{ fontSize: 'var(--text-xs)' }} onClick={() => setCalendarUser({ id: u.id, name: `${u.firstName} ${u.lastName}`.trim() })}>Payments</button>
                                                         <button className="btn btn-ghost btn-sm" style={{ fontSize: 'var(--text-xs)' }} onClick={() => setAccountAction({ userId: u.id, action: 'reset_kyc' })}>Reset KYC</button>
                                                         <button className="btn btn-ghost btn-sm" style={{ fontSize: 'var(--text-xs)', color: 'var(--danger)' }} onClick={() => setAccountAction({ userId: u.id, action: 'delete' })}>Delete</button>
                                                     </div>
@@ -1448,6 +1467,7 @@ export default function AdminDashboard() {
                     <CompliancePanel
                         bvn={bvnReviews} address={addressReviews} face={smileReviews} docs={kycDocs}
                         guarantorProofs={guarantorProofs} onGuarantorProof={decideGuarantorProof}
+                        riders={riderPending} onRider={reviewRiderFromCompliance}
                         onBvn={reviewBvn} onAddress={actOnAddress} onFace={reviewSmile} onDocsChanged={fetchKycDocs} />
                 )}
 

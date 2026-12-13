@@ -1,3 +1,4 @@
+import { createHash } from 'crypto';
 import { createClient, type SupabaseClient, type SupabaseClientOptions } from '@supabase/supabase-js';
 
 /** A key that only has public (anon / publishable) access: these can't bypass row-level security. */
@@ -66,14 +67,14 @@ export const supabaseAdmin = createLazyClient('SUPABASE_SERVICE_ROLE_KEY', {
 });
 
 /** What kind of key a value is, and which project it is for (nothing secret). */
-function describeKey(key: string): { kind: string; project: string | null } {
+function describeKey(key: string): { kind: string; project: string | null; issued?: string } {
   if (!key) return { kind: 'not set', project: null };
   if (key.startsWith('sb_secret_')) return { kind: 'secret (sb_secret_…): correct for the server', project: null };
   if (key.startsWith('sb_publishable_')) return { kind: 'publishable (sb_publishable_…): PUBLIC key, wrong here', project: null };
   try {
     const p = JSON.parse(Buffer.from(key.split('.')[1] ?? '', 'base64url').toString('utf8'));
     const kind = p.role === 'service_role' ? 'service_role: correct for the server' : p.role === 'anon' ? 'anon: PUBLIC key, wrong here' : `role "${p.role}"`;
-    return { kind, project: typeof p.ref === 'string' ? p.ref : null };
+    return { kind, project: typeof p.ref === 'string' ? p.ref : null, issued: typeof p.iat === 'number' ? new Date(p.iat * 1000).toISOString().slice(0, 10) : undefined };
   } catch {
     return { kind: 'not a Supabase key (check for quotes or extra characters)', project: null };
   }
@@ -89,6 +90,10 @@ export function describeServerKeys() {
     return {
       setting: name,
       kind: d.kind,
+      issued: d.issued ?? null,
+      // First characters of a one-way hash: shows whether two places hold the same key, reveals nothing.
+      fingerprint: raw.trim() ? createHash('sha256').update(raw.trim()).digest('hex').slice(0, 12) : null,
+      length: raw.trim().length,
       sameProjectAsUrl: d.project && urlProject ? d.project === urlProject : null,
       hasQuotesOrSpaces: raw !== raw.trim() || /^["']|["']$/.test(raw.trim()),
     };

@@ -27,7 +27,7 @@ export default function KycGuarantorsScreen() {
   const bike = params?.bike;
   const inApply = !!params?.apply && !!bike;
   const title = inApply ? 'Guarantors' : 'KYC · Guarantors';
-  const dots = inApply ? <StepBar total={4} current={3} /> : null;
+  const dots = inApply ? <StepBar total={3} current={2} /> : null;
   const carryOn = () => {
     if (inApply && bike) { markReadyForReview(bike.id); nav.back(); } // back to the application's review
     else advanceKyc(nav.replace, bike);

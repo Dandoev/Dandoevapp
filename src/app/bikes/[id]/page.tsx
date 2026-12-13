@@ -6,7 +6,7 @@ import { useParams, useRouter } from 'next/navigation';
 import { useCatalogueBike, rememberSelectedBike } from '@/lib/catalogue';
 import { formatNaira, calculateDownPayment } from '@/lib/utils';
 import { APP_NAME } from '@/lib/constants';
-import { quotePlan, perPaymentLabel, frequencyOf } from '@/lib/loan-terms';
+import { quotePlan, perPaymentLabel, frequencyOf, allowedFrequencies, defaultFrequency, restDayNote } from '@/lib/loan-terms';
 import { useLoanTerms } from '@/lib/use-loan-terms';
 import { DEFAULT_SAVINGS_PLANS, quoteSavingsPlan, type SavingsSelection } from '@/lib/savings-plans';
 import SavingsPlanSheet from '@/components/bnpl/SavingsPlanSheet';
@@ -21,6 +21,9 @@ export default function BikeDetailPage() {
     const { terms } = useLoanTerms();
     const [chosenTenure, setSelectedTenure] = useState<number | null>(null);
     const selectedTenure = chosenTenure && terms.tenureOptions.includes(chosenTenure) ? chosenTenure : terms.defaultTenure;
+    const [chosenFrequency, setChosenFrequency] = useState<number | null>(null);
+    const frequencies = allowedFrequencies(terms);
+    const repaymentIntervalDays = chosenFrequency && frequencies.includes(chosenFrequency) ? chosenFrequency : defaultFrequency(terms);
     const [paymentChoice, setPaymentChoice] = useState<'buy' | 'bnpl'>('bnpl');
     const [checkingKyc, setCheckingKyc] = useState(false);
     const [savingsPlan, setSavingsPlan] = useState<SavingsSelection>({ type: 'none' });
@@ -33,7 +36,7 @@ export default function BikeDetailPage() {
         rememberSelectedBike(bike.id);
         try {
             const saved = JSON.parse(sessionStorage.getItem('bnpl_data') || '{}');
-            sessionStorage.setItem('bnpl_data', JSON.stringify({ ...saved, selectedTenure, savingsPlan }));
+            sessionStorage.setItem('bnpl_data', JSON.stringify({ ...saved, selectedTenure, selectedFrequency: repaymentIntervalDays, savingsPlan }));
         } catch {}
         setCheckingKyc(true);
         try {
@@ -79,7 +82,7 @@ export default function BikeDetailPage() {
     const { installmentAmount, numberOfInstallments, totalInterest, totalRepayable, healthInsuranceFee, processingFee, totalSavings } = quotePlan(
         loanAmount,
         selectedTenure,
-        { ...terms, savingsPerDay: savingsQuote.equivalentDailyRate }
+        { ...terms, repaymentIntervalDays, savingsPerDay: savingsQuote.equivalentDailyRate }
     );
 
     return (
@@ -251,10 +254,10 @@ export default function BikeDetailPage() {
                                 <div>
                                     <div className="flex items-baseline gap-2" style={{ marginBottom: '0.5rem' }}>
                                         <span style={{ fontSize: 'var(--text-3xl)', fontWeight: 800, color: 'var(--primary)' }}>{formatNaira(installmentAmount)}</span>
-                                        <span style={{ color: 'var(--gray-500)', fontSize: 'var(--text-sm)' }}>{perPaymentLabel(terms.repaymentIntervalDays)}</span>
+                                        <span style={{ color: 'var(--gray-500)', fontSize: 'var(--text-sm)' }}>{perPaymentLabel(repaymentIntervalDays)}</span>
                                     </div>
                                     <div style={{ fontSize: 'var(--text-xs)', color: 'var(--gray-500)', marginBottom: '1rem' }}>
-                                        {numberOfInstallments} {frequencyOf(terms.repaymentIntervalDays).noun} payments over {selectedTenure} months
+                                        {numberOfInstallments} {frequencyOf(repaymentIntervalDays).noun} payments over {selectedTenure} months{restDayNote(repaymentIntervalDays, terms.dailyRestDay) ? ` (${restDayNote(repaymentIntervalDays, terms.dailyRestDay)})` : ''}
                                     </div>
 
                                     {/* Tenure selector */}
@@ -275,6 +278,26 @@ export default function BikeDetailPage() {
                                             ))}
                                         </div>
                                     </div>
+{/* How often to pay (the admin chooses which are offered) */}
+                                    {frequencies.length > 1 && (
+                                        <div style={{ marginBottom: '1rem' }}>
+                                            <p style={{ fontSize: 'var(--text-xs)', fontWeight: 500, marginBottom: '0.375rem', color: 'var(--gray-600)' }}>How often do you want to pay?</p>
+                                            <div className="flex gap-2 flex-wrap">
+                                                {frequencies.map(d => (
+                                                    <button key={d} onClick={() => setChosenFrequency(d)}
+                                                        style={{
+                                                            padding: '0.375rem 0.75rem', borderRadius: 'var(--radius-full)',
+                                                            border: repaymentIntervalDays === d ? '2px solid var(--primary)' : '2px solid var(--gray-300)',
+                                                            background: repaymentIntervalDays === d ? 'var(--primary)' : 'transparent',
+                                                            color: repaymentIntervalDays === d ? 'var(--white)' : 'var(--gray-700)',
+                                                            fontWeight: 600, fontSize: 'var(--text-xs)', cursor: 'pointer',
+                                                        }}>
+                                                        {frequencyOf(d).label}
+                                                    </button>
+                                                ))}
+                                            </div>
+                                        </div>
+                                    )}
                                     {/* Breakdown */}
                                     <div style={{ fontSize: 'var(--text-sm)', display: 'flex', flexDirection: 'column', gap: '0.375rem' }}>
                                         <div className="flex justify-between"><span style={{ color: 'var(--gray-500)' }}>Bike Price</span><span style={{ fontWeight: 600 }}>{formatNaira(bike.price)}</span></div>

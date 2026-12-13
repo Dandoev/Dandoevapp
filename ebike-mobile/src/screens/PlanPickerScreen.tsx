@@ -8,8 +8,9 @@ import { Button, Card, Hairline, Note, Pad, Row, Screen, StepBar, STROKE, T, Top
 import { SavingsPlanSheet } from '../components/SavingsPlanSheet';
 import { font, useTheme } from '../theme';
 import { useNav, useParams } from '../navigation';
-import { BNPL, everyLabel, quotePlan, quoteSavingsPlan, recommendedTenure, type SavingsSelection } from '../lib/bnpl';
-import { kycTenure } from '../lib/kycBike';
+import { BNPL, everyLabel, quotePlan, quoteSavingsPlan, recommendedTenure, usableFrequency, type SavingsSelection } from '../lib/bnpl';
+import { kycFrequency, kycTenure } from '../lib/kycBike';
+const pickedFrequency = () => usableFrequency(kycFrequency());
 import { naira } from '../lib/format';
 
 /** 3.8 Choose a plan — every fee is shown before the total, with optional savings plans in a bottom sheet. */
@@ -30,8 +31,8 @@ export default function PlanPickerScreen() {
 
   // In the application: bank (done) → this plan → guarantors (last) → review.
   const next = async () => {
-    choosePlan(bike.id, { tenure, savingsPlan });
-    if (!fromApply) { nav.push('Apply', { bike, tenure, savingsPlan }); return; }
+    choosePlan(bike.id, { tenure, savingsPlan, repaymentIntervalDays: pickedFrequency() });
+    if (!fromApply) { nav.push('Apply', { bike, tenure, savingsPlan, repaymentIntervalDays: pickedFrequency() }); return; }
     setBusy(true);
     const k = await api<{ data: KycProgress }>('/api/kyc/status').then(r => r.data).catch(() => null);
     setBusy(false);
@@ -45,7 +46,7 @@ export default function PlanPickerScreen() {
   };
 
   const sq = quoteSavingsPlan(savingsPlan, tenure);
-  const q = quotePlan(price, tenure, BNPL.interestRate, sq.equivalentDailyRate);
+  const q = quotePlan(price, tenure, BNPL.interestRate, sq.equivalentDailyRate, pickedFrequency());
 
   return (
     <Screen
@@ -65,7 +66,7 @@ export default function PlanPickerScreen() {
                   backgroundColor: on ? c.tint : c.surface, borderWidth: on ? 1.5 : 1, borderColor: on ? c.brandOnSurface : c.line2 }}>
                 <Text style={{ fontFamily: font.semibold, fontSize: 15, color: on ? c.brandOnSurface : c.ink }}>{t} months</Text>
                 <Text style={{ fontFamily: font.regular, fontSize: 12, marginTop: 2, color: on ? c.brandOnSurface : c.ink2, fontVariant: ['tabular-nums'] }}>
-                  {naira(quotePlan(price, t, BNPL.interestRate, tSq.equivalentDailyRate).installmentAmount)}
+                  {naira(quotePlan(price, t, BNPL.interestRate, tSq.equivalentDailyRate, pickedFrequency()).installmentAmount)}
                 </Text>
                 {t === recommended ? (
                   <Text style={{ fontFamily: font.semibold, fontSize: 11, marginTop: 3, color: c.brandOnSurface }}>Recommended</Text>
@@ -78,7 +79,7 @@ export default function PlanPickerScreen() {
         <View style={{ alignItems: 'center', marginTop: 26 }}>
           <T v="caption">You'll pay</T>
           <T v="amount" style={{ marginTop: 2 }}>{naira(q.installmentAmount)}</T>
-          <T v="caption">{everyLabel()} · {q.numberOfInstallments} payments</T>
+          <T v="caption">{everyLabel(pickedFrequency())} · {q.numberOfInstallments} payments</T>
           <T v="caption" style={{ marginTop: 4 }}>First payment on the day you receive your bike</T>
         </View>
 

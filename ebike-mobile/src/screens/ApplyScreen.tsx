@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { clearDrafts, useDraft } from '../lib/resume';
-import { ActivityIndicator, Alert, KeyboardAvoidingView, Platform, Text, View } from 'react-native';
+import { ActivityIndicator, Alert, KeyboardAvoidingView, Platform, Pressable, Text, View } from 'react-native';
 import { Check, ChevronRight, CircleCheck, Fingerprint, UserPen, Landmark, PiggyBank, ShieldCheck, Users, Zap } from 'lucide-react-native';
 import {
   BikeImage, Button, Card, Cell, Checkbox, Field, Group, Hairline, Note, Pad, Row, Screen, StatusHeader, StepBar, T, TopBar,
@@ -13,9 +13,9 @@ import { missingDetails } from '../lib/profileCheck';
 import { isKycDone, nextScreenFor } from '../lib/kycLimits';
 import type { KycProgress, Me } from '../lib/types';
 import { captureLocationOnce } from '../lib/location';
-import { BNPL, everyLabel, quotePlan, quoteSavingsPlan, recommendedTenure, type SavingsSelection } from '../lib/bnpl';
+import { BNPL, allowedFrequencies, everyLabel, frequencyTitle, perLabel, quotePlan, quoteSavingsPlan, restDayNote, recommendedTenure, usableFrequency, type SavingsSelection } from '../lib/bnpl';
 import { chosenPlan, choosePlan, takeReadyForReview, type ChosenPlan } from '../lib/applyFlow';
-import { kycTenure } from '../lib/kycBike';
+import { kycFrequency, kycTenure } from '../lib/kycBike';
 import { SavingsPlanSheet } from '../components/SavingsPlanSheet';
 import { naira } from '../lib/format';
 import { Select } from '../components/Select';
@@ -24,6 +24,7 @@ type Bank = { name: string; code: string };
 type Finance = { method: '' | 'mono' | 'manual'; bankName: string; bankCode: string; bankAccountNumber: string; bankAccountName: string };
 // Guarantors are added once in KYC (step 6) and copied onto the application by the server.
 const STEP_TITLES = ['Bank account', 'Review & submit'];
+// Bank (1) → guarantors (2, their own screen) → review (3). The plan was chosen on the bike page.
 
 type Gate = 'loading' | 'ok' | 'kyc' | 'profile';
 
@@ -35,22 +36,26 @@ type Gate = 'loading' | 'ok' | 'kyc' | 'profile';
  */
 export default function ApplyScreen() {
   const nav = useNav();
-  const { bike, tenure: tenureParam, savingsPlan: savingsParam } = useParams<'Apply'>();
-  // The order: bank (here) → Choose a plan → guarantors (last) → review (here).
-  // The plan comes back from "Choose a plan"; the bike page's pick is the starting point.
+  const { bike, tenure: tenureParam, repaymentIntervalDays: frequencyParam, savingsPlan: savingsParam } = useParams<'Apply'>();
+  // The order: bank (here) → guarantors (last) → review (here). Months and how often to pay
+  // were chosen on the bike page; they can be changed on the review.
   const [plan, setPlan] = useState<ChosenPlan>(() => {
     const saved = chosenPlan(bike.id);
-    if (saved && BNPL.tenureOptions.includes(saved.tenure)) return saved;
+    const pickedFrequency = frequencyParam ?? kycFrequency();
+    if (saved && BNPL.tenureOptions.includes(saved.tenure)) return { ...saved, repaymentIntervalDays: saved.repaymentIntervalDays ?? pickedFrequency };
     const t = tenureParam ?? kycTenure();
-    return { tenure: t && BNPL.tenureOptions.includes(t) ? t : recommendedTenure(), savingsPlan: savingsParam ?? { type: 'none' } };
+    return { tenure: t && BNPL.tenureOptions.includes(t) ? t : recommendedTenure(), savingsPlan: savingsParam ?? { type: 'none' }, repaymentIntervalDays: pickedFrequency };
   });
   const tenure = plan.tenure;
   const savingsPlan = plan.savingsPlan;
+  // A frequency the admin has since switched off falls back to the default.
+  const frequency = usableFrequency(plan.repaymentIntervalDays);
+  const updatePlan = (p: Partial<ChosenPlan>) => { const np = { ...plan, ...p }; setPlan(np); choosePlan(bike.id, np); };
   // Optional savings: the rider can still add, change or remove it on the review.
-  const setSavingsPlan = (sp: SavingsSelection) => { const p = { ...plan, savingsPlan: sp }; setPlan(p); choosePlan(bike.id, p); };
+  const setSavingsPlan = (sp: SavingsSelection) => updatePlan({ savingsPlan: sp });
   const [savingsOpen, setSavingsOpen] = useState(false);
   const sq = quoteSavingsPlan(savingsPlan, tenure);
-  const quote = quotePlan(Number(bike.price), tenure, BNPL.interestRate, sq.equivalentDailyRate);
+  const quote = quotePlan(Number(bike.price), tenure, BNPL.interestRate, sq.equivalentDailyRate, frequency);
   // The whole form is kept if the phone closes the app in the background (one draft per bike).
   const d = `apply.${bike.id}`;
   const [step, setStep] = useDraft(`${d}.step`, 0);
@@ -108,8 +113,14 @@ export default function ApplyScreen() {
     return Object.keys(e).length === 0;
   };
 
-  // Bank done → choose the plan (then the guarantors, then back here on the review).
-  const next = () => { if (validate(step)) nav.push('PlanPicker', { bike, tenure, fromApply: true }); };
+  // Bank done → the guarantors (unless they're already added) → back here on the review.
+  const next = () => {
+    if (!validate(step)) return;
+    choosePlan(bike.id, { ...plan, repaymentIntervalDays: frequency });
+    const g = kyc?.guarantors?.state;
+    if (g === 'pending' || g === 'verified') setStep(1);
+    else nav.push('KycGuarantors', { bike, apply: true });
+  };
   const back = () => (step === 0 ? nav.back() : setStep(step - 1));
 
   const submit = async () => {
@@ -131,6 +142,7 @@ export default function ApplyScreen() {
           interestRate: BNPL.interestRate,
           serviceFee: BNPL.processingFee,
           tenure,
+          repaymentIntervalDays: frequency,
           monthlyRepayment: quote.installmentAmount,
           totalRepayable: quote.totalRepayable,
           ...(manual ? { bankName: f.bankName.trim(), bankAccountNumber: f.bankAccountNumber, bankAccountName: f.bankAccountName.trim() } : {}),
@@ -184,12 +196,13 @@ export default function ApplyScreen() {
         footer={step < 1 ? <Button title="Continue" onPress={next} /> : <Button title="Submit application" onPress={submit} loading={submitting} disabled={!consent} />}
       >
         <Pad>
-          <StepBar total={4} current={step === 0 ? 1 : 4} />
+          <StepBar total={3} current={step === 0 ? 1 : 3} />
           {step === 0 ? <Financial f={f} setF={setF} errors={errors} savedBank={savedBank} /> : null}
           {step === 1 ? (
             <Review bike={bike} quote={quote} sq={sq} onSavings={() => setSavingsOpen(true)} f={f} kyc={kyc} savedBank={savedBank} consent={consent} setConsent={setConsent}
               shareLocation={shareLocation} setShareLocation={setShareLocation} edit={setStep}
-              changePlan={() => nav.push('PlanPicker', { bike, tenure, fromApply: true })}
+              price={Number(bike.price)} tenure={tenure} frequency={frequency} savingsRate={sq.equivalentDailyRate}
+              onPlan={(t: number, d: number) => updatePlan({ tenure: t, repaymentIntervalDays: d })}
               addGuarantors={() => nav.push('KycGuarantors', { bike, apply: true })} />
           ) : null}
         </Pad>
@@ -285,8 +298,9 @@ function Financial({ f, setF, errors, savedBank }: { f: Finance; setF: (v: Finan
   );
 }
 
-function Review({ bike, quote, sq, onSavings, changePlan, addGuarantors, f, kyc, savedBank, consent, setConsent, shareLocation, setShareLocation, edit }: any) {
+function Review({ bike, quote, sq, onSavings, price, tenure, frequency, savingsRate, onPlan, addGuarantors, f, kyc, savedBank, consent, setConsent, shareLocation, setShareLocation, edit }: any) {
   const c = useTheme();
+  const [changing, setChanging] = useState(false);
   const editLink = (s: number) => <Text onPress={() => edit(s)} style={{ fontFamily: font.semibold, fontSize: 14, color: c.brandOnSurface }}>Edit</Text>;
   const done = <Check size={18} color={c.pos} strokeWidth={2.2} />;
   const bank = savedBank ?? (f.method === 'mono' ? 'Connect with Mono after you submit' : `${f.bankName} ••${f.bankAccountNumber.slice(-3)}`);
@@ -297,10 +311,11 @@ function Review({ bike, quote, sq, onSavings, changePlan, addGuarantors, f, kyc,
           <BikeImage uri={bike.images?.[0]} height={52} radius={12} style={{ width: 64 }} />
           <View style={{ flex: 1 }}>
             <T v="headline">{bike.name}</T>
-            <T v="caption" tabular>{naira(quote.installmentAmount)} {everyLabel()} · {quote.tenure} months</T>
+            <T v="caption" tabular>{naira(quote.installmentAmount)} {everyLabel(frequency)} · {quote.tenure} months</T>
           </View>
-          {changePlan ? <Text onPress={changePlan} style={{ fontFamily: font.semibold, fontSize: 14, color: c.brandOnSurface }}>Change</Text> : null}
+          <Text onPress={() => setChanging(!changing)} style={{ fontFamily: font.semibold, fontSize: 14, color: c.brandOnSurface }}>{changing ? 'Done' : 'Change'}</Text>
         </View>
+        {changing ? <PlanChoice price={price} tenure={tenure} frequency={frequency} savingsRate={savingsRate} onPlan={onPlan} /> : null}
         <Hairline style={{ marginTop: 14, marginBottom: 4 }} />
         <Row label={bike.name} value={naira(Number(bike.price))} />
         <Row label="Down payment" value={naira(0)} />
@@ -313,7 +328,7 @@ function Review({ bike, quote, sq, onSavings, changePlan, addGuarantors, f, kyc,
         />
         <Hairline />
         <Row label="Total repayable" value={naira(quote.totalRepayable)} bold />
-        <T v="caption" style={{ marginTop: 4, marginBottom: 8 }}>{quote.numberOfInstallments} payments of {naira(quote.installmentAmount)} {everyLabel()} · first payment on the day you receive your bike</T>
+        <T v="caption" style={{ marginTop: 4, marginBottom: 8 }}>{quote.numberOfInstallments} payments of {naira(quote.installmentAmount)} {everyLabel(frequency)}{restDayNote(frequency) ? ` (${restDayNote(frequency)})` : ''} · first payment on the day you receive your bike</T>
       </Card>
       <Card onPress={onSavings} style={{ marginTop: 12, padding: 16, flexDirection: 'row', alignItems: 'center', gap: 12, borderWidth: 1, borderColor: sq.type !== 'none' ? c.brandOnSurface : c.line }}>
         <View style={{ width: 40, height: 40, borderRadius: 12, backgroundColor: c.tint, alignItems: 'center', justifyContent: 'center' }}>
@@ -352,6 +367,36 @@ function Review({ bike, quote, sq, onSavings, changePlan, addGuarantors, f, kyc,
           </Text>
         </Checkbox>
       </View>
+    </View>
+  );
+}
+
+/** Months and how often to pay, changed on the review (the same choices as on the bike page). */
+function PlanChoice({ price, tenure, frequency, savingsRate, onPlan }: { price: number; tenure: number; frequency: number; savingsRate: number; onPlan: (t: number, d: number) => void }) {
+  const c = useTheme();
+  const frequencies = allowedFrequencies();
+  const chip = (on: boolean, title: string, sub: string, onPress: () => void, key: string | number) => (
+    <Pressable key={key} onPress={onPress} accessibilityRole="radio" accessibilityState={{ selected: on }}
+      style={{ flexGrow: 1, flexBasis: 90, paddingVertical: 9, paddingHorizontal: 8, borderRadius: 14, alignItems: 'center',
+        backgroundColor: on ? c.tint : 'transparent', borderWidth: on ? 1.5 : 1, borderColor: on ? c.brandOnSurface : c.line2 }}>
+      <Text style={{ fontFamily: font.semibold, fontSize: 14, color: on ? c.brandOnSurface : c.ink }}>{title}</Text>
+      <Text style={{ fontFamily: font.regular, fontSize: 12, marginTop: 2, color: on ? c.brandOnSurface : c.ink2, fontVariant: ['tabular-nums'] }}>{sub}</Text>
+    </Pressable>
+  );
+  return (
+    <View style={{ marginTop: 12 }}>
+      <Text style={{ fontFamily: font.semibold, fontSize: 13, color: c.ink2 }}>How many months</Text>
+      <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginTop: 8 }}>
+        {BNPL.tenureOptions.map(t => chip(t === tenure, `${t} months`, `${naira(quotePlan(price, t, BNPL.interestRate, savingsRate, frequency).installmentAmount)} ${perLabel(frequency)}`, () => onPlan(t, frequency), t))}
+      </View>
+      {frequencies.length > 1 ? (
+        <>
+          <Text style={{ fontFamily: font.semibold, fontSize: 13, color: c.ink2, marginTop: 14 }}>How often you pay</Text>
+          <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginTop: 8 }}>
+            {frequencies.map(d => chip(d === frequency, frequencyTitle(d), `${naira(quotePlan(price, tenure, BNPL.interestRate, savingsRate, d).installmentAmount)} ${perLabel(d)}`, () => onPlan(tenure, d), d))}
+          </View>
+        </>
+      ) : null}
     </View>
   );
 }

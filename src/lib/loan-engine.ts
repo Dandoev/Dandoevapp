@@ -1,4 +1,4 @@
-import { quotePlan, repaymentDueDates } from './loan-terms';
+import { daysPerPayment, quotePlan, repaymentDueDates } from './loan-terms';
 import { termsOfLoan } from './loan-settings';
 import { type TxClient } from './prisma-types';
 
@@ -56,7 +56,7 @@ export async function generateSchedule(tx: TxClient, loan: ScheduleLoan, startDa
 }
 
 /** Savings moved to locked savings when one repayment of this loan is paid. */
-export function savingsPerRepayment(loan: { savingsPerDay: unknown; repaymentIntervalDays: number }): number {
+export function savingsPerRepayment(loan: { savingsPerDay: unknown; repaymentIntervalDays: number; repaymentDayOfWeek: number | null }): number {
     const perDay = Number(loan.savingsPerDay);
-    return Math.round(perDay * (loan.repaymentIntervalDays === 30 ? 30 : loan.repaymentIntervalDays));
+    return Math.round(perDay * daysPerPayment(loan.repaymentIntervalDays, loan.repaymentDayOfWeek));
 }

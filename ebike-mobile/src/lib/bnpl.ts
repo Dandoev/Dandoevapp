@@ -67,7 +67,11 @@ export const BNPL = {
   tenureOptions: [6, 12, 18],
   defaultTenure: 12,
   repaymentFrequencyDays: 7,
+  /** How often riders may choose to pay (1 daily, 7 weekly, 30 monthly): Admin → Loan Settings. */
+  paymentFrequencies: [1, 7, 30] as number[],
   repaymentDayOfWeek: null as number | null,
+  /** Daily plans: no payment on this weekday (0 Sunday); null = every day. Admin → Loan Settings. */
+  dailyRestDay: 0 as number | null,
   lateFeePercent: 2,
   gracePeriodDays: 3,
   minMonthlyIncome: 50000,
@@ -92,10 +96,39 @@ const freq = (days = BNPL.repaymentFrequencyDays) => FREQUENCIES[days] ?? FREQUE
 export const everyLabel = (days?: number) => `every ${freq(days).every}`;
 export const perLabel = (days?: number) => `/ ${freq(days).every}`;
 export const frequencyLabel = (days?: number) => freq(days).label;
-export const paymentWeekday = () =>
-  (BNPL.repaymentFrequencyDays === 7 || BNPL.repaymentFrequencyDays === 14) && BNPL.repaymentDayOfWeek !== null
+/** What riders can choose now (never empty). */
+export const allowedFrequencies = (): number[] => {
+  const on = BNPL.paymentFrequencies.filter((d) => d === 1 || d === 7 || d === 30);
+  return on.length ? [...new Set(on)].sort((a, b) => a - b) : [BNPL.repaymentFrequencyDays];
+};
+
+/** Selected until the rider picks: the admin's choice if offered, else weekly, else the first. */
+export const defaultFrequency = (): number => {
+  const a = allowedFrequencies();
+  return a.includes(BNPL.repaymentFrequencyDays) ? BNPL.repaymentFrequencyDays : a.includes(7) ? 7 : a[0];
+};
+
+/** A frequency the rider chose earlier, if it is still offered; otherwise the default. */
+export const usableFrequency = (days?: number | null): number => (days && allowedFrequencies().includes(days) ? days : defaultFrequency());
+
+/** "Daily", "Weekly", "Monthly". */
+export const frequencyTitle = (days?: number) => { const l = freq(days).label; return l.charAt(0).toUpperCase() + l.slice(1); };
+
+export const paymentWeekday = (days = BNPL.repaymentFrequencyDays) =>
+  (days === 7 || days === 14) && BNPL.repaymentDayOfWeek !== null
     ? WEEKDAYS[BNPL.repaymentDayOfWeek] ?? null
     : null;
+
+/** Daily plans: the weekday with no payment, or null. */
+const restDayFor = (days: number): number | null =>
+  days === 1 && BNPL.dailyRestDay != null && BNPL.dailyRestDay >= 0 && BNPL.dailyRestDay <= 6 ? BNPL.dailyRestDay : null;
+
+/** "Monday to Saturday, no payment on Sundays" for daily plans with a rest day; otherwise null. */
+export const restDayNote = (days?: number): string | null => {
+  const r = restDayFor(days ?? defaultFrequency());
+  if (r === null) return null;
+  return `${WEEKDAYS[(r + 1) % 7]} to ${WEEKDAYS[(r + 6) % 7]}, no payment on ${WEEKDAYS[r]}s`;
+};
 
 let loading: Promise<void> | null = null;
 
@@ -128,7 +161,9 @@ export function loadLoanTerms(): Promise<void> {
         tenureOptions: Array.isArray(t.tenureOptions) && t.tenureOptions.length ? t.tenureOptions.map(Number) : BNPL.tenureOptions,
         defaultTenure: Number(t.defaultTenure),
         repaymentFrequencyDays: Number(t.repaymentIntervalDays),
+        ...(Array.isArray(t.paymentFrequencies) && t.paymentFrequencies.length ? { paymentFrequencies: t.paymentFrequencies.map(Number) } : {}),
         repaymentDayOfWeek: t.repaymentDayOfWeek ?? null,
+        ...(t.dailyRestDay !== undefined ? { dailyRestDay: t.dailyRestDay ?? null } : {}),
         lateFeePercent: Number(t.lateFeePercent),
         gracePeriodDays: Number(t.gracePeriodDays),
         minMonthlyIncome: Number(t.minMonthlyIncome),
@@ -229,15 +264,20 @@ export function quotePlan(
   principal: number,
   tenureMonths: number,
   monthlyRate = BNPL.interestRate,
-  dailySavings = 0
+  dailySavings = 0,
+  /** How often the rider pays (days between payments): their choice, else the default. */
+  intervalDays?: number
 ): PlanQuote {
-  const interval = BNPL.repaymentFrequencyDays > 0 ? BNPL.repaymentFrequencyDays : 7;
+  const chosen = intervalDays ?? defaultFrequency();
+  const interval = chosen > 0 ? chosen : 7;
   const totalDays = tenureMonths * 30;
   const totalInterest = Math.round(principal * (monthlyRate / 100) * tenureMonths);
   const totalSavings = Math.round(totalDays * dailySavings);
   const insurance = Math.round(principal * (BNPL.insurancePercent / 100));
   const totalRepayable = principal + totalInterest + insurance + BNPL.processingFee + totalSavings;
-  const numberOfInstallments = Math.max(1, interval === 30 ? tenureMonths : Math.floor(totalDays / interval));
+  // Daily with a rest day: 6 payments a week (same rule as the server).
+  const rest = restDayFor(interval);
+  const numberOfInstallments = Math.max(1, interval === 30 ? tenureMonths : rest !== null ? Math.round((totalDays * 6) / 7) : Math.floor(totalDays / interval));
   return {
     principal,
     tenure: tenureMonths,
@@ -248,14 +288,14 @@ export function quotePlan(
     healthInsuranceFee: insurance,
     processingFee: BNPL.processingFee,
     totalSavings,
-    savingsPerPayment: Math.round(dailySavings * (interval === 30 ? 30 : interval)),
+    savingsPerPayment: Math.round(dailySavings * (interval === 30 ? 30 : rest !== null ? 7 / 6 : interval)),
     totalRepayable,
   };
 }
 
 /** Lowest per-payment amount across tenures (without optional savings). */
-export function fromAmount(price: number): number {
-  return Math.min(...BNPL.tenureOptions.map(t => quotePlan(price, t).installmentAmount));
+export function fromAmount(price: number, intervalDays?: number): number {
+  return Math.min(...BNPL.tenureOptions.map(t => quotePlan(price, t, undefined, 0, intervalDays).installmentAmount));
 }
 
 /** Delivery fee when buying outright: by state for home delivery, free for pick-up. */

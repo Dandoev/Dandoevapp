@@ -3,12 +3,42 @@
 // ============================================================
 import { z } from 'zod';
 import prisma from './prisma';
-import { DEFAULT_LOAN_TERMS, REPAYMENT_FREQUENCIES, insuranceFor, type LoanTerms } from './loan-terms';
+import { CUSTOMER_FREQUENCIES, DEFAULT_LOAN_TERMS, REPAYMENT_FREQUENCIES, dailyRestDayOf, insuranceFor, type LoanTerms } from './loan-terms';
 import { DEFAULT_SAVINGS_PLANS, savingsPlanSettingsSchema, type SavingsPlanSettings } from './savings-plans';
 
 const SAVINGS_PLANS_CONFIG_KEY = 'savings_plan_settings';
 const INSURANCE_CONFIG_KEY = 'insurance_percent';
 const OUTRIGHT_CHARGES_KEY = 'outright_charges';
+const PAYMENT_FREQUENCIES_KEY = 'payment_frequencies';
+const DAILY_REST_DAY_KEY = 'daily_rest_day';
+
+/** Daily plans: the weekday with no payment ('none' saved = every day). Sunday until an admin changes it. */
+async function getDailyRestDay(): Promise<number | null> {
+  const fallback = DEFAULT_LOAN_TERMS.dailyRestDay ?? null;
+  try {
+    const row = await prisma.systemConfig.findUnique({ where: { key: DAILY_REST_DAY_KEY } });
+    if (!row?.value) return fallback;
+    if (row.value === 'none') return null;
+    const n = Number(row.value);
+    return Number.isInteger(n) && n >= 0 && n <= 6 ? n : fallback;
+  } catch {
+    return fallback;
+  }
+}
+
+/** Which payment frequencies customers may choose (daily 1, weekly 7, monthly 30). All three until an admin changes it. */
+async function getPaymentFrequencies(): Promise<number[]> {
+  const fallback = [...(DEFAULT_LOAN_TERMS.paymentFrequencies ?? CUSTOMER_FREQUENCIES)];
+  try {
+    const row = await prisma.systemConfig.findUnique({ where: { key: PAYMENT_FREQUENCIES_KEY } });
+    if (!row?.value) return fallback;
+    const v = JSON.parse(row.value);
+    const list = Array.isArray(v) ? v.filter((d) => (CUSTOMER_FREQUENCIES as readonly number[]).includes(d)) : [];
+    return list.length ? list : fallback;
+  } catch {
+    return fallback;
+  }
+}
 
 /** What outright buyers pay on top of the bike: insurance on, processing fee off, until an admin changes it. */
 async function getOutrightCharges(): Promise<{ outrightInsurance: boolean; outrightProcessingFee: boolean }> {
@@ -90,14 +120,16 @@ async function getSavingsPlansFromConfig(): Promise<SavingsPlanSettings> {
 export async function getLoanTerms(): Promise<LoanTerms & { updatedAt: string | null }> {
   if (cache && Date.now() - cache.at < CACHE_MS) return { ...cache.terms, updatedAt: null };
   try {
-    const [row, savingsPlans, insurancePercent, outright] = await Promise.all([
+    const [row, savingsPlans, insurancePercent, outright, paymentFrequencies, dailyRestDay] = await Promise.all([
       prisma.loanSettings.findUnique({ where: { id: 'default' } }),
       getSavingsPlansFromConfig(),
       getInsurancePercent(),
       getOutrightCharges(),
+      getPaymentFrequencies(),
+      getDailyRestDay(),
     ]);
     const base = row ? fromRow(row) : DEFAULT_LOAN_TERMS;
-    const terms: LoanTerms = { ...base, insurancePercent, savingsPlans, ...outright };
+    const terms: LoanTerms = { ...base, insurancePercent, savingsPlans, ...outright, paymentFrequencies, dailyRestDay };
     cache = { at: Date.now(), terms };
     return { ...terms, updatedAt: row?.updatedAt.toISOString() ?? null };
   } catch {
@@ -117,6 +149,8 @@ export const loanTermsSchema = z
     insurancePercent: z.number().min(0).max(50).optional(),
     outrightInsurance: z.boolean().optional(),
     outrightProcessingFee: z.boolean().optional(),
+    paymentFrequencies: z.array(z.number().int().refine((d) => (CUSTOMER_FREQUENCIES as readonly number[]).includes(d))).min(1, 'Keep at least one way to pay switched on.').optional(),
+    dailyRestDay: z.number().int().min(0).max(6).nullable().optional(),
     savingsPerDay: money(100_000),
     tenureOptions: z.array(z.number().int().min(1).max(36)).min(1).max(8),
     defaultTenure: z.number().int().min(1).max(36),
@@ -148,11 +182,12 @@ export const loanTermsSchema = z
   .refine((t) => t.minLoanAmount <= t.maxLoanAmount, { message: 'The minimum loan must not be more than the maximum.', path: ['minLoanAmount'] });
 
 export async function saveLoanTerms(input: z.infer<typeof loanTermsSchema>, adminId: string): Promise<LoanTerms> {
-  const { savingsPlans, insurancePercent, outrightInsurance, outrightProcessingFee, ...rest } = input;
+  const { savingsPlans, insurancePercent, outrightInsurance, outrightProcessingFee, paymentFrequencies, dailyRestDay, ...rest } = input;
   const data = {
     ...rest,
     // A weekday only applies to weekly and fortnightly plans.
-    repaymentDayOfWeek: rest.repaymentIntervalDays === 7 || rest.repaymentIntervalDays === 14 ? rest.repaymentDayOfWeek : null,
+    // Weekly plans keep their weekday whenever riders can choose weekly.
+    repaymentDayOfWeek: rest.repaymentIntervalDays === 7 || rest.repaymentIntervalDays === 14 || paymentFrequencies?.includes(7) ? rest.repaymentDayOfWeek : null,
     tenureOptions: [...new Set(rest.tenureOptions)].sort((a, b) => a - b),
     updatedBy: adminId,
   };
@@ -179,9 +214,17 @@ export async function saveLoanTerms(input: z.infer<typeof loanTermsSchema>, admi
     });
     await prisma.systemConfig.upsert({ where: { key: OUTRIGHT_CHARGES_KEY }, create: { key: OUTRIGHT_CHARGES_KEY, value }, update: { value } });
   }
+  if (paymentFrequencies?.length) {
+    const value = JSON.stringify([...new Set(paymentFrequencies)].sort((a, b) => a - b));
+    await prisma.systemConfig.upsert({ where: { key: PAYMENT_FREQUENCIES_KEY }, create: { key: PAYMENT_FREQUENCIES_KEY, value }, update: { value } });
+  }
+  if (dailyRestDay !== undefined) {
+    const value = dailyRestDay === null ? 'none' : String(dailyRestDay);
+    await prisma.systemConfig.upsert({ where: { key: DAILY_REST_DAY_KEY }, create: { key: DAILY_REST_DAY_KEY, value }, update: { value } });
+  }
   const latestPlans = savingsPlans ?? (await getSavingsPlansFromConfig());
   cache = null;
-  return { ...fromRow(row), insurancePercent: insurancePercent ?? (await getInsurancePercent()), savingsPlans: latestPlans, ...(await getOutrightCharges()) };
+  return { ...fromRow(row), insurancePercent: insurancePercent ?? (await getInsurancePercent()), savingsPlans: latestPlans, ...(await getOutrightCharges()), paymentFrequencies: await getPaymentFrequencies(), dailyRestDay: await getDailyRestDay() };
 }
 
 /** The terms copied onto a new loan. The insurance is saved as the ₦ amount for this bike's price. */
@@ -191,7 +234,10 @@ export function loanSnapshot(terms: LoanTerms, deliveryFee = 0, principal = 0) {
     interestRate: terms.interestRatePercent,
     serviceFee: terms.processingFee,
     repaymentIntervalDays: terms.repaymentIntervalDays,
-    repaymentDayOfWeek: terms.repaymentDayOfWeek,
+    // Weekly / fortnightly: the payment weekday. Daily: the rest day (no payment that weekday).
+    repaymentDayOfWeek: terms.repaymentIntervalDays === 1
+      ? dailyRestDayOf(1, terms.dailyRestDay)
+      : terms.repaymentIntervalDays === 7 || terms.repaymentIntervalDays === 14 ? terms.repaymentDayOfWeek : null,
     processingFee: terms.processingFee,
     healthInsuranceFee: insuranceFor(principal, terms),
     savingsPerDay: terms.savingsPerDay,
@@ -202,12 +248,13 @@ export function loanSnapshot(terms: LoanTerms, deliveryFee = 0, principal = 0) {
 
 /** Rebuild the quote terms from a saved loan (its own copy, not today's settings). */
 export function termsOfLoan(loan: {
-  interestRate: unknown; repaymentIntervalDays: number; processingFee: unknown; healthInsuranceFee: unknown; savingsPerDay: unknown;
+  interestRate: unknown; repaymentIntervalDays: number; repaymentDayOfWeek: number | null; processingFee: unknown; healthInsuranceFee: unknown; savingsPerDay: unknown;
 }) {
   // deliveryFee is passed to quotePlan separately (see loan-engine).
   return {
     interestRatePercent: Number(loan.interestRate),
     repaymentIntervalDays: loan.repaymentIntervalDays,
+    dailyRestDay: dailyRestDayOf(loan.repaymentIntervalDays, loan.repaymentDayOfWeek),
     processingFee: Number(loan.processingFee),
     healthInsuranceFee: Number(loan.healthInsuranceFee),
     savingsPerDay: Number(loan.savingsPerDay),

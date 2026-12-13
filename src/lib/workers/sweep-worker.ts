@@ -2,12 +2,17 @@ import { runDailySavingsSweep, runRepaymentCollectionSweep } from '../collection
 import { runOverdueSweep } from '../overdue-service';
 import { runRepaymentReminders } from '../reminder-service';
 import logger from '../logger';
+import { releaseDueSavings, runDueCredits } from '../customer-credits';
 
 export type DailyOpsResult = {
     savings: unknown;
     collection: { successCount: number; failCount: number } | unknown;
     overdue: number;
     reminders: number;
+    /** Dated payments from DandoEV sent today. */
+    credits?: number;
+    /** Customers whose locked savings were released (plan finished). */
+    savingsReleased?: number;
 };
 
 /**
@@ -36,8 +41,14 @@ export async function performDailyOps(now: Date = new Date()): Promise<DailyOpsR
         const reminders = await runRepaymentReminders();
         log.info({ reminderCount: reminders }, 'Repayment reminders sent');
 
-        log.info('Daily operations sweep completed successfully');
-        return { savings, collection, overdue: Number(overdue) || 0, reminders: Number(reminders) || 0 };
+        // 5. Payments from DandoEV dated for today (bonuses, refunds…). Never stops the run.
+        const credits = await runDueCredits().catch((e) => { log.error({ error: (e as Error).message }, 'Dated credits failed'); return 0; });
+
+        // 6. Release locked savings of customers whose plan is over.
+        const savingsReleased = await releaseDueSavings(now).catch((e) => { log.error({ error: (e as Error).message }, 'Savings release failed'); return 0; });
+
+        log.info({ credits, savingsReleased }, 'Daily operations sweep completed successfully');
+        return { savings, collection, overdue: Number(overdue) || 0, reminders: Number(reminders) || 0, credits, savingsReleased };
     } catch (error) {
         log.error({ error: (error as Error).message }, 'Daily operations sweep failed');
         throw error;

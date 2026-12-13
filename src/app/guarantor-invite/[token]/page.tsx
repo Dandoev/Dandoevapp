@@ -54,6 +54,31 @@ function Notice({ icon, title, text }: { icon: string; title: string; text: stri
 
 const RELATIONSHIPS = ['Parent', 'Sibling', 'Spouse', 'Child', 'Relative', 'Friend', 'Employer / boss', 'Colleague', 'Neighbour', 'Other'];
 const MAX = 8 * 1024 * 1024;
+/** Too big to send: only PDFs (photos are shrunk before sending). */
+const tooBig = (f: File | null) => !!f && f.size > MAX && !f.type.startsWith('image/');
+
+/**
+ * Phone photos are often 3–8 MB each; four of them together are slow to send on a weak
+ * connection. Shrink photos to at most 1600 px as JPEG before sending (PDFs are left alone).
+ * If the browser can't read the photo, the original is sent.
+ */
+async function shrinkPhoto(file: File): Promise<File> {
+    if (!/^image\/(jpeg|png|webp)$/.test(file.type) || file.size < 600 * 1024) return file;
+    try {
+        const bitmap = await createImageBitmap(file);
+        const scale = Math.min(1, 1600 / Math.max(bitmap.width, bitmap.height));
+        const canvas = document.createElement('canvas');
+        canvas.width = Math.round(bitmap.width * scale);
+        canvas.height = Math.round(bitmap.height * scale);
+        canvas.getContext('2d')!.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+        bitmap.close();
+        const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, 'image/jpeg', 0.82));
+        if (!blob || blob.size >= file.size) return file;
+        return new File([blob], file.name.replace(/\.\w+$/, '') + '.jpg', { type: 'image/jpeg' });
+    } catch {
+        return file;
+    }
+}
 
 /** A document: chosen from the photo gallery or files, or taken with the camera (the phone offers all three). */
 function FileBox({ id, label, hint, file, onChange, accept }: { id: string; label: string; hint: string; file: File | null; onChange: (f: File | null) => void; accept: string }) {
@@ -68,7 +93,7 @@ function FileBox({ id, label, hint, file, onChange, accept }: { id: string; labe
                     style={{ opacity: 0, position: 'absolute', inset: 0, cursor: 'pointer' }}
                     onChange={e => onChange(e.target.files?.[0] ?? null)} />
             </label>
-            {file && file.size > MAX && <div style={{ color: 'var(--danger)', fontSize: 'var(--text-xs)', marginTop: 4 }}>That file is larger than 8 MB.</div>}
+            {tooBig(file) && <div style={{ color: 'var(--danger)', fontSize: 'var(--text-xs)', marginTop: 4 }}>That file is larger than 8 MB.</div>}
         </div>
     );
 }
@@ -132,7 +157,6 @@ function PhotoBox({ file, onChange }: { file: File | null; onChange: (f: File | 
                     style={{ opacity: 0, position: 'absolute', inset: 0, cursor: 'pointer' }}
                     onChange={e => onChange(e.target.files?.[0] ?? null)} />
             </label>
-            {file && file.size > MAX && <div style={{ color: 'var(--danger)', fontSize: 'var(--text-xs)', marginTop: 4 }}>That photo is larger than 8 MB.</div>}
         </div>
     );
 }
@@ -182,7 +206,7 @@ export default function GuarantorInvitePage() {
             body.set('decision', decision);
             if (decision === 'accept') {
                 Object.entries(form).forEach(([k, v]) => body.set(k, v));
-                Object.entries(files).forEach(([k, v]) => { if (v) body.set(k, v); });
+                for (const [k, v] of Object.entries(files)) { if (v) body.set(k, await shrinkPhoto(v)); }
                 body.set('consent', String(consent));
             }
             const res = await fetch(`/api/guarantor-invite/${encodeURIComponent(token)}`, { method: 'POST', body });
@@ -222,7 +246,7 @@ export default function GuarantorInvitePage() {
         !files.photo && 'Add a photo of your face.',
         !files.addressProof && 'Add a photo of your proof of address (utility bill or bank statement).',
         !files.workplaceProof && 'Add your proof of workplace (work ID, staff letter or business document).',
-        Object.values(files).some(f => f && f.size > MAX) && 'One of your files is larger than 8 MB: take a new photo or choose a smaller file.',
+        Object.values(files).some(tooBig) && 'One of your PDF files is larger than 8 MB: choose a smaller file, or take a photo of it instead.',
     ].filter(Boolean) as string[];
     const goTo = (next: number, missing: string[]) => {
         if (missing.length) { setError(missing.length > 1 ? `${missing[0]} (${missing.length - 1} more to fix)` : missing[0]); window.scrollTo({ top: 0, behavior: 'smooth' }); return; }
@@ -338,7 +362,7 @@ export default function GuarantorInvitePage() {
                     <div style={{ display: 'flex', gap: '1rem' }}>
                         <button onClick={() => { setError(null); setStep(2); }} className="btn btn-ghost" disabled={busy} style={{ flex: 1 }}>Back</button>
                         <button onClick={() => (consent ? submit('accept') : setError('Tick the box above to agree, then tap Accept and submit.'))} className="btn btn-primary" disabled={busy} style={{ flex: 2 }}>
-                            {busy ? 'Checking your NIN…' : 'Accept and submit'}
+                            {busy ? 'Sending… please wait' : 'Accept and submit'}
                         </button>
                     </div>
                 </div>

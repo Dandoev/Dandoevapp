@@ -3,7 +3,7 @@ import { validateRequest } from '@/lib/validate';
 import { signinSchema } from '@/lib/schemas';
 import { checkRateLimit, rateLimitResponse, RATE_LIMITS } from '@/lib/rate-limiter';
 import { getClientIp } from '@/lib/api-handler';
-import { supabaseAdmin } from '@/lib/supabase';
+import { freshAuthClient } from '@/lib/supabase';
 import prisma from '@/lib/prisma';
 import { ensureUserProfile } from '@/lib/user-profile';
 import { recordSignIn } from '@/lib/sign-in-security';
@@ -41,7 +41,7 @@ export async function POST(req: NextRequest) {
     }
 
     // ---- Authenticate via Supabase ----
-    const { data: authData, error: authError } = await supabaseAdmin.auth.signInWithPassword({
+    const { data: authData, error: authError } = await freshAuthClient().auth.signInWithPassword({
       email,
       password,
     });

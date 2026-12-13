@@ -105,3 +105,14 @@ export function describeServerKeys() {
     serverUses: used && used === (process.env.SUPABASE_SECRET_KEY || '').trim() && used !== (process.env.SUPABASE_SERVICE_ROLE_KEY || '').trim() ? 'SUPABASE_SECRET_KEY' : 'SUPABASE_SERVICE_ROLE_KEY',
   };
 }
+
+/**
+ * A new client for signing someone in or refreshing their session. Never use supabaseAdmin
+ * for that: the session would stay on the shared admin client, and every storage call after
+ * it would run as that user (uploads then fail with "row-level security").
+ */
+export function freshAuthClient(): SupabaseClient {
+  return createClient(process.env.NEXT_PUBLIC_SUPABASE_URL || '', process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY || '', {
+    auth: { persistSession: false, autoRefreshToken: false },
+  });
+}

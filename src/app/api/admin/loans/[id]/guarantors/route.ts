@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { z } from 'zod';
 import { withRoles, type ApiContext } from '@/lib/api-handler';
 import { viewableUrl } from '@/lib/storage';
-import { sendGuarantorInvites, shareableInviteLink, guarantorKind } from '@/lib/guarantor-invites';
+import { sendGuarantorInvites, shareableInviteLink, guarantorKind, repairLoanGuarantorCopies } from '@/lib/guarantor-invites';
 import { mandateView } from '@/lib/mandate-service';
 import prisma from '@/lib/prisma';
 import logger from '@/lib/logger';
@@ -12,6 +12,8 @@ const loanIdOf = (req: NextRequest) => req.nextUrl.pathname.split('/').slice(-2)
 /** GET /api/admin/loans/:id/guarantors — guarantor answers (with short-lived ID links) and the direct-debit status. */
 export const GET = withRoles(['super_admin', 'finance_admin', 'compliance_officer', 'operations_admin'], async (req: NextRequest) => {
   const loanId = loanIdOf(req);
+  // A guarantor the customer changed in the app before copies were kept in step: update it first.
+  await repairLoanGuarantorCopies(loanId).catch((e) => logger.warn({ loanId, error: (e as Error).message }, 'Guarantor copy repair failed'));
   const loan = await prisma.loan.findUnique({
     where: { id: loanId },
     select: { guarantorsVerified: true, userId: true, guarantors: { orderBy: { createdAt: 'asc' } } },

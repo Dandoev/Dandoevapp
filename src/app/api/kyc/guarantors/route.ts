@@ -3,7 +3,7 @@ import { z } from 'zod';
 import { withAuth, type ApiContext } from '@/lib/api-handler';
 import { checkRateLimit, rateLimitResponse } from '@/lib/rate-limiter';
 import {
-  GUARANTOR_KIND_LABEL, INVITE_DAYS, guarantorKind, inviteShareMessage, newInviteToken,
+  CLEARED_ANSWERS, GUARANTOR_KIND_LABEL, INVITE_DAYS, syncKycGuarantorToLoans, guarantorKind, inviteShareMessage, newInviteToken,
   sendKycGuarantorInvites, shareableInviteLink,
 } from '@/lib/guarantor-invites';
 import prisma from '@/lib/prisma';
@@ -115,6 +115,8 @@ export const POST = withAuth(async (req: NextRequest, ctx: ApiContext) => {
         data: {
           ...details,
           ...(samePerson ? {} : {
+            // A different person: their link is new and the previous person's answers are cleared.
+            ...CLEARED_ANSWERS,
             status: 'invited', inviteToken: newInviteToken(), inviteExpiresAt: new Date(Date.now() + INVITE_DAYS * 86_400_000),
             invitedAt: null, respondedAt: null,
           }),
@@ -138,7 +140,11 @@ export const POST = withAuth(async (req: NextRequest, ctx: ApiContext) => {
   const waiting = await prisma.guarantor.findMany({ where: { applicantUserId: userId, loanId: null, status: 'invited', invitedAt: null }, select: { id: true } });
   let sent = 0;
   for (const w of waiting) sent += await sendKycGuarantorInvites(userId, w.id, body.bikeName ?? null).catch(() => 0);
-  log.info({ sent, waiting: waiting.length }, 'KYC guarantors saved');
+  // Keep open applications in step with the change (staff see the same guarantors and links).
+  const kycRows = await prisma.guarantor.findMany({ where: { applicantUserId: userId, loanId: null }, select: { id: true } });
+  let synced = 0;
+  for (const r of kycRows) synced += await syncKycGuarantorToLoans(r.id).catch((e) => { log.error({ error: (e as Error).message }, 'Guarantor sync to application failed'); return 0; });
+  log.info({ sent, waiting: waiting.length, synced }, 'KYC guarantors saved');
 
   return NextResponse.json({
     success: true,

@@ -106,5 +106,10 @@ export async function complianceHistory(days = 30): Promise<HistoryItem[]> {
     out.push({ id: r.id, kind: 'rider', userId: r.user.id, user: r.user, at: iso(r.reviewedAt, r.createdAt), result,
       label: `Rider work (${r.platform.name})`, detail: s === 'needs_info' ? `Asked the rider for more: ${r.rejectionReason ?? ''}`.trim() : r.rejectionReason, byStaff: !!r.reviewedBy });
   }
-  return out.sort((a, b) => b.at.localeCompare(a.at));
+  // A customer who finished a check (passed or failed) doesn't need their earlier unfinished
+  // tries of the same check listed: keep only the finished ones. Unfinished tries stay when
+  // there is nothing finished yet (e.g. someone who keeps closing the face scan).
+  const finished = new Set(out.filter((i) => i.result === 'passed' || i.result === 'failed').map((i) => `${i.userId}:${i.kind}`));
+  const kept = out.filter((i) => i.result !== 'cancelled' || !finished.has(`${i.userId}:${i.kind}`));
+  return kept.sort((a, b) => b.at.localeCompare(a.at));
 }

@@ -144,6 +144,10 @@ export function ensurePrivateBucket(): Promise<void> {
       fileSizeLimit: PRIVATE_MAX_BYTES,
       allowedMimeTypes: Object.keys(KIND_FOR_MIME),
     });
+    if (error && /row-level security/i.test(error.message)) {
+      // Only an anon/publishable key gets this: the service-role key bypasses row-level security.
+      throw new Error('Supabase refused the upload: SUPABASE_SERVICE_ROLE_KEY on the server is not the service-role (secret) key. Set it to the service_role / secret key from Supabase → Project Settings → API keys.');
+    }
     if (error && !/already exists/i.test(error.message)) throw new Error(`Could not create the private storage bucket: ${error.message}`);
   })().catch((err) => { privateBucketReady = null; throw err; });
   return privateBucketReady;

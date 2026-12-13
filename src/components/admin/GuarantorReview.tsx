@@ -73,9 +73,18 @@ export default function GuarantorReview({ loanId, onChange, defaultOpen = false 
                             {(g.photo || g.addressProof || g.workplaceProof || g.idDocument) && (
                                 <div className="flex" style={{ gap: '0.75rem', flexWrap: 'wrap', width: '100%' }}>
                                     {g.photo && <DocThumb url={g.photo} label="Photo" size={76} />}
-                                    {g.addressProof && <DocThumb url={g.addressProof} label={`Proof of address${g.addressProofStatus ? ` (${g.addressProofStatus})` : ''}`} size={76} />}
+                                    {g.addressProof && <DocThumb url={g.addressProof} label={`Proof of address${g.addressProofStatus === 'approved' ? ' ✓' : g.addressProofStatus === 'rejected' ? ' ✗ (not accepted)' : ''}`} size={76} />}
                                     {g.workplaceProof && <DocThumb url={g.workplaceProof} label="Workplace proof" size={76} />}
                                     {g.idDocument && <DocThumb url={g.idDocument} label="ID card" size={76} />}
+                                </div>
+                            )}
+                            {g.addressProof && g.status === 'accepted' && (
+                                <div className="flex items-center" style={{ gap: '0.5rem', flexWrap: 'wrap', width: '100%', fontSize: 'var(--text-xs)' }}>
+                                    {g.addressProofStatus === 'approved' && <span className="badge badge-success">Proof of address checked ✓</span>}
+                                    {g.addressProofStatus === 'rejected' && <span className="badge badge-danger">Proof of address not accepted</span>}
+                                    {(!g.addressProofStatus || g.addressProofStatus === 'pending') && <span style={{ color: 'var(--gray-600)' }}>Proof of address: open it and check the name and address match <strong>{g.address ?? 'what they typed'}</strong>.</span>}
+                                    {g.addressProofStatus !== 'approved' && <button className="btn btn-outline btn-sm" disabled={busy} onClick={() => act({ action: 'address', guarantorId: g.id, status: 'approved' })}>Address matches</button>}
+                                    {g.addressProofStatus !== 'rejected' && <button className="btn btn-ghost btn-sm" style={{ color: 'var(--danger)' }} disabled={busy} onClick={() => confirm(`Mark ${g.fullName}'s proof of address as not accepted?`) && act({ action: 'address', guarantorId: g.id, status: 'rejected' })}>Doesn&apos;t match</button>}
                                 </div>
                             )}
                         </div>
@@ -84,10 +93,15 @@ export default function GuarantorReview({ loanId, onChange, defaultOpen = false 
                         <span style={{ fontSize: 'var(--text-xs)', color: 'var(--gray-600)' }}>
                             Direct debit: <strong>{data.mandate ? `${data.mandate.status}${data.mandate.bankName ? ` · ${data.mandate.bankName}` : ''}${data.mandate.accountLast4 ? ` ••••${data.mandate.accountLast4}` : ''}` : 'not set up'}</strong>
                         </span>
+                        {!data.guarantorsVerified && data.guarantors.some(g => g.status !== 'accepted') && (
+                            <span style={{ fontSize: 'var(--text-xs)', color: 'var(--gray-600)', flexBasis: '100%', textAlign: 'right' }}>
+                                Can&apos;t mark verified yet: waiting for {data.guarantors.filter(g => g.status !== 'accepted').map(g => `${g.fullName} (${g.inviteExpired ? 'link expired' : g.status})`).join(', ')}. Use Resend invite, or ask the customer to change that guarantor in the app.
+                            </span>
+                        )}
                         {data.guarantorsVerified
                             ? <button className="btn btn-ghost btn-sm" disabled={busy} onClick={() => act({ action: 'unverify' })}>Undo verified</button>
                             : <button className="btn btn-primary btn-sm" disabled={busy || !data.guarantors.length || data.guarantors.some(g => g.status !== 'accepted')}
-                                onClick={() => confirm('Guarantors are verified automatically once each has accepted with a matching NIN. Mark them verified now anyway?') && act({ action: 'verify' })}>Mark guarantors verified</button>}
+                                onClick={() => confirm('Mark the guarantors verified? Any proof of address not yet checked is marked as checked.') && act({ action: 'verify' })}>Mark guarantors verified</button>}
                     </div>
                 </div>
             )}

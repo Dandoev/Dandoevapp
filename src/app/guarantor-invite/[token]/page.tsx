@@ -82,12 +82,20 @@ async function shrinkPhoto(file: File): Promise<File> {
 
 /** A document: chosen from the photo gallery or files, or taken with the camera (the phone offers all three). */
 function FileBox({ id, label, hint, file, onChange, accept }: { id: string; label: string; hint: string; file: File | null; onChange: (f: File | null) => void; accept: string }) {
+    // A picture of what was chosen, so the guarantor can check it before sending (PDFs show a label).
+    const preview = useMemo(() => (file && file.type.startsWith('image/') ? URL.createObjectURL(file) : null), [file]);
+    useEffect(() => () => { if (preview) URL.revokeObjectURL(preview); }, [preview]);
     return (
         <div className="form-group">
             <label className="form-label" htmlFor={id}>{label}</label>
-            <label htmlFor={id} style={{ position: 'relative', border: '2px dashed var(--gray-300)', padding: '1.25rem', borderRadius: 'var(--radius-lg)', textAlign: 'center', background: 'var(--gray-50)', cursor: 'pointer', display: 'block' }}>
-                <div style={{ color: file ? 'var(--gray-800)' : 'var(--gray-500)', fontSize: 'var(--text-sm)' }}>
-                    {file ? `📎 ${file.name}` : hint}
+            <label htmlFor={id} style={{ position: 'relative', border: '2px dashed var(--gray-300)', padding: file ? '0.75rem' : '1.25rem', borderRadius: 'var(--radius-lg)', textAlign: file ? 'left' : 'center', background: 'var(--gray-50)', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '1rem' }}>
+                {preview && (
+                    // eslint-disable-next-line @next/next/no-img-element
+                    <img src={preview} alt={label} style={{ width: 96, height: 72, objectFit: 'cover', borderRadius: 'var(--radius-md)', border: '1px solid var(--gray-200)', flexShrink: 0 }} />
+                )}
+                {file && !preview && <div style={{ width: 96, height: 72, borderRadius: 'var(--radius-md)', background: 'var(--gray-200)', display: 'flex', alignItems: 'center', justifyContent: 'center', fontWeight: 700, color: 'var(--gray-600)', flexShrink: 0 }}>PDF</div>}
+                <div style={{ color: file ? 'var(--gray-800)' : 'var(--gray-500)', fontSize: 'var(--text-sm)', flex: 1 }}>
+                    {file ? <><div style={{ fontWeight: 600, wordBreak: 'break-all' }}>{file.name}</div><div style={{ color: 'var(--gray-500)', fontSize: 'var(--text-xs)' }}>Tap to choose a different file</div></> : hint}
                 </div>
                 <input id={id} type="file" accept={accept}
                     style={{ opacity: 0, position: 'absolute', inset: 0, cursor: 'pointer' }}

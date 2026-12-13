@@ -9,7 +9,7 @@ import { type TxClient } from '@/lib/prisma-types';
 import { encryptField } from '@/lib/field-encryption';
 import { checkApplicationAddress } from '@/lib/address-check';
 import { getLoanTerms, loanSnapshot } from '@/lib/loan-settings';
-import { quotePlan, deliveryFeeFor } from '@/lib/loan-terms';
+import { quotePlan, deliveryFeeFor, allowedFrequencies, defaultFrequency, frequencyOf } from '@/lib/loan-terms';
 import { DEFAULT_SAVINGS_PLANS, quoteSavingsPlan } from '@/lib/savings-plans';
 import { copyKycGuarantorsToLoan, newInviteToken, sendGuarantorInvites, INVITE_DAYS } from '@/lib/guarantor-invites';
 import { staffView } from '@/lib/credit-check';
@@ -140,6 +140,12 @@ export const POST = withAuth(
           if (!terms.tenureOptions.includes(data.tenure)) {
             return NextResponse.json({ error: `Choose a plan of ${terms.tenureOptions.join(', ')} months.` }, { status: 400 });
           }
+          // How often they pay: their choice, if it is one the admin offers.
+          const offered = allowedFrequencies(terms);
+          if (data.repaymentIntervalDays != null && !offered.includes(data.repaymentIntervalDays)) {
+            return NextResponse.json({ error: `Paying ${frequencyOf(data.repaymentIntervalDays).noun} isn't offered right now. Choose ${offered.map((d) => frequencyOf(d).label.toLowerCase()).join(' or ')}.` }, { status: 400 });
+          }
+          const intervalDays = data.repaymentIntervalDays ?? defaultFrequency(terms);
           // Two guarantors: one family member or friend, and one working person.
           const kinds = (data.guarantors ?? []).map((g) => g.kind).filter(Boolean);
           if (kinds.length && !(data.guarantors!.length === 2 && kinds.includes('family_friend') && kinds.includes('professional'))) {
@@ -176,7 +182,7 @@ export const POST = withAuth(
             data.tenure,
             terms.savingsPlans ?? DEFAULT_SAVINGS_PLANS
           );
-          const effectiveTerms = { ...terms, savingsPerDay: savingsQuote.equivalentDailyRate };
+          const effectiveTerms = { ...terms, repaymentIntervalDays: intervalDays, savingsPerDay: savingsQuote.equivalentDailyRate };
           const quote = quotePlan(principal, data.tenure, effectiveTerms, deliveryFee);
           if (Math.abs(quote.installmentAmount - data.monthlyRepayment) > 1) {
             // Terms changed since the customer's page loaded; they get the current terms.

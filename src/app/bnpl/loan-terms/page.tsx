@@ -5,7 +5,7 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { formatNaira } from '@/lib/utils';
 import { NIGERIAN_STATES } from '@/lib/constants';
-import { quotePlan, deliveryFeeFor, frequencyOf } from '@/lib/loan-terms';
+import { quotePlan, deliveryFeeFor, frequencyOf, allowedFrequencies, defaultFrequency } from '@/lib/loan-terms';
 import { useLoanTerms } from '@/lib/use-loan-terms';
 import { useSelectedBike } from '@/lib/catalogue';
 import { DEFAULT_SAVINGS_PLANS, quoteSavingsPlan, type SavingsSelection } from '@/lib/savings-plans';
@@ -57,7 +57,18 @@ export default function LoanTermsPage() {
         }
     });
     const selectedTenure = chosenTenure && terms.tenureOptions.includes(chosenTenure) ? chosenTenure : terms.defaultTenure;
-    const frequency = frequencyOf(terms.repaymentIntervalDays);
+    // How often to pay: chosen on the bike page, can be changed here; only what the admin offers.
+    const [chosenFrequency, setChosenFrequency] = useState<number | null>(() => {
+        try {
+            const saved = JSON.parse(sessionStorage.getItem('bnpl_data') || '{}');
+            return typeof saved.selectedFrequency === 'number' ? saved.selectedFrequency : null;
+        } catch {
+            return null;
+        }
+    });
+    const frequencies = allowedFrequencies(terms);
+    const repaymentIntervalDays = chosenFrequency && frequencies.includes(chosenFrequency) ? chosenFrequency : defaultFrequency(terms);
+    const frequency = frequencyOf(repaymentIntervalDays);
     const [accepted, setAccepted] = useState(false);
     const [shareLocation, setShareLocation] = useState(false);
     const [loading, setLoading] = useState(false);
@@ -97,7 +108,7 @@ export default function LoanTermsPage() {
     // Delivery is part of the plan; the server works the same figures out from Loan Settings.
     const deliveryFee = deliveryFeeFor(deliveryType, deliveryState, terms);
     const { installmentAmount: installmentAmountWithDelivery, totalRepayable: totalRepayableWithDelivery, totalInterest, numberOfInstallments, healthInsuranceFee, processingFee, totalSavings } =
-        quotePlan(loanAmount, selectedTenure, { ...terms, savingsPerDay: savingsQuote.equivalentDailyRate }, deliveryFee);
+        quotePlan(loanAmount, selectedTenure, { ...terms, repaymentIntervalDays, savingsPerDay: savingsQuote.equivalentDailyRate }, deliveryFee);
 
     return (
         <div style={{ minHeight: '100vh', background: 'var(--gray-50)' }}>
@@ -182,6 +193,27 @@ export default function LoanTermsPage() {
                     <div style={{ textAlign: 'center', marginTop: '1rem', fontSize: 'var(--text-sm)', color: 'var(--gray-600)' }}>
                         <strong>{numberOfInstallments}</strong> {frequency.noun} payments
                     </div>
+
+                                    {/* How often to pay (the admin chooses which are offered) */}
+                                    {frequencies.length > 1 && (
+                                        <div style={{ marginTop: '1rem' }}>
+                                            <p style={{ fontSize: 'var(--text-xs)', fontWeight: 500, marginBottom: '0.375rem', color: 'var(--gray-600)' }}>How often do you want to pay?</p>
+                                            <div className="flex gap-2 flex-wrap">
+                                                {frequencies.map(d => (
+                                                    <button key={d} onClick={() => setChosenFrequency(d)}
+                                                        style={{
+                                                            padding: '0.375rem 0.75rem', borderRadius: 'var(--radius-full)',
+                                                            border: repaymentIntervalDays === d ? '2px solid var(--primary)' : '2px solid var(--gray-300)',
+                                                            background: repaymentIntervalDays === d ? 'var(--primary)' : 'transparent',
+                                                            color: repaymentIntervalDays === d ? 'var(--white)' : 'var(--gray-700)',
+                                                            fontWeight: 600, fontSize: 'var(--text-xs)', cursor: 'pointer',
+                                                        }}>
+                                                        {frequencyOf(d).label}
+                                                    </button>
+                                                ))}
+                                            </div>
+                                        </div>
+                                    )}
                 </div>
 
                 {/* Loan Breakdown */}
@@ -304,6 +336,7 @@ export default function LoanTermsPage() {
                                     deliveryType,
                                     deliveryState: deliveryType === 'home' ? deliveryState : undefined,
                                     tenure: selectedTenure,
+                                    repaymentIntervalDays,
                                     monthlyRepayment: installmentAmountWithDelivery,
                                     totalRepayable: totalRepayableWithDelivery,
                                     // Personal Info

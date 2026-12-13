@@ -69,6 +69,8 @@ export const createLoanSchema = z.object({
   interestRate: z.number().min(0).max(100),
   serviceFee: z.number().min(0).default(0),
   tenure: z.number().int().min(1).max(36),
+  /** How often the customer chose to pay: 1 daily, 7 weekly, 30 monthly. Left out: the admin's default. */
+  repaymentIntervalDays: z.number().int().optional(),
   monthlyRepayment: z.number().positive(),
   totalRepayable: z.number().positive(),
   // Delivery: the fee is worked out on the server from Loan Settings.

@@ -67,6 +67,8 @@ export const BNPL = {
   tenureOptions: [6, 12, 18],
   defaultTenure: 12,
   repaymentFrequencyDays: 7,
+  /** How often riders may choose to pay (1 daily, 7 weekly, 30 monthly): Admin → Loan Settings. */
+  paymentFrequencies: [1, 7, 30] as number[],
   repaymentDayOfWeek: null as number | null,
   lateFeePercent: 2,
   gracePeriodDays: 3,
@@ -92,8 +94,26 @@ const freq = (days = BNPL.repaymentFrequencyDays) => FREQUENCIES[days] ?? FREQUE
 export const everyLabel = (days?: number) => `every ${freq(days).every}`;
 export const perLabel = (days?: number) => `/ ${freq(days).every}`;
 export const frequencyLabel = (days?: number) => freq(days).label;
-export const paymentWeekday = () =>
-  (BNPL.repaymentFrequencyDays === 7 || BNPL.repaymentFrequencyDays === 14) && BNPL.repaymentDayOfWeek !== null
+/** What riders can choose now (never empty). */
+export const allowedFrequencies = (): number[] => {
+  const on = BNPL.paymentFrequencies.filter((d) => d === 1 || d === 7 || d === 30);
+  return on.length ? [...new Set(on)].sort((a, b) => a - b) : [BNPL.repaymentFrequencyDays];
+};
+
+/** Selected until the rider picks: the admin's choice if offered, else weekly, else the first. */
+export const defaultFrequency = (): number => {
+  const a = allowedFrequencies();
+  return a.includes(BNPL.repaymentFrequencyDays) ? BNPL.repaymentFrequencyDays : a.includes(7) ? 7 : a[0];
+};
+
+/** A frequency the rider chose earlier, if it is still offered; otherwise the default. */
+export const usableFrequency = (days?: number | null): number => (days && allowedFrequencies().includes(days) ? days : defaultFrequency());
+
+/** "Daily", "Weekly", "Monthly". */
+export const frequencyTitle = (days?: number) => { const l = freq(days).label; return l.charAt(0).toUpperCase() + l.slice(1); };
+
+export const paymentWeekday = (days = BNPL.repaymentFrequencyDays) =>
+  (days === 7 || days === 14) && BNPL.repaymentDayOfWeek !== null
     ? WEEKDAYS[BNPL.repaymentDayOfWeek] ?? null
     : null;
 
@@ -128,6 +148,7 @@ export function loadLoanTerms(): Promise<void> {
         tenureOptions: Array.isArray(t.tenureOptions) && t.tenureOptions.length ? t.tenureOptions.map(Number) : BNPL.tenureOptions,
         defaultTenure: Number(t.defaultTenure),
         repaymentFrequencyDays: Number(t.repaymentIntervalDays),
+        ...(Array.isArray(t.paymentFrequencies) && t.paymentFrequencies.length ? { paymentFrequencies: t.paymentFrequencies.map(Number) } : {}),
         repaymentDayOfWeek: t.repaymentDayOfWeek ?? null,
         lateFeePercent: Number(t.lateFeePercent),
         gracePeriodDays: Number(t.gracePeriodDays),
@@ -229,9 +250,12 @@ export function quotePlan(
   principal: number,
   tenureMonths: number,
   monthlyRate = BNPL.interestRate,
-  dailySavings = 0
+  dailySavings = 0,
+  /** How often the rider pays (days between payments): their choice, else the default. */
+  intervalDays?: number
 ): PlanQuote {
-  const interval = BNPL.repaymentFrequencyDays > 0 ? BNPL.repaymentFrequencyDays : 7;
+  const chosen = intervalDays ?? defaultFrequency();
+  const interval = chosen > 0 ? chosen : 7;
   const totalDays = tenureMonths * 30;
   const totalInterest = Math.round(principal * (monthlyRate / 100) * tenureMonths);
   const totalSavings = Math.round(totalDays * dailySavings);
@@ -254,8 +278,8 @@ export function quotePlan(
 }
 
 /** Lowest per-payment amount across tenures (without optional savings). */
-export function fromAmount(price: number): number {
-  return Math.min(...BNPL.tenureOptions.map(t => quotePlan(price, t).installmentAmount));
+export function fromAmount(price: number, intervalDays?: number): number {
+  return Math.min(...BNPL.tenureOptions.map(t => quotePlan(price, t, undefined, 0, intervalDays).installmentAmount));
 }
 
 /** Delivery fee when buying outright: by state for home delivery, free for pick-up. */

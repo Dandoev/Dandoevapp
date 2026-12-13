@@ -5,12 +5,12 @@ import { BikeImage, Button, Card, Chip, IconButton, Pad, SafeTop, Screen, STROKE
 import { font, useTheme } from '../theme';
 import { useNav, useParams } from '../navigation';
 import { api } from '../lib/api';
-import { BNPL, everyLabel, fromAmount, perLabel, quotePlan, recommendedTenure } from '../lib/bnpl';
+import { BNPL, allowedFrequencies, defaultFrequency, everyLabel, frequencyTitle, fromAmount, perLabel, quotePlan, recommendedTenure, usableFrequency } from '../lib/bnpl';
 import { addToCart, maxQtyFor, useCart } from '../lib/cart';
 import { isBikeOutOfStock, stockBadgeText, useLiveBike } from '../lib/stockStream';
 import { naira } from '../lib/format';
 import { isKycDone, nextScreenFor } from '../lib/kycLimits';
-import { rememberKycBike, rememberKycTenure } from '../lib/kycBike';
+import { rememberKycBike, rememberKycFrequency, rememberKycTenure } from '../lib/kycBike';
 import type { KycProgress } from '../lib/types';
 
 /** 3.7 Bike detail — stage, three key specs, live stock countdown, and payment selection: Buy Now, Pay Later or Outright Payment / Cart. */
@@ -24,6 +24,11 @@ export default function BikeDetailScreen() {
   // The rider picks the plan length here; we suggest one (the admin's default plan).
   const recommended = recommendedTenure();
   const [tenure, setTenure] = useState(recommended);
+  // …and how often they pay, from what the admin offers (daily / weekly / monthly).
+  const [pickedFrequency, setFrequency] = useState(defaultFrequency());
+  const frequencies = allowedFrequencies();
+  const frequency = usableFrequency(pickedFrequency);
+  const quote = quotePlan(price, tenure, undefined, 0, frequency);
   const outOfStock = isBikeOutOfStock(bike);
   const available = !outOfStock && bike.bnplEligible;
   const inStock = !outOfStock && bike.availability === 'in_stock';
@@ -62,10 +67,11 @@ export default function BikeDetailScreen() {
     // KYC is done for this bike: remember it so the rider can carry on later from Home.
     rememberKycBike(bike);
     rememberKycTenure(tenure);
+    rememberKycFrequency(frequency);
     try {
       const { data: kyc } = await api<{ data: KycProgress }>('/api/kyc/status');
       if (isKycDone(kyc)) {
-        nav.push('Apply', { bike, tenure });
+        nav.push('Apply', { bike, tenure, repaymentIntervalDays: frequency });
       } else {
         const next = nextScreenFor(kyc, bike);
         if (next) (nav.push as any)(next.name, next.params);
@@ -202,7 +208,7 @@ export default function BikeDetailScreen() {
               <View style={{ flexDirection: 'row', gap: 12, alignItems: 'center' }}>
                 <CalendarDays size={20} color={c.brandOnSurface} strokeWidth={STROKE} />
                 <Text style={{ flex: 1, fontFamily: font.regular, fontSize: 14, lineHeight: 20, color: c.ink }}>
-                  <Text style={{ fontFamily: font.semibold }}>₦0 down.</Text> Ride home, then pay {naira(quotePlan(price, tenure).installmentAmount)} {everyLabel()} for {tenure} months.
+                  <Text style={{ fontFamily: font.semibold }}>₦0 down.</Text> Ride home, then pay {naira(quote.installmentAmount)} {everyLabel(frequency)} for {tenure} months.
                 </Text>
               </View>
               <Text style={{ fontFamily: font.semibold, fontSize: 13, color: c.ink2, marginTop: 14 }}>Choose how many months</Text>
@@ -215,7 +221,7 @@ export default function BikeDetailScreen() {
                         backgroundColor: on ? c.surface : 'transparent', borderWidth: on ? 1.5 : 1, borderColor: on ? c.brandOnSurface : c.line2 }}>
                       <Text style={{ fontFamily: font.semibold, fontSize: 15, color: on ? c.brandOnSurface : c.ink }}>{t} months</Text>
                       <Text style={{ fontFamily: font.regular, fontSize: 12, marginTop: 2, color: on ? c.brandOnSurface : c.ink2, fontVariant: ['tabular-nums'] }}>
-                        {naira(quotePlan(price, t).installmentAmount)} {perLabel()}
+                        {naira(quotePlan(price, t, undefined, 0, frequency).installmentAmount)} {perLabel(frequency)}
                       </Text>
                       {t === recommended ? (
                         <Text style={{ fontFamily: font.semibold, fontSize: 11, marginTop: 4, color: c.brandOnSurface }}>Recommended</Text>
@@ -223,6 +229,43 @@ export default function BikeDetailScreen() {
                     </Pressable>
                   );
                 })}
+              </View>
+
+              {frequencies.length > 1 ? (
+                <>
+                  <Text style={{ fontFamily: font.semibold, fontSize: 13, color: c.ink2, marginTop: 16 }}>How often do you want to pay?</Text>
+                  <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginTop: 8 }}>
+                    {frequencies.map(d => {
+                      const on = d === frequency;
+                      return (
+                        <Pressable key={d} onPress={() => setFrequency(d)} accessibilityRole="radio" accessibilityState={{ selected: on }}
+                          style={{ flexGrow: 1, flexBasis: 90, paddingVertical: 10, paddingHorizontal: 8, borderRadius: 14, alignItems: 'center',
+                            backgroundColor: on ? c.surface : 'transparent', borderWidth: on ? 1.5 : 1, borderColor: on ? c.brandOnSurface : c.line2 }}>
+                          <Text style={{ fontFamily: font.semibold, fontSize: 15, color: on ? c.brandOnSurface : c.ink }}>{frequencyTitle(d)}</Text>
+                          <Text style={{ fontFamily: font.regular, fontSize: 12, marginTop: 2, color: on ? c.brandOnSurface : c.ink2, fontVariant: ['tabular-nums'] }}>
+                            {naira(quotePlan(price, tenure, undefined, 0, d).installmentAmount)} {perLabel(d)}
+                          </Text>
+                        </Pressable>
+                      );
+                    })}
+                  </View>
+                </>
+              ) : null}
+
+              <View style={{ marginTop: 14, paddingTop: 12, borderTopWidth: 1, borderTopColor: c.line2, gap: 4 }}>
+                <View style={{ flexDirection: 'row', justifyContent: 'space-between' }}>
+                  <Text style={{ fontFamily: font.regular, fontSize: 13, color: c.ink2 }}>{frequencyTitle(frequency)} payment</Text>
+                  <Text style={{ fontFamily: font.semibold, fontSize: 15, color: c.ink, fontVariant: ['tabular-nums'] }}>{naira(quote.installmentAmount)}</Text>
+                </View>
+                <View style={{ flexDirection: 'row', justifyContent: 'space-between' }}>
+                  <Text style={{ fontFamily: font.regular, fontSize: 13, color: c.ink2 }}>Number of payments</Text>
+                  <Text style={{ fontFamily: font.regular, fontSize: 13, color: c.ink, fontVariant: ['tabular-nums'] }}>{quote.numberOfInstallments}</Text>
+                </View>
+                <View style={{ flexDirection: 'row', justifyContent: 'space-between' }}>
+                  <Text style={{ fontFamily: font.regular, fontSize: 13, color: c.ink2 }}>Total you pay</Text>
+                  <Text style={{ fontFamily: font.regular, fontSize: 13, color: c.ink, fontVariant: ['tabular-nums'] }}>{naira(quote.totalRepayable)}</Text>
+                </View>
+                <Text style={{ fontFamily: font.regular, fontSize: 11, color: c.ink3, marginTop: 2 }}>Includes interest, insurance and the processing fee. Optional savings are added later if you choose them.</Text>
               </View>
             </View>
           ) : null}

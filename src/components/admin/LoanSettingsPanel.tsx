@@ -6,7 +6,7 @@ import SupportContactSettings from './SupportContactSettings';
 import CustomerMessagesSettings from './CustomerMessagesSettings';
 import { Save, RotateCcw } from 'lucide-react';
 import { formatNaira } from '@/lib/utils';
-import { DEFAULT_LOAN_TERMS, REPAYMENT_FREQUENCIES, WEEKDAYS, frequencyOf, quotePlan, type LoanTerms } from '@/lib/loan-terms';
+import { CUSTOMER_FREQUENCIES, DEFAULT_LOAN_TERMS, WEEKDAYS, allowedFrequencies, frequencyOf, quotePlan, type LoanTerms } from '@/lib/loan-terms';
 import { DEFAULT_SAVINGS_PLANS, type SavingsPlanSettings } from '@/lib/savings-plans';
 
 type Form = Omit<LoanTerms, 'tenureOptions' | 'savingsPlans'> & { tenureOptions: string; savingsPlans: SavingsPlanSettings };
@@ -15,6 +15,7 @@ const toForm = (t: LoanTerms): Form => ({
     ...t,
     tenureOptions: t.tenureOptions.join(', '),
     savingsPlans: t.savingsPlans ?? DEFAULT_SAVINGS_PLANS,
+    paymentFrequencies: allowedFrequencies(t),
 });
 
 const field: React.CSSProperties = { display: 'flex', flexDirection: 'column', gap: '0.3rem' };
@@ -54,7 +55,15 @@ export default function LoanSettingsPanel({ canEdit = true }: { canEdit?: boolea
     const set = <K extends keyof Form>(k: K, v: Form[K]) => { setForm({ ...form, [k]: v }); setMessage(null); };
     const num = (k: keyof Form) => (e: React.ChangeEvent<HTMLInputElement>) => set(k, (e.target.value === '' ? 0 : Number(e.target.value)) as never);
     const dirty = JSON.stringify(form) !== JSON.stringify(saved);
-    const weekdayApplies = form.repaymentIntervalDays === 7 || form.repaymentIntervalDays === 14;
+    const offered = allowedFrequencies(form);
+    const weekdayApplies = offered.includes(7);
+    // Switch a way of paying on or off; the one shown first moves if it was switched off.
+    const toggleFrequency = (days: number, on: boolean) => {
+        const next = on ? [...new Set([...offered, days])].sort((a, b) => a - b) : offered.filter((d) => d !== days);
+        if (!next.length) return;
+        setForm({ ...form, paymentFrequencies: next, repaymentIntervalDays: next.includes(form.repaymentIntervalDays) ? form.repaymentIntervalDays : next.includes(7) ? 7 : next[0] });
+        setMessage(null);
+    };
     const terms: LoanTerms = { ...form, tenureOptions: tenures.length ? tenures : [form.defaultTenure] };
     const example = quotePlan(examplePrice, tenures.includes(form.defaultTenure) ? form.defaultTenure : tenures[0] || 12, terms);
     const freq = frequencyOf(form.repaymentIntervalDays);
@@ -103,15 +112,28 @@ export default function LoanSettingsPanel({ canEdit = true }: { canEdit?: boolea
                 <div className="card card-elevated" style={{ padding: '1.5rem', marginBottom: '1rem' }}>
                     <h3 style={{ fontWeight: 700, marginBottom: '1rem' }}>Payments</h3>
                     <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: '1rem' }}>
+                        <div style={field}>
+                            <span className="form-label">How riders may pay</span>
+                            <div className="flex" style={{ gap: '1rem', flexWrap: 'wrap', padding: '0.5rem 0' }}>
+                                {CUSTOMER_FREQUENCIES.map(d => (
+                                    <label key={d} className="flex items-center" style={{ gap: 6, fontSize: 'var(--text-sm)', cursor: 'pointer' }}>
+                                        <input type="checkbox" checked={offered.includes(d)} disabled={offered.length === 1 && offered.includes(d)} onChange={e => toggleFrequency(d, e.target.checked)} />
+                                        {frequencyOf(d).label}
+                                    </label>
+                                ))}
+                            </div>
+                            <span style={hint}>Riders choose one of these on the bike page, before KYC. Keep at least one on.</span>
+                        </div>
                         <label style={field}>
-                            <span className="form-label">How often riders pay</span>
-                            <select className="form-input" value={form.repaymentIntervalDays} onChange={e => set('repaymentIntervalDays', Number(e.target.value))}>
-                                {REPAYMENT_FREQUENCIES.map(f => <option key={f.days} value={f.days}>{f.label}</option>)}
+                            <span className="form-label">Selected first</span>
+                            <select className="form-input" value={offered.includes(form.repaymentIntervalDays) ? form.repaymentIntervalDays : offered[0]} onChange={e => set('repaymentIntervalDays', Number(e.target.value))}>
+                                {offered.map(d => <option key={d} value={d}>{frequencyOf(d).label}</option>)}
                             </select>
+                            <span style={hint}>What riders see until they pick.</span>
                         </label>
                         {weekdayApplies && (
                             <label style={field}>
-                                <span className="form-label">Payment day</span>
+                                <span className="form-label">Payment day (weekly plans)</span>
                                 <select className="form-input" value={form.repaymentDayOfWeek ?? ''} onChange={e => set('repaymentDayOfWeek', e.target.value === '' ? null : Number(e.target.value))}>
                                     <option value="">Same weekday as approval</option>
                                     {WEEKDAYS.map((d, i) => <option key={d} value={i}>{d}</option>)}
@@ -290,7 +312,7 @@ export default function LoanSettingsPanel({ canEdit = true }: { canEdit?: boolea
                         <RotateCcw size={16} /> Undo changes
                     </button>
                     <button className="btn btn-primary" disabled={!dirty || busy} onClick={() => {
-                        if (confirm(`Save these terms? New applications will pay ${freq.label.toLowerCase()} (${formatNaira(example.installmentAmount)} on a ${formatNaira(examplePrice)} bike over ${example.tenure} months).`)) save();
+                        if (confirm(`Save these terms? Riders can choose to pay ${offered.map((d) => frequencyOf(d).label.toLowerCase()).join(', ')}. Example: ${freq.label.toLowerCase()}, ${formatNaira(example.installmentAmount)} on a ${formatNaira(examplePrice)} bike over ${example.tenure} months.`)) save();
                     }}>
                         <Save size={16} /> {busy ? 'Saving…' : 'Save loan settings'}
                     </button>

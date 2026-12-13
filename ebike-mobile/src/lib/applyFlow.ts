@@ -6,7 +6,7 @@ import type { SavingsSelection } from './bnpl';
  * The application screen stays open underneath; the plan and "go to the review" are handed
  * back to it through these drafts (kept with the rest of the application's draft).
  */
-export type ChosenPlan = { tenure: number; savingsPlan: SavingsSelection };
+export type ChosenPlan = { tenure: number; savingsPlan: SavingsSelection; repaymentIntervalDays?: number };
 
 const planKey = (bikeId: string) => `apply.${bikeId}.plan`;
 const readyKey = (bikeId: string) => `apply.${bikeId}.ready`;

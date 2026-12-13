@@ -26,6 +26,22 @@ export const REPAYMENT_FREQUENCIES = [
 
 export type RepaymentIntervalDays = (typeof REPAYMENT_FREQUENCIES)[number]['days'];
 
+/** The frequencies a customer can be offered to choose from. */
+export const CUSTOMER_FREQUENCIES = [1, 7, 30] as const;
+
+/** What customers may choose now (never empty: falls back to the one the admin shows first). */
+export function allowedFrequencies(terms: Pick<LoanTerms, 'paymentFrequencies' | 'repaymentIntervalDays'>): number[] {
+  const on = (terms.paymentFrequencies ?? [...CUSTOMER_FREQUENCIES]).filter((d) => (CUSTOMER_FREQUENCIES as readonly number[]).includes(d));
+  const list = on.length ? on : [terms.repaymentIntervalDays];
+  return [...new Set(list)].sort((a, b) => a - b);
+}
+
+/** The frequency selected until the customer picks one. */
+export function defaultFrequency(terms: Pick<LoanTerms, 'paymentFrequencies' | 'repaymentIntervalDays'>): number {
+  const allowed = allowedFrequencies(terms);
+  return allowed.includes(terms.repaymentIntervalDays) ? terms.repaymentIntervalDays : allowed.includes(7) ? 7 : allowed[0];
+}
+
 export const WEEKDAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'] as const;
 
 export interface LoanTerms {
@@ -73,12 +89,18 @@ export interface LoanTerms {
   level3MaxBikes: number;
   /** Optional savings plans & their monthly interest rates (admin-configurable). */
   savingsPlans?: SavingsPlanSettings;
+  /**
+   * How often customers may choose to pay (days between payments): daily 1, weekly 7, monthly 30.
+   * Admin → Loan Settings. repaymentIntervalDays is the one shown first.
+   */
+  paymentFrequencies?: number[];
 }
 
 /** Used until an admin saves Loan Settings. */
 export const DEFAULT_LOAN_TERMS: LoanTerms = {
   repaymentIntervalDays: 7,
   repaymentDayOfWeek: null,
+  paymentFrequencies: [1, 7, 30],
   interestRatePercent: 4,
   processingFee: 20000,
   healthInsuranceFee: 60000,

@@ -19,7 +19,7 @@ export type Routes = {
   /** quantity: how many, as chosen on the bike page (default 1). */
   BuyOutright: { bike: Bike; quantity?: number };
   Cart: undefined;
-  Apply: { bike: Bike; tenure?: number; savingsPlan?: SavingsSelection };
+  Apply: { bike: Bike; tenure?: number; repaymentIntervalDays?: number; savingsPlan?: SavingsSelection };
   ApplicationStatus: { loanId?: string } | undefined;
   Schedule: { loan: Loan };
   PayNow: { loan: Loan; repayment: Repayment };

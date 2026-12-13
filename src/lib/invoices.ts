@@ -10,6 +10,7 @@ import prisma from './prisma';
 import logger from './logger';
 import { sendEmail } from './resend';
 import { frequencyOf } from './loan-terms';
+import type { HandoverRecord } from './handover';
 import { getInvoiceSettings, isSafeLogoUrl, INVOICE_FIELDS, type InvoiceField, type InvoiceSettings } from './invoice-settings';
 
 export const formatInvoiceNumber = (n: number) => `DEV-INV-${String(n).padStart(6, '0')}`;
@@ -156,7 +157,39 @@ function resolveInvoiceLogoSrc(logoUrl: string | undefined, forEmail?: boolean):
   return raw;
 }
 
-export function renderInvoiceHtml(s: InvoiceSnapshot, opts: { forEmail?: boolean; voided?: { at: string; reason: string } } = {}): string {
+const lagosTime = (iso: string) =>
+  new Date(iso).toLocaleString('en-NG', { timeZone: 'Africa/Lagos', day: 'numeric', month: 'long', year: 'numeric', hour: 'numeric', minute: '2-digit' });
+
+/**
+ * The digital signatures, from the bike handover: staff make a one-time QR code (and 6-digit
+ * code) for this plan; the rider, signed in to their own DandoEv account, scans it and confirms
+ * the bike's numbers. Only the plan's own customer can use the code, so that confirmation is
+ * the rider's signature, and making the code is the staff member's.
+ */
+function digitalSignatures(s: InvoiceSnapshot, r: HandoverRecord | null | undefined) {
+  if (!r) return { block: '', rider: null as string | null, staff: null as string | null };
+  const riderSigned = r.method !== 'staff';
+  const how = r.method === 'qr' ? 'scanning the handover QR code' : 'entering the 6-digit handover code';
+  const chassis = s.hardware.chassisNumber ? ` (chassis no. ${esc(s.hardware.chassisNumber)})` : '';
+  const tick = '<span style="display:inline-block;width:18px;color:#067647;font-weight:800">&#10003;</span>';
+  const lines = [
+    riderSigned
+      ? `${tick}<strong>Rider:</strong> ${esc(s.customer.name)} confirmed receiving this bike${chassis} in the DandoEv app on ${esc(lagosTime(r.confirmedAt))}, by ${how} while signed in to their own account${r.location ? '. Their location at handover was recorded' : ''}.`
+      : `<span style="display:inline-block;width:18px;color:#B54708;font-weight:800">!</span><strong>Rider:</strong> not confirmed in the app. Staff marked the bike as received on ${esc(lagosTime(r.confirmedAt))}, so the rider should sign below.`,
+    `${tick}<strong>For DandoEv:</strong> ${esc(r.staffName)} started the handover and issued the rider's one-time code on ${esc(lagosTime(r.codeCreatedAt))}.`,
+  ];
+  const block = `<div style="margin-top:22px;padding:12px 14px;border-radius:8px;border:1px solid #ABEFC6;background:#ECFDF3;font-size:13px;line-height:1.6">` +
+    `<div style="font-size:12px;letter-spacing:.08em;text-transform:uppercase;color:#067647;font-weight:700;margin-bottom:4px">Signed digitally at handover</div>` +
+    lines.map((l) => `<div>${l}</div>`).join('') +
+    `<div style="margin-top:6px;color:#5B6078;font-size:12px">The code works once, only for this rider's account, and is recorded in DandoEv's audit log with plan ref. ${esc(s.plan.reference)}.</div></div>`;
+  return {
+    block,
+    rider: riderSigned ? `${esc(s.customer.name)}|${esc(lagosTime(r.confirmedAt))}` : null,
+    staff: `${esc(r.staffName)}|${esc(lagosTime(r.codeCreatedAt))}`,
+  };
+}
+
+export function renderInvoiceHtml(s: InvoiceSnapshot, opts: { forEmail?: boolean; voided?: { at: string; reason: string }; handover?: HandoverRecord | null } = {}): string {
   const on = (f: InvoiceField) => s.display.fields[f] !== false;
   const row = (f: InvoiceField | null, label: string, value: unknown) =>
     (f && !on(f)) || value === null || value === undefined || value === ''
@@ -182,10 +215,20 @@ export function renderInvoiceHtml(s: InvoiceSnapshot, opts: { forEmail?: boolean
       `The rider may not sell, transfer, pledge or otherwise dispose of it until then.</div>`
     : '';
 
+  const digital = digitalSignatures(s, opts.handover);
+  // A signature line for the rider or for DandoEv is filled in when it was signed digitally.
+  const signedFor = (l: string) => (/witness/i.test(l) ? null : /dandoev|staff|company/i.test(l) ? digital.staff : /rider|customer/i.test(l) ? digital.rider : null);
   const signatures = s.display.signatures.show && s.display.signatures.lines.length
-    ? `<table role="presentation" style="width:100%;margin-top:34px;border-collapse:separate;border-spacing:16px 0"><tr>${s.display.signatures.lines.map((l) =>
-        `<td style="vertical-align:bottom;font-size:12px;color:#5B6078"><div style="border-bottom:1px solid #1A1D3A;height:42px"></div>` +
-        `<div style="margin-top:6px;font-weight:600;color:#1A1D3A">${esc(l)}</div><div style="margin-top:14px">Name: ____________________</div><div style="margin-top:10px">Date: ____________</div></td>`).join('')}</tr></table>`
+    ? `<table role="presentation" style="width:100%;margin-top:34px;border-collapse:separate;border-spacing:16px 0"><tr>${s.display.signatures.lines.map((l) => {
+        const signed = signedFor(l);
+        if (signed) {
+          const [who, when] = signed.split('|');
+          return `<td style="vertical-align:bottom;font-size:12px;color:#5B6078"><div style="border-bottom:1px solid #1A1D3A;height:42px;display:flex;align-items:flex-end;color:#067647;font-weight:700;font-style:italic">&#10003; Signed digitally</div>` +
+            `<div style="margin-top:6px;font-weight:600;color:#1A1D3A">${esc(l)}</div><div style="margin-top:14px">Name: <strong style="color:#1A1D3A">${who}</strong></div><div style="margin-top:10px">Date: <strong style="color:#1A1D3A">${when}</strong></div></td>`;
+        }
+        return `<td style="vertical-align:bottom;font-size:12px;color:#5B6078"><div style="border-bottom:1px solid #1A1D3A;height:42px"></div>` +
+          `<div style="margin-top:6px;font-weight:600;color:#1A1D3A">${esc(l)}</div><div style="margin-top:14px">Name: ____________________</div><div style="margin-top:10px">Date: ____________</div></td>`;
+      }).join('')}</tr></table>`
     : '';
 
   const voided = opts.voided
@@ -218,6 +261,7 @@ ${section('Payment plan', row('downPayment', 'Down payment', naira(p.downPayment
 ${on('firstPaymentNote') ? `<p style="margin:10px 0 0;font-size:13px;color:#1A1D3A"><strong>First payment is due on the day you receive your bike</strong>, then ${esc(p.frequency.toLowerCase())} until the plan is paid.</p>` : ''}
 ${on('notes') && s.notes ? `<p style="margin:14px 0 0;font-size:13px;color:#5B6078"><strong>Notes:</strong> ${esc(s.notes)}</p>` : ''}
 ${ownership}
+${digital.block}
 ${signatures}
 <p style="margin-top:26px;font-size:12px;color:#5B6078;line-height:1.5">${on('approvedBy') ? `Approved by ${esc(s.approvedBy)}. ` : ''}${esc(s.display.footer)}</p>
 </div></body></html>`;

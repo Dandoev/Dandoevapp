@@ -5,7 +5,7 @@ import prisma from '@/lib/prisma';
 import logger from '@/lib/logger';
 import { checkRateLimit, rateLimitResponse } from '@/lib/rate-limiter';
 import { decryptField, encryptField } from '@/lib/field-encryption';
-import { ensureWallet } from '@/lib/wallet';
+import { ensureWallet, withdrawableBalance } from '@/lib/wallet';
 import { MIN_WITHDRAWAL, PayoutError, bankCodeForName, listBanks, nameMatches, payoutFromWallet, resolveAccount } from '@/lib/payouts';
 
 // While a plan is being decided or paid, wallet money is kept for the instalments.
@@ -24,11 +24,14 @@ async function load(userId: string) {
 
 /** GET /api/wallet/withdraw — what can be withdrawn and to which saved account. */
 export const GET = withAuth(async (_req: NextRequest, ctx: ApiContext) => {
-  const { user, wallet, loan, accountNumber } = await load(ctx.user.sub);
+  const { user, loan, accountNumber } = await load(ctx.user.sub);
+  const bal = await withdrawableBalance(prisma, ctx.user.sub);
   return NextResponse.json({
     success: true,
     data: {
-      available: Number(wallet.mainBalance),
+      available: bal.withdrawable,
+      /** Bonus money in the wallet: pays instalments, can't be withdrawn. */
+      bonus: bal.bonus,
       min: MIN_WITHDRAWAL,
       savedBank: user?.bankName && accountNumber ? { bankName: user.bankName, accountLast4: accountNumber.slice(-4), accountName: user.bankAccountName } : null,
       blocked: loan ? 'You have a plan in progress, so your wallet money is kept for your payments. You can withdraw once the plan is finished.' : null,
@@ -61,7 +64,12 @@ export const POST = withAuth(async (req: NextRequest, ctx: ApiContext) => {
   if (!user) return NextResponse.json({ error: 'Account not found' }, { status: 404 });
   if (loan) return NextResponse.json({ error: 'You have a plan in progress, so your wallet money is kept for your payments. You can withdraw once the plan is finished.', loanStatus: loan.status }, { status: 403 });
   if (amount < MIN_WITHDRAWAL) return NextResponse.json({ error: `The smallest withdrawal is ₦${MIN_WITHDRAWAL}.` }, { status: 400 });
-  if (amount > Number(wallet.mainBalance)) return NextResponse.json({ error: 'That is more than your wallet balance.' }, { status: 400 });
+  const bal = await withdrawableBalance(prisma, ctx.user.sub);
+  if (amount > bal.withdrawable) {
+    return NextResponse.json({ error: bal.bonus > 0 && amount <= Number(wallet.mainBalance)
+      ? `You can withdraw up to ₦${bal.withdrawable.toLocaleString('en-NG')}. ₦${bal.bonus.toLocaleString('en-NG')} of your wallet is a bonus from DandoEV: it pays your instalments but can't be withdrawn.`
+      : 'That is more than your wallet balance.' }, { status: 400 });
+  }
 
   try {
     const usingNew = !!(bankCode && newNumber);

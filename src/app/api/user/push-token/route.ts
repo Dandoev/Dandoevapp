@@ -19,6 +19,10 @@ async function handler(req: NextRequest, ctx: ApiContext) {
 
     const before = await prisma.user.findUnique({ where: { id: ctx.user.sub }, select: { pushToken: true } });
 
+    // A phone belongs to whoever is signed in on it now: no other account may keep this token,
+    // or that account's notifications (approvals, pickup times…) would show on this phone.
+    await prisma.user.updateMany({ where: { pushToken: token, id: { not: ctx.user.sub } }, data: { pushToken: null, pushPlatform: null } });
+
     await prisma.user.update({
       where: { id: ctx.user.sub },
       data: {

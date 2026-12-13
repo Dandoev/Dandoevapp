@@ -9,7 +9,7 @@ import { api } from '../lib/api';
 import { useAccount } from '../lib/account';
 import { dayMonthYear, naira, time } from '../lib/format';
 
-type Info = { available: number; min: number; savedBank: { bankName: string; accountLast4: string; accountName: string | null } | null; blocked: string | null };
+type Info = { available: number; bonus?: number; min: number; savedBank: { bankName: string; accountLast4: string; accountName: string | null } | null; blocked: string | null };
 type Bank = { name: string; code: string };
 
 /**
@@ -127,7 +127,7 @@ export default function WithdrawScreen() {
                   />
                 </View>
                 <T v="caption" style={{ marginTop: 6, color: amount > available ? c.crit : undefined }}>
-                  {amount > available ? 'More than your balance' : `Available: ${naira(available)}`}
+                  {amount > available ? 'More than you can withdraw' : `Available: ${naira(available)}`}{ready?.bonus ? ` · ${naira(ready.bonus)} bonus pays instalments only` : ''}
                 </T>
               </View>
               <View style={{ flexDirection: 'row', gap: 8, paddingVertical: 18, justifyContent: 'center' }}>

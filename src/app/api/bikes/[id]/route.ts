@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import prisma from '@/lib/prisma';
 import logger from '@/lib/logger';
 import { releaseExpiredOrders } from '@/lib/order-expiry';
+import { brandBikes } from '@/lib/bike-badge';
 
 /**
  * GET /api/bikes/[id] — one bike for the product page, checkout and BNPL application.
@@ -25,7 +26,8 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ id: 
       },
     });
     if (!bike) return NextResponse.json({ error: 'Bike not found' }, { status: 404 });
-    return NextResponse.json({ success: true, data: bike });
+    const [branded] = await brandBikes([bike]);
+    return NextResponse.json({ success: true, data: branded });
   } catch (error) {
     logger.error({ error, bikeId: id }, 'Failed to load bike');
     return NextResponse.json({ error: 'Failed to load bike' }, { status: 500 });

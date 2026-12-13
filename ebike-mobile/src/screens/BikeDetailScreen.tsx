@@ -172,7 +172,7 @@ export default function BikeDetailScreen() {
                 {cartCount > 0 ? <Text style={{ fontFamily: font.semibold, fontSize: 13, color: '#15162B' }}>{cartCount}</Text> : null}
               </Pressable>
               <IconButton icon={ShareIcon} label="Share" filled color="#15162B" size={20}
-                onPress={() => Share.share({ message: `${bike.name} on DandoEV: ${naira(price)}, or from ${naira(fromAmount(price))} ${everyLabel()} with ₦0 down.` })} />
+                onPress={() => Share.share({ message: `${bike.name} on DandoEV: ${naira(price)}, or from ${naira(fromAmount(price))} ${everyLabel()} with ₦0 down payment.` })} />
             </View>
           </View>
         </SafeTop>
@@ -208,7 +208,7 @@ export default function BikeDetailScreen() {
               <View style={{ flexDirection: 'row', gap: 12, alignItems: 'center' }}>
                 <CalendarDays size={20} color={c.brandOnSurface} strokeWidth={STROKE} />
                 <Text style={{ flex: 1, fontFamily: font.regular, fontSize: 14, lineHeight: 20, color: c.ink }}>
-                  <Text style={{ fontFamily: font.semibold }}>₦0 down.</Text> Ride home, then pay {naira(quote.installmentAmount)} {everyLabel(frequency)} for {tenure} months.
+                  <Text style={{ fontFamily: font.semibold }}>₦0 down payment.</Text> Ride home, then pay {naira(quote.installmentAmount)} {everyLabel(frequency)} for {tenure} months.
                 </Text>
               </View>
               <Text style={{ fontFamily: font.semibold, fontSize: 13, color: c.ink2, marginTop: 14 }}>Choose how many months</Text>

@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 import prisma from '@/lib/prisma';
 import logger from '@/lib/logger';
 import { releaseExpiredOrders } from '@/lib/order-expiry';
+import { brandBikes } from '@/lib/bike-badge';
 
 /**
  * GET /api/bikes — public catalogue for the mobile app.
@@ -43,7 +44,8 @@ export async function GET() {
         updatedAt: true,
       },
     });
-    return NextResponse.json({ success: true, data: bikes });
+    // Photos with the DandoEv badge on them, when it's switched on.
+    return NextResponse.json({ success: true, data: await brandBikes(bikes) });
   } catch (error) {
     logger.error({ error }, 'Failed to list bikes');
     return NextResponse.json({ error: 'Failed to load bikes' }, { status: 500 });

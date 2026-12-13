@@ -266,7 +266,7 @@ function NewCustomer({ onBrowse }: { onBrowse: () => void }) {
         </View>
         <View style={{ padding: 18 }}>
           <T v="headline">Find your first e‑bike</T>
-          <T v="caption" style={{ marginTop: 3 }}>₦0 down. Spread the cost over 6 to 18 months.</T>
+          <T v="caption" style={{ marginTop: 3 }}>₦0 down payment. Spread the cost over 6 to 18 months.</T>
           <Button title="Browse bikes" onPress={onBrowse} style={{ height: 46, borderRadius: 13, marginTop: 14 }} />
         </View>
       </Card>

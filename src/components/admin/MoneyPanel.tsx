@@ -4,12 +4,13 @@ import { useCallback, useEffect, useState } from 'react';
 import { Download, Plus, Trash2 } from 'lucide-react';
 import { formatNaira } from '@/lib/utils';
 import { EXPENSE_CATEGORIES } from '@/lib/expense-categories';
+import { CustomerCreditsPanel } from './CustomerCredits';
 
 type Payer = { name: string | null; bank: string | null; account: string | null; narration: string | null; method: string };
 type Data = {
     totals: {
         received: number; paystackFees: number; feesUnknown: number; paidOut: number; pendingOut: number; expenses: number; net: number;
-        walletMain: number; walletLocked: number; paidFromWallets: number; bikeMoney: number;
+        walletMain: number; walletLocked: number; paidFromWallets: number; givenToCustomers?: number; bikeMoney: number;
     };
     byPurpose: { purpose: string; label: string; count: number; amount: number }[];
     payments: { id: string; date: string; customerId: string; customer: string; phone: string | null; purposeLabel: string; amount: number; fee: number | null; payer: Payer; reference: string }[];
@@ -120,6 +121,8 @@ export default function MoneyPanel({ onOpenWallet }: { onOpenWallet: (userId: st
                 </div>
             )}
 
+            <CustomerCreditsPanel />
+
             {error && <div className="badge badge-danger" style={{ padding: '0.75rem 1rem', marginBottom: '1rem' }}>{error}</div>}
             {!data && !error && <div style={{ color: 'var(--gray-500)' }}>Loading… (asking Paystack who paid older payments can take a few seconds)</div>}
 
@@ -145,7 +148,8 @@ export default function MoneyPanel({ onOpenWallet }: { onOpenWallet: (userId: st
                                 Wallet top-ups belong to the customer until they pay an instalment with them, or withdraw them.
                             </p>
                             {line('In customer wallets now', t.walletMain)}
-                            {line('Locked savings now', t.walletLocked)}
+                            {line('Locked savings now', t.walletLocked, { hint: 'The customer\'s; released when their plan is finished' })}
+                            {line('Given by DandoEV (bonuses, refunds…)', t.givenToCustomers ?? 0, { hint: 'In this period; now part of the wallets above' })}
                             {line('Paid from wallets towards instalments', t.paidFromWallets, { hint: 'In this period' })}
                             {line('Paid for bikes directly (instalments and purchases)', t.bikeMoney, { hint: 'In this period' })}
                         </div>

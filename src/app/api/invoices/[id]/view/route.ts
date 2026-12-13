@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { renderInvoiceHtml, verifyInvoiceToken, type InvoiceSnapshot } from '@/lib/invoices';
 import { checkRateLimit, rateLimitResponse, RATE_LIMITS } from '@/lib/rate-limiter';
 import prisma from '@/lib/prisma';
+import { handoverRecord } from '@/lib/handover';
 
 type Params = { params: Promise<{ id: string }> };
 
@@ -19,10 +20,13 @@ export async function GET(req: NextRequest, { params }: Params) {
   if (!/^[0-9a-f-]{36}$/i.test(id) || !verifyInvoiceToken(id, req.nextUrl.searchParams.get('t'))) {
     return new NextResponse('This invoice link is not valid or has expired. Open the invoice again from the DandoEv app.', { status: 403, headers: { 'Content-Type': 'text/plain; charset=utf-8' } });
   }
-  const invoice = await prisma.invoice.findUnique({ where: { id }, select: { snapshot: true, voidedAt: true, voidReason: true } });
+  const invoice = await prisma.invoice.findUnique({ where: { id }, select: { loanId: true, snapshot: true, voidedAt: true, voidReason: true } });
   if (!invoice) return new NextResponse('Invoice not found', { status: 404 });
 
+  // The rider's confirmation in the app (QR or code) is their digital signature.
+  const handover = await handoverRecord(invoice.loanId).catch(() => null);
   const html = renderInvoiceHtml(invoice.snapshot as unknown as InvoiceSnapshot, {
+    handover,
     voided: invoice.voidedAt ? { at: invoice.voidedAt.toISOString(), reason: invoice.voidReason ?? '' } : undefined,
   });
   return new NextResponse(html, {

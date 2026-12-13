@@ -11,7 +11,7 @@ type Details = {
 type Done = { staffName: string; confirmedAt: string; method: 'qr' | 'code' | 'staff'; location: { latitude: number; longitude: number } | null };
 type Unit = { id: string; chassisNumber: string; motorNumber: string | null; batterySerial: string | null; color: string | null };
 type PickupInfo = { at: string; place: string | null; note: string | null };
-type Status = { details: Details; disbursedAt: string | null; pickup?: PickupInfo | null; units?: Unit[]; open: { staffName: string; createdAt: string; expiresAt: string } | null; done: Done | null };
+type Status = { details: Details; disbursedAt: string | null; pickup?: PickupInfo | null; units?: Unit[]; open: { staffName: string; createdAt: string; expiresAt: string; qr?: string; code?: string } | null; done: Done | null };
 type Made = { qr: string; code: string; expiresAt: string };
 
 const when = (iso: string) => new Date(iso).toLocaleString('en-NG', { dateStyle: 'medium', timeStyle: 'short', timeZone: 'Africa/Lagos' });
@@ -96,7 +96,18 @@ export default function HandoverModal({ loanId, onClose, onDone }: { loanId: str
         let live = true;
         fetch(`/api/admin/loans/${loanId}/handover`, { credentials: 'same-origin' })
             .then(async r => ({ ok: r.ok, body: await r.json().catch(() => ({})) }))
-            .then(({ ok, body }) => { if (!live) return; if (ok) setStatus(body); else setError(body.error || 'Could not load the handover.'); })
+            .then(async ({ ok, body }) => {
+                if (!live) return;
+                if (!ok) { setError(body.error || 'Could not load the handover.'); return; }
+                setStatus(body);
+                // A code is already open: show the same QR and code again (not a new one).
+                const o = body.open as Status['open'];
+                if (o?.qr && o.code && !body.done) {
+                    setMade({ qr: o.qr, code: o.code, expiresAt: o.expiresAt });
+                    const img = await QRCode.toDataURL(o.qr, { width: 320, margin: 1, errorCorrectionLevel: 'M' });
+                    if (live) setQrImage(img);
+                }
+            })
             .catch(() => {});
         return () => { live = false; };
     }, [loanId]);

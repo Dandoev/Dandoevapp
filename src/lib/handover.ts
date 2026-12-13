@@ -15,6 +15,7 @@
 // ============================================================
 import { createHash, randomBytes, randomInt, timingSafeEqual } from 'crypto';
 import prisma from './prisma';
+import { decryptField, encryptField } from './field-encryption';
 import logger from './logger';
 import { startRepayments, notifyPlanStarted } from './plan-start';
 
@@ -33,6 +34,9 @@ type OpenCode = {
   createdAt: string;
   expiresAt: string;
   wrongTries: number;
+  /** The same QR and code, encrypted, so staff see them again after closing the window. */
+  qrEnc?: string;
+  codeEnc?: string;
 };
 
 export type HandoverRecord = {
@@ -113,6 +117,7 @@ export async function createHandoverCode(loanId: string, staffId: string) {
   const expiresAt = new Date(now.getTime() + HANDOVER_HOURS * 3600_000);
   const open: OpenCode = {
     tokenHash: sha(token), codeHash: sha(`${loanId}:${code}`),
+    qrEnc: encryptField(`${QR_PREFIX}${loanId}:${token}`), codeEnc: encryptField(code),
     staffId, staffName: personName(staff), createdAt: now.toISOString(), expiresAt: expiresAt.toISOString(), wrongTries: 0,
   };
   await writeJson(OPEN_PREFIX + loanId, open);
@@ -130,10 +135,20 @@ export async function handoverStatus(loanId: string) {
     readJson<HandoverRecord>(DONE_PREFIX + loanId),
   ]);
   const live = open && Date.parse(open.expiresAt) > Date.now() && open.wrongTries < MAX_WRONG_TRIES;
+  let shown: { qr: string; code: string } | null = null;
+  if (live && open.qrEnc && open.codeEnc) {
+    try { shown = { qr: decryptField(open.qrEnc), code: decryptField(open.codeEnc) }; } catch { shown = null; }
+  }
   return {
-    open: live ? { staffName: open.staffName, createdAt: open.createdAt, expiresAt: open.expiresAt } : null,
+    // Staff only (this is read by the admin handover route): the open QR and code, to show them again.
+    open: live ? { staffName: open.staffName, createdAt: open.createdAt, expiresAt: open.expiresAt, ...(shown ?? {}) } : null,
     done,
   };
+}
+
+/** The handover record (who handed over, when, how the rider confirmed), or null before handover. */
+export async function handoverRecord(loanId: string): Promise<HandoverRecord | null> {
+  return readJson<HandoverRecord>(DONE_PREFIX + loanId);
 }
 
 /** Staff: cancel an open code. */

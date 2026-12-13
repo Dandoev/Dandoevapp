@@ -11,6 +11,7 @@ import NotificationsPanel from '@/components/admin/NotificationsPanel';
 import { CreditChecksPanel } from '@/components/admin/CreditCheckPanel';
 import LoanSettingsPanel from '@/components/admin/LoanSettingsPanel';
 import InvoiceSettingsPanel from '@/components/admin/InvoiceSettingsPanel';
+import BikeBadgePanel from '@/components/admin/BikeBadgePanel';
 import RecordsPanel from '@/components/admin/RecordsPanel';
 import MoneyPanel from '@/components/admin/MoneyPanel';
 import WalletDrawer from '@/components/admin/WalletDrawer';
@@ -576,7 +577,7 @@ export default function AdminDashboard() {
             if (res.ok) {
                 alert(`Loan ${action}ed successfully`);
                 // Refresh loans
-                const lRes = await fetch('/api/loans');
+                const lRes = await fetch('/api/loans?scope=all');
                 const lData = await lRes.json();
                 setLoans(Array.isArray(lData.data) ? lData.data : []);
             } else {
@@ -590,8 +591,8 @@ export default function AdminDashboard() {
 
     useEffect(() => {
         Promise.all([
-            fetch('/api/loans').then(r => r.json()),
-            fetch('/api/orders').then(r => r.json())
+            fetch('/api/loans?scope=all').then(r => r.json()),
+            fetch('/api/orders?scope=all').then(r => r.json())
         ]).then(([l, o]) => {
             setLoans(Array.isArray(l?.data) ? l.data : []);
             setOrders(Array.isArray(o?.data) ? o.data : []);
@@ -907,7 +908,7 @@ export default function AdminDashboard() {
                             setAccountAction(null);
                             setDetailsLoanId(null);
                             fetchUserList();
-                            const l = await fetch('/api/loans').then(r => r.json()).catch(() => null);
+                            const l = await fetch('/api/loans?scope=all').then(r => r.json()).catch(() => null);
                             setLoans(Array.isArray(l?.data) ? l.data : []);
                         }} />
                 )}
@@ -917,7 +918,7 @@ export default function AdminDashboard() {
                         onClose={() => setApproveLoanId(null)}
                         onApproved={async () => {
                             setApproveLoanId(null);
-                            const l = await fetch('/api/loans').then(r => r.json()).catch(() => null);
+                            const l = await fetch('/api/loans?scope=all').then(r => r.json()).catch(() => null);
                             setLoans(Array.isArray(l?.data) ? l.data : []);
                         }}
                     />
@@ -1029,7 +1030,7 @@ export default function AdminDashboard() {
                                                     <button className="btn btn-ghost btn-sm" style={{ fontSize: 'var(--text-xs)' }} onClick={async () => {
                                                         const res = await fetch(`/api/admin/location-checkpoints/${cp.id}/address-check`, { method: 'POST' });
                                                         if (!res.ok) { const e = await res.json().catch(() => ({})); alert(e.error || 'The address check failed again.'); }
-                                                        const lRes = await fetch('/api/loans');
+                                                        const lRes = await fetch('/api/loans?scope=all');
                                                         if (lRes.ok) { const d = await lRes.json(); setLoans(d.data || []); }
                                                     }}>Check again</button>
                                                 )}
@@ -1046,13 +1047,13 @@ export default function AdminDashboard() {
                                         loanTenure={loan.tenure}
                                         maxAccounts={loan.maxBankAccounts ?? 3}
                                         onChanged={async () => {
-                                            const lRes = await fetch('/api/loans');
+                                            const lRes = await fetch('/api/loans?scope=all');
                                             if (lRes.ok) { const d = await lRes.json(); setLoans(d.data || []); }
                                         }}
                                     />
 
                                     <LoanPlanPanel loan={loan} onChanged={async () => {
-                                        const lRes = await fetch('/api/loans');
+                                        const lRes = await fetch('/api/loans?scope=all');
                                         if (lRes.ok) { const d = await lRes.json(); setLoans(d.data || []); }
                                     }} />
 
@@ -1066,7 +1067,7 @@ export default function AdminDashboard() {
                                     </div>
 
                                     <GuarantorReview loanId={loan.id} onChange={async () => {
-                                        const lRes = await fetch('/api/loans');
+                                        const lRes = await fetch('/api/loans?scope=all');
                                         if (lRes.ok) { const d = await lRes.json(); setLoans(d.data || []); }
                                     }} />
 
@@ -1164,6 +1165,7 @@ export default function AdminDashboard() {
                                 </tbody>
                             </table>
                         </div>
+                        <div style={{ marginTop: '1.5rem' }}><BikeBadgePanel /></div>
                     </div>
                 )}
 

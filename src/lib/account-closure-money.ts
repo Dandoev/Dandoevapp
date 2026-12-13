@@ -7,7 +7,7 @@
 import crypto from 'crypto';
 import prisma from './prisma';
 import logger from './logger';
-import { creditLockedSavings, debitWalletForRepayment, ensureWallet, unlockSavings } from './wallet';
+import { creditLockedSavings, debitWalletForRepayment, ensureWallet, unlockSavings, withdrawableBalance } from './wallet';
 import { savingsPerRepayment } from './loan-engine';
 import { decryptField } from './field-encryption';
 import { bankCodeForName, nameMatches, payoutFromWallet, PayoutError, resolveAccount } from './payouts';
@@ -66,8 +66,8 @@ export async function refundBank(userId: string) {
 /** Refund everything left in the wallet to the customer's own saved account. */
 export async function refundWallet(userId: string, actorId: string) {
   await prisma.$transaction((tx) => unlockAll(tx, userId, `CLOSE-${crypto.randomUUID()}`));
-  const wallet = await ensureWallet(prisma, userId);
-  const amount = Number(wallet.mainBalance);
+  // Bonus money from DandoEV isn't refunded (it was for payments only).
+  const { withdrawable: amount } = await withdrawableBalance(prisma, userId);
   if (amount <= 0) return null;
 
   const saved = await refundBank(userId);

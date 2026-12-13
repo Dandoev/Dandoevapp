@@ -17,7 +17,8 @@ export const GET = withAuth(
     try {
       // Unpaid orders past their hold time are cancelled first, so the app never shows them as pending.
       await releaseExpiredOrders().catch(() => null);
-      const isAdmin = ['super_admin', 'operations_admin'].includes(ctx.user.role);
+      // Everyone's orders only for staff asking with ?scope=all (admin dashboard); otherwise your own.
+      const isAdmin = ['super_admin', 'operations_admin'].includes(ctx.user.role) && req.nextUrl.searchParams.get('scope') === 'all';
       const orders = await prisma.order.findMany({
         where: isAdmin ? {} : { userId: ctx.user.sub },
         include: {

@@ -51,6 +51,7 @@ const actionSchema = z.discriminatedUnion('action', [
   z.object({ action: z.literal('resend'), guarantorId: z.string().uuid() }),
   z.object({ action: z.literal('verify') }),
   z.object({ action: z.literal('unverify') }),
+  z.object({ action: z.literal('address'), guarantorId: z.string().uuid(), status: z.enum(['approved', 'rejected']) }),
 ]);
 
 /** POST /api/admin/loans/:id/guarantors — resend an invite, or mark the guarantors verified after checking their IDs. */
@@ -71,11 +72,22 @@ export const POST = withRoles(['super_admin', 'finance_admin', 'compliance_offic
     return NextResponse.json({ success: true });
   }
 
+  if (body.action === 'address') {
+    if (!loan.guarantors.some((g) => g.id === body.guarantorId)) return NextResponse.json({ error: 'Guarantor not found' }, { status: 404 });
+    const g = await prisma.guarantor.update({ where: { id: body.guarantorId }, data: { addressProofStatus: body.status }, select: { fullName: true } });
+    await prisma.auditLog.create({
+      data: { userId: ctx.user.sub, action: body.status === 'approved' ? 'guarantor_address_approved' : 'guarantor_address_rejected', resource: 'loan', resourceId: loanId, details: `${g.fullName}'s proof of address ${body.status === 'approved' ? 'checked and accepted' : 'not accepted'}.` },
+    }).catch((error) => log.warn({ error }, 'Audit log failed'));
+    return NextResponse.json({ success: true });
+  }
+
   if (body.action === 'verify' && (!loan.guarantors.length || loan.guarantors.some((g) => g.status !== 'accepted'))) {
     return NextResponse.json({ error: 'Every guarantor must accept before you can mark them verified.' }, { status: 409 });
   }
   const verified = body.action === 'verify';
   await prisma.loan.update({ where: { id: loanId }, data: { guarantorsVerified: verified } });
+  // Verifying covers the documents: a proof of address nobody checked separately counts as checked.
+  if (verified) await prisma.guarantor.updateMany({ where: { loanId, addressProofStatus: 'pending' }, data: { addressProofStatus: 'approved' } });
   await prisma.auditLog.create({
     data: { userId: ctx.user.sub, action: verified ? 'guarantors_verified' : 'guarantors_unverified', resource: 'loan', resourceId: loanId, details: verified ? 'Guarantor IDs checked and marked verified.' : 'Guarantors marked not verified.' },
   }).catch((error) => log.warn({ error }, 'Audit log failed'));

@@ -1,5 +1,31 @@
 import { createClient, type SupabaseClient, type SupabaseClientOptions } from '@supabase/supabase-js';
 
+/** A key that only has public (anon / publishable) access: these can't bypass row-level security. */
+function isPublicKey(key: string): boolean {
+  if (key.startsWith('sb_publishable_')) return true;
+  try {
+    const role = JSON.parse(Buffer.from(key.split('.')[1] ?? '', 'base64url').toString('utf8')).role;
+    return role === 'anon';
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * The server's own key. If SUPABASE_SERVICE_ROLE_KEY holds a public key by mistake, use
+ * SUPABASE_SECRET_KEY instead when it is set (uploads would otherwise fail with
+ * "new row violates row-level security policy").
+ */
+function serverKey(): string {
+  const role = process.env.SUPABASE_SERVICE_ROLE_KEY?.trim() || '';
+  const secret = process.env.SUPABASE_SECRET_KEY?.trim() || '';
+  if (role && isPublicKey(role)) {
+    console.error('SUPABASE_SERVICE_ROLE_KEY is a public (anon) key, not the service-role key.' + (secret ? ' Using SUPABASE_SECRET_KEY.' : ' Uploads to private storage will fail.'));
+    return secret || role;
+  }
+  return role || secret;
+}
+
 function createLazyClient(
   keyEnv: 'NEXT_PUBLIC_SUPABASE_ANON_KEY' | 'SUPABASE_SERVICE_ROLE_KEY',
   options?: SupabaseClientOptions<'public'>
@@ -8,9 +34,7 @@ function createLazyClient(
   const getInstance = () => {
     if (!instance) {
       const url = process.env.NEXT_PUBLIC_SUPABASE_URL || '';
-      const key =
-        process.env[keyEnv] ||
-        (keyEnv === 'SUPABASE_SERVICE_ROLE_KEY' ? process.env.SUPABASE_SECRET_KEY || '' : '');
+      const key = keyEnv === 'SUPABASE_SERVICE_ROLE_KEY' ? serverKey() : process.env[keyEnv] || '';
       instance = createClient(url, key, options);
     }
     return instance;

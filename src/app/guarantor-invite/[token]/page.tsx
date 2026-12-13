@@ -189,6 +189,7 @@ export default function GuarantorInvitePage() {
             const d = await res.json().catch(() => ({}));
             if (!res.ok) {
                 setError(d.error || 'Something went wrong. Please try again.');
+                window.scrollTo({ top: 0, behavior: 'smooth' });
                 const f = d.fields ?? {};
                 if (f.fullName || f.phone || f.relationship || f.nin || f.address || f.state || f.occupation) setStep(1);
                 else if (f.photo || f.addressProof || f.workplaceProof || f.idDocument) setStep(2);
@@ -207,13 +208,28 @@ export default function GuarantorInvitePage() {
         }
     };
 
-    const step1Ok = form.fullName.trim().split(/\s+/).length >= 2
-        && /^\+?\d{10,14}$/.test(form.phone.replace(/[^\d+]/g, ''))
-        && !!form.relationship
-        && /^\d{11}$/.test(form.nin.replace(/\D/g, ''))
-        && form.address.trim().length >= 8 && !!form.state
-        && form.occupation.trim().length >= 2;
-    const step2Ok = !!files.photo && !!files.addressProof && !!files.workplaceProof && Object.values(files).every(f => !f || f.size <= MAX);
+    // What still needs doing on each step, so Continue can say so instead of staying greyed out.
+    const step1Missing = [
+        form.fullName.trim().split(/\s+/).length < 2 && 'Type your full name (first and last name, as on your NIN).',
+        !/^\+?\d{10,14}$/.test(form.phone.replace(/[^\d+]/g, '')) && 'Type your phone number (e.g. 08031234567).',
+        !/^\d{11}$/.test(form.nin.replace(/\D/g, '')) && 'Type your NIN: 11 numbers. Dial *346# to see it.',
+        !form.relationship && `Choose your relationship to ${invite.applicant}.`,
+        form.address.trim().length < 8 && 'Type your home address (house number, street and area).',
+        !form.state && 'Choose your state.',
+        form.occupation.trim().length < 2 && 'Say where you work.',
+    ].filter(Boolean) as string[];
+    const step2Missing = [
+        !files.photo && 'Add a photo of your face.',
+        !files.addressProof && 'Add a photo of your proof of address (utility bill or bank statement).',
+        !files.workplaceProof && 'Add your proof of workplace (work ID, staff letter or business document).',
+        Object.values(files).some(f => f && f.size > MAX) && 'One of your files is larger than 8 MB: take a new photo or choose a smaller file.',
+    ].filter(Boolean) as string[];
+    const goTo = (next: number, missing: string[]) => {
+        if (missing.length) { setError(missing.length > 1 ? `${missing[0]} (${missing.length - 1} more to fix)` : missing[0]); window.scrollTo({ top: 0, behavior: 'smooth' }); return; }
+        setError(null);
+        setStep(next);
+        window.scrollTo({ top: 0 });
+    };
 
     return (
         <Shell>
@@ -274,7 +290,7 @@ export default function GuarantorInvitePage() {
                             <label className="form-label" htmlFor="g-occ">{invite.guarantor.kind === 'professional' ? 'Your employer or business, and your job' : 'Where do you work?'}</label>
                             <input id="g-occ" className="form-input" value={form.occupation} onChange={set('occupation')} placeholder="e.g. Teacher at Lagos State Ministry of Education, or own shop in Ikeja" />
                         </div>
-                        <button onClick={() => setStep(2)} disabled={!step1Ok} className="btn btn-primary w-full" style={{ marginTop: '0.5rem' }}>Continue</button>
+                        <button onClick={() => goTo(2, step1Missing)} className="btn btn-primary w-full" style={{ marginTop: '0.5rem' }}>Continue</button>
                         <button onClick={() => submit('decline')} disabled={busy} className="btn btn-ghost w-full">I don&apos;t want to be a guarantor</button>
                     </div>
                 </div>
@@ -302,8 +318,8 @@ export default function GuarantorInvitePage() {
                             Your NIN and documents are checked automatically and stored privately. They are only used for this application.
                         </div>
                         <div style={{ display: 'flex', gap: '1rem' }}>
-                            <button onClick={() => setStep(1)} className="btn btn-ghost" style={{ flex: 1 }}>Back</button>
-                            <button onClick={() => setStep(3)} disabled={!step2Ok} className="btn btn-primary" style={{ flex: 2 }}>Continue</button>
+                            <button onClick={() => { setError(null); setStep(1); }} className="btn btn-ghost" style={{ flex: 1 }}>Back</button>
+                            <button onClick={() => goTo(3, step2Missing)} className="btn btn-primary" style={{ flex: 2 }}>Continue</button>
                         </div>
                     </div>
                 </div>
@@ -316,12 +332,12 @@ export default function GuarantorInvitePage() {
                         <strong>Please read:</strong> as a guarantor you take responsibility for {invite.applicant}&apos;s plan if they stop paying.
                     </div>
                     <label style={{ display: 'flex', gap: '0.75rem', alignItems: 'flex-start', cursor: 'pointer', marginBottom: '1.5rem', fontSize: 'var(--text-sm)', color: 'var(--gray-700)' }}>
-                        <input type="checkbox" checked={consent} onChange={e => setConsent(e.target.checked)} style={{ marginTop: '0.25rem', width: 20, height: 20, accentColor: 'var(--primary)' }} />
+                        <input type="checkbox" checked={consent} onChange={e => { setConsent(e.target.checked); setError(null); }} style={{ marginTop: '0.25rem', width: 20, height: 20, accentColor: 'var(--primary)' }} />
                         <span>{invite.consentText}</span>
                     </label>
                     <div style={{ display: 'flex', gap: '1rem' }}>
-                        <button onClick={() => setStep(2)} className="btn btn-ghost" disabled={busy} style={{ flex: 1 }}>Back</button>
-                        <button onClick={() => submit('accept')} className="btn btn-primary" disabled={busy || !consent} style={{ flex: 2 }}>
+                        <button onClick={() => { setError(null); setStep(2); }} className="btn btn-ghost" disabled={busy} style={{ flex: 1 }}>Back</button>
+                        <button onClick={() => (consent ? submit('accept') : setError('Tick the box above to agree, then tap Accept and submit.'))} className="btn btn-primary" disabled={busy} style={{ flex: 2 }}>
                             {busy ? 'Checking your NIN…' : 'Accept and submit'}
                         </button>
                     </div>

@@ -93,7 +93,10 @@ export async function POST(req: NextRequest, { params }: Params) {
   if (isClosed(g.loan)) return NextResponse.json({ error: 'This application is closed.' }, { status: 410 });
 
   const form = await req.formData().catch(() => null);
-  if (!form) return NextResponse.json({ error: 'Invalid form.' }, { status: 400 });
+  if (!form) {
+    logger.warn({ route: 'guarantor-invite', guarantorId: g.id, bytes: req.headers.get('content-length') }, 'Guarantor form could not be read');
+    return NextResponse.json({ error: 'Your form did not arrive in full: the photos may be too large, or the connection dropped. Please try again; if it happens again, take new photos (not screenshots of photos) and send them.' }, { status: 400 });
+  }
   const decision = form.get('decision');
   const log = logger.child({ route: 'guarantor-invite', guarantorId: g.id, loanId: g.loan?.id ?? null });
   const applicantNotice = (title: string, message: string) =>

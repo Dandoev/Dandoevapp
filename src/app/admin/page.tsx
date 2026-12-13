@@ -262,7 +262,7 @@ export default function AdminDashboard() {
         if (activeTab === 'riders') { fetchRiderQueue(riderStatus); fetchRiderPlatforms(); }
         if (activeTab === 'integrations') fetchIntegrations();
         if (activeTab === 'sales') { fetchPendingSales(); fetchBikeUnits(); searchReceipts(''); }
-        if (activeTab === 'compliance') { fetchAddressReviews(); fetchGuarantorProofs(); }
+        if (activeTab === 'compliance') { fetchAddressReviews(); fetchGuarantorProofs(); fetchRiderPending(); }
         if (activeTab === 'users') fetchSignInEvents(flaggedOnly);
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [activeTab, flaggedOnly, riderStatus]);
@@ -404,6 +404,20 @@ export default function AdminDashboard() {
             const r = await fetch('/api/admin/compliance/guarantor-proofs');
             if (r.ok) setGuarantorProofs((await r.json()).data);
         } catch (e) {}
+    };
+
+    // Rider work waiting for review, also shown in Compliance (deleted accounts left out).
+    const [riderPending, setRiderPending] = useState<any[]>([]);
+    const fetchRiderPending = async () => {
+        try {
+            const r = await fetch('/api/admin/rider-verifications?status=pending');
+            if (r.ok) setRiderPending(((await r.json()).data as any[]).filter((v) => !String(v.customer?.email ?? '').endsWith('@deleted.invalid')));
+        } catch (e) {}
+    };
+    const reviewRiderFromCompliance = async (id: string, body: Record<string, string>) => {
+        const res = await fetch(`/api/admin/rider-verifications/${id}`, { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+        if (!res.ok) alert((await res.json().catch(() => ({}))).error || 'Action failed');
+        fetchRiderPending();
     };
 
     const decideGuarantorProof = async (g: { id: string; loanId: string | null }, status: 'approved' | 'rejected') => {
@@ -591,6 +605,7 @@ export default function AdminDashboard() {
         fetchBvnReviews();
         fetchSmileReviews();
         fetchGuarantorProofs();
+        fetchRiderPending();
         fetchDeletionRequests();
         fetchAuditLogs();
     }, []);
@@ -1448,6 +1463,7 @@ export default function AdminDashboard() {
                     <CompliancePanel
                         bvn={bvnReviews} address={addressReviews} face={smileReviews} docs={kycDocs}
                         guarantorProofs={guarantorProofs} onGuarantorProof={decideGuarantorProof}
+                        riders={riderPending} onRider={reviewRiderFromCompliance}
                         onBvn={reviewBvn} onAddress={actOnAddress} onFace={reviewSmile} onDocsChanged={fetchKycDocs} />
                 )}
 

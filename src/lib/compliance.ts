@@ -55,12 +55,12 @@ const plain = (s: string | null | undefined) => (s ? s.replace(/_/g, ' ') : null
 export async function complianceHistory(days = 30): Promise<HistoryItem[]> {
   const since = new Date(Date.now() - days * 86_400_000);
   const [bvn, face, address, docs, guarantors, riders] = await Promise.all([
-    prisma.bvnVerification.findMany({ where: { createdAt: { gte: since } }, select: { id: true, status: true, bvnLast4: true, failureReason: true, reviewedBy: true, createdAt: true, completedAt: true, reviewedAt: true, user: { select: userSelect } } }),
-    prisma.smileIdJob.findMany({ where: { createdAt: { gte: since } }, select: { id: true, status: true, reason: true, reviewOutcome: true, reviewedAt: true, createdAt: true, completedAt: true, user: { select: userSelect } } }),
-    prisma.addressVerification.findMany({ where: { createdAt: { gte: since } }, select: { id: true, status: true, failureReason: true, reviewOutcome: true, reviewedAt: true, createdAt: true, completedAt: true, user: { select: userSelect } } }),
-    prisma.kycDocument.findMany({ where: { uploadedAt: { gte: since } }, select: { id: true, type: true, verificationStatus: true, verifiedBy: true, rejectionReason: true, uploadedAt: true, verifiedAt: true, user: { select: userSelect } } }),
+    prisma.bvnVerification.findMany({ where: { createdAt: { gte: since }, user: NOT_DELETED }, select: { id: true, status: true, bvnLast4: true, failureReason: true, reviewedBy: true, createdAt: true, completedAt: true, reviewedAt: true, user: { select: userSelect } } }),
+    prisma.smileIdJob.findMany({ where: { createdAt: { gte: since }, user: NOT_DELETED }, select: { id: true, status: true, reason: true, reviewOutcome: true, reviewedAt: true, createdAt: true, completedAt: true, user: { select: userSelect } } }),
+    prisma.addressVerification.findMany({ where: { createdAt: { gte: since }, user: NOT_DELETED }, select: { id: true, status: true, failureReason: true, reviewOutcome: true, reviewedAt: true, createdAt: true, completedAt: true, user: { select: userSelect } } }),
+    prisma.kycDocument.findMany({ where: { uploadedAt: { gte: since }, user: NOT_DELETED }, select: { id: true, type: true, verificationStatus: true, verifiedBy: true, rejectionReason: true, uploadedAt: true, verifiedAt: true, user: { select: userSelect } } }),
     prisma.guarantor.findMany({ where: { status: 'accepted', respondedAt: { gte: since }, addressProofUrl: { not: null }, applicant: NOT_DELETED }, orderBy: { respondedAt: 'desc' }, select: { id: true, fullName: true, addressProofStatus: true, addressProofUrl: true, respondedAt: true, applicant: { select: userSelect } } }).then(onePerDocument),
-    prisma.riderVerification.findMany({ where: { createdAt: { gte: since } }, select: { id: true, status: true, rejectionReason: true, reviewedBy: true, reviewedAt: true, createdAt: true, platform: { select: { name: true } }, user: { select: userSelect } } }),
+    prisma.riderVerification.findMany({ where: { createdAt: { gte: since }, user: NOT_DELETED }, select: { id: true, status: true, rejectionReason: true, reviewedBy: true, reviewedAt: true, createdAt: true, platform: { select: { name: true } }, user: { select: userSelect } } }),
   ]);
 
   const out: HistoryItem[] = [];

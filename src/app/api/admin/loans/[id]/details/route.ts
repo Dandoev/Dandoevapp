@@ -20,7 +20,7 @@ export const GET = withRoles(['super_admin', 'finance_admin', 'compliance_office
     select: {
       id: true, status: true, createdAt: true, tenure: true, loanAmount: true, monthlyRepayment: true, totalRepayable: true,
       numberOfInstallments: true, deliveryFee: true, healthInsuranceFee: true, rejectionReason: true, guarantorsVerified: true, kycVerified: true,
-      repaymentIntervalDays: true, userId: true, bikeId: true,
+      repaymentIntervalDays: true, repaymentDayOfWeek: true, userId: true, bikeId: true,
       bikeSerialNumber: true, chassisNumber: true, batteryNumber1: true, batteryNumber2: true, chargerNumber: true, imeiNumber: true,
       bike: { select: { id: true, name: true, brand: true, price: true, images: true } },
       user: {
@@ -51,7 +51,7 @@ export const GET = withRoles(['super_admin', 'finance_admin', 'compliance_office
     success: true,
     data: {
       loan: {
-        id: loan.id, status: loan.status, createdAt: loan.createdAt, tenure: loan.tenure, repaymentIntervalDays: loan.repaymentIntervalDays,
+        id: loan.id, status: loan.status, createdAt: loan.createdAt, tenure: loan.tenure, repaymentIntervalDays: loan.repaymentIntervalDays, repaymentDayOfWeek: loan.repaymentDayOfWeek,
         loanAmount: Number(loan.loanAmount), installment: Number(loan.monthlyRepayment ?? 0), totalRepayable: Number(loan.totalRepayable ?? 0),
         payments: loan.numberOfInstallments, deliveryFee: Number(loan.deliveryFee ?? 0), insurance: Number(loan.healthInsuranceFee ?? 0),
         rejectionReason: loan.rejectionReason, guarantorsVerified: loan.guarantorsVerified, kycVerified: loan.kycVerified,

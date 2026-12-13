@@ -3,6 +3,7 @@
 import { useEffect, useState } from 'react';
 import { X } from 'lucide-react';
 import { formatNaira } from '@/lib/utils';
+import { WEEKDAYS, frequencyOf, restDayNote } from '@/lib/loan-terms';
 import GuarantorReview from './GuarantorReview';
 import DocThumb from './DocThumb';
 import MonoProfile from './MonoProfile';
@@ -10,7 +11,7 @@ import UserAvatar from './UserAvatar';
 
 type Step = { label: string; state: string };
 type Details = {
-    loan: { id: string; status: string; createdAt: string; tenure: number; repaymentIntervalDays: number; loanAmount: number; installment: number; totalRepayable: number; payments: number | null; deliveryFee: number; insurance: number; rejectionReason: string | null; guarantorsVerified: boolean };
+    loan: { id: string; status: string; createdAt: string; tenure: number; repaymentIntervalDays: number; repaymentDayOfWeek: number | null; loanAmount: number; installment: number; totalRepayable: number; payments: number | null; deliveryFee: number; insurance: number; rejectionReason: string | null; guarantorsVerified: boolean };
     bike: { name: string; brand: string; price: number; image: string | null } | null;
     applicant: { id: string; name: string; email: string | null; phone: string | null; phoneVerified: boolean; dateOfBirth: string | null; address: string | null; joined: string; bvnVerified: boolean; ninVerified: boolean; bank: string | null; bankFromMono?: boolean };
     kyc: { nextStep: string; completed: boolean; verified: boolean; steps: Step[] };
@@ -144,6 +145,12 @@ export default function ApplicationDetails({ loanId, onClose, onAccountAction, s
                             <Row k="Applied" v={date(data.loan.createdAt)} />
                             <Row k="Financed" v={formatNaira(data.loan.loanAmount)} />
                             <Row k="Plan" v={`${data.loan.tenure} months · ${data.loan.payments ?? '—'} payments`} />
+                            <Row k="How often" v={(() => {
+                                const d = data.loan.repaymentIntervalDays;
+                                const extra = restDayNote(d, data.loan.repaymentDayOfWeek)
+                                    ?? ((d === 7 || d === 14) && data.loan.repaymentDayOfWeek != null ? `on ${WEEKDAYS[data.loan.repaymentDayOfWeek]}s` : null);
+                                return `${frequencyOf(d).label}${extra ? ` (${extra})` : ''}`;
+                            })()} />
                             <Row k="Each payment" v={formatNaira(data.loan.installment)} />
                             <Row k="Comprehensive insurance" v={formatNaira(data.loan.insurance)} />
                             <Row k="Total repayable" v={formatNaira(data.loan.totalRepayable)} />

@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { checkRateLimit, rateLimitResponse, RATE_LIMITS } from '@/lib/rate-limiter';
-import { supabaseAdmin } from '@/lib/supabase';
+import { freshAuthClient } from '@/lib/supabase';
 import logger from '@/lib/logger';
 
 export async function POST(req: NextRequest) {
@@ -17,7 +17,7 @@ export async function POST(req: NextRequest) {
     if (!rlResult.allowed) return rateLimitResponse(rlResult);
 
     // ---- Refresh via Supabase ----
-    const { data: authData, error: authError } = await supabaseAdmin.auth.refreshSession({
+    const { data: authData, error: authError } = await freshAuthClient().auth.refreshSession({
       refresh_token: refreshToken
     });
 

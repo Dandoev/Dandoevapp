@@ -8,6 +8,7 @@ import GuarantorReview from './GuarantorReview';
 import DocThumb from './DocThumb';
 import MonoProfile from './MonoProfile';
 import UserAvatar from './UserAvatar';
+import PaymentCalendar from './PaymentCalendar';
 
 type Step = { label: string; state: string };
 type Details = {
@@ -156,6 +157,12 @@ export default function ApplicationDetails({ loanId, onClose, onAccountAction, s
                             <Row k="Total repayable" v={formatNaira(data.loan.totalRepayable)} />
                             {data.loan.rejectionReason && <Row k="Rejection reason" v={data.loan.rejectionReason} />}
                         </Section>
+
+                        {['approved', 'active', 'defaulted', 'completed'].includes(data.loan.status) && (
+                            <Section title="Payment calendar (as the customer sees it)">
+                                <PaymentCalendar userId={data.applicant.id} loanId={data.loan.id} />
+                            </Section>
+                        )}
 
                         <Section title={`KYC · ${data.kyc.verified ? 'fully verified' : data.kyc.completed ? 'submitted, still checking' : 'incomplete'}`}>
                             {data.kyc.steps.map((s, i) => (

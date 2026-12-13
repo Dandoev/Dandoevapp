@@ -10,6 +10,7 @@ import { naira, shortDate, time } from '../lib/format';
 import { loanStatus, repaymentStatus } from '../lib/status';
 import type { Repayment } from '../lib/types';
 import DirectDebitCard from '../components/DirectDebitCard';
+import { RepaymentCalendar } from '../components/RepaymentCalendar';
 
 /** 3.9 My plan — ring, next payment and the start of the schedule. */
 export default function PaymentsScreen() {
@@ -85,6 +86,7 @@ export default function PaymentsScreen() {
               </Card>
             ) : null}
 
+            <RepaymentCalendar refreshKey={acc.updatedAt ? String(acc.updatedAt) : null} />
             <DirectDebitCard />
 
             <View style={{ flexDirection: 'row', alignItems: 'center', marginTop: 12 }}>

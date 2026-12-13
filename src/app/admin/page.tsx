@@ -14,6 +14,7 @@ import InvoiceSettingsPanel from '@/components/admin/InvoiceSettingsPanel';
 import RecordsPanel from '@/components/admin/RecordsPanel';
 import MoneyPanel from '@/components/admin/MoneyPanel';
 import WalletDrawer from '@/components/admin/WalletDrawer';
+import { PaymentCalendarDrawer } from '@/components/admin/PaymentCalendar';
 import MonoAccountsPanel from '@/components/admin/MonoAccountsPanel';
 import MonoProfile from '@/components/admin/MonoProfile';
 import UserAvatar from '@/components/admin/UserAvatar';
@@ -87,6 +88,7 @@ export default function AdminDashboard() {
     const [accountAction, setAccountAction] = useState<{ userId: string; action: 'reset_kyc' | 'delete' } | null>(null);
     const [monoUser, setMonoUser] = useState<{ id: string; name: string } | null>(null);
     const [walletUser, setWalletUser] = useState<{ id: string; name: string } | null>(null);
+    const [calendarUser, setCalendarUser] = useState<{ id: string; name: string } | null>(null);
     // Dashboard → Recent Activity: rows shown ("View more" adds 20).
     const [activityShown, setActivityShown] = useState(10);
     const visibleLoans = (() => {
@@ -898,6 +900,7 @@ export default function AdminDashboard() {
                     </div>
                 )}
                 {walletUser && <WalletDrawer userId={walletUser.id} name={walletUser.name} onClose={() => setWalletUser(null)} />}
+                {calendarUser && <PaymentCalendarDrawer userId={calendarUser.id} name={calendarUser.name} onClose={() => setCalendarUser(null)} />}
                 {accountAction && (
                     <AccountActionModal userId={accountAction.userId} action={accountAction.action} onClose={() => setAccountAction(null)}
                         onDone={async () => {
@@ -1372,6 +1375,7 @@ export default function AdminDashboard() {
                                                     <div className="flex" style={{ gap: 4 }}>
                                                         {staff.role === 'super_admin' && <button className="btn btn-ghost btn-sm" style={{ fontSize: 'var(--text-xs)' }} onClick={() => setMonoUser({ id: u.id, name: `${u.firstName} ${u.lastName}`.trim() })}>Mono data</button>}
                                                         <button className="btn btn-ghost btn-sm" style={{ fontSize: 'var(--text-xs)' }} onClick={() => setWalletUser({ id: u.id, name: `${u.firstName} ${u.lastName}`.trim() })}>Wallet</button>
+                                                        <button className="btn btn-ghost btn-sm" style={{ fontSize: 'var(--text-xs)' }} onClick={() => setCalendarUser({ id: u.id, name: `${u.firstName} ${u.lastName}`.trim() })}>Payments</button>
                                                         <button className="btn btn-ghost btn-sm" style={{ fontSize: 'var(--text-xs)' }} onClick={() => setAccountAction({ userId: u.id, action: 'reset_kyc' })}>Reset KYC</button>
                                                         <button className="btn btn-ghost btn-sm" style={{ fontSize: 'var(--text-xs)', color: 'var(--danger)' }} onClick={() => setAccountAction({ userId: u.id, action: 'delete' })}>Delete</button>
                                                     </div>

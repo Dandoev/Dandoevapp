@@ -1,5 +1,6 @@
 import logger from './logger';
 import { getSetting } from './integration-settings';
+import { checkSmsBalanceSoon, recordSendFailure } from './messaging-health';
 
 function cleanSetting(v: string | undefined, fallback: string): string {
   const cleaned = (v ?? '').replace(/^["']|["']$/g, '').trim();
@@ -28,6 +29,7 @@ export async function sendSms(to: string, message: string, mode: 'otp' | 'sms' =
 
   if (!TERMII_API_KEY) {
     logger.warn({ to }, 'Termii API key missing, skipping SMS');
+    if (process.env.NODE_ENV === 'production') await recordSendFailure('sms', 'TERMII_API_KEY is not set', to);
     return;
   }
 
@@ -65,9 +67,11 @@ export async function sendSms(to: string, message: string, mode: 'otp' | 'sms' =
     }
 
     logger.info({ to, channel, messageId: data.message_id }, 'SMS sent successfully via Termii');
+    checkSmsBalanceSoon();
     return data;
   } catch (error: any) {
     logger.error({ to, channel, baseUrl, error: error.message }, 'Termii SMS dispatch failed');
+    await recordSendFailure('sms', error.name === 'TimeoutError' ? 'Termii did not answer in 15 seconds' : error.message, to);
     throw error;
   }
 }
@@ -117,6 +121,7 @@ export async function sendWhatsApp(to: string, message: string) {
     return data;
   } catch (error: any) {
     logger.error({ to, error: error.message }, 'Termii WhatsApp dispatch failed');
+    await recordSendFailure('whatsapp', error.message, to);
     throw error;
   }
 }

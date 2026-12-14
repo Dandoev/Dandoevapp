@@ -1,6 +1,7 @@
 import logger from './logger';
 import { getSetting } from './integration-settings';
 import { isPlaceholderEmail } from './signup-verification';
+import { recordSendFailure } from './messaging-health';
 
 
 /**
@@ -13,6 +14,7 @@ export async function sendEmail(to: string, subject: string, html: string) {
   const RESEND_FROM_EMAIL = (await getSetting('RESEND_FROM_EMAIL')) || 'notifications@dandoev.com';
   if (!RESEND_API_KEY) {
     logger.warn({ to, subject }, 'Resend API key missing, skipping email');
+    if (process.env.NODE_ENV === 'production') await recordSendFailure('email', 'RESEND_API_KEY is not set', to);
     return;
   }
 
@@ -42,6 +44,7 @@ export async function sendEmail(to: string, subject: string, html: string) {
     return data;
   } catch (error: any) {
     logger.error({ to, error: error.message }, 'Resend email dispatch failed');
+    await recordSendFailure('email', error.name === 'TimeoutError' ? 'Resend did not answer in 15 seconds' : error.message, to);
     throw error;
   }
 }

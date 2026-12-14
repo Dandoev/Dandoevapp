@@ -530,6 +530,39 @@ export function BikeImage({ uri, height, style, radius: r = 0 }: { uri?: string 
   );
 }
 
+/** All of a bike's photos: swipe left and right; dots show which one is on screen. */
+export function BikeGallery({ images, height, style }: { images?: (string | null)[] | null; height: number; style?: StyleProp<ViewStyle> }) {
+  const photos = (images ?? []).filter(Boolean) as string[];
+  const [width, setWidth] = useState(0);
+  const [at, setAt] = useState(0);
+  if (photos.length <= 1) return <BikeImage uri={photos[0]} height={height} style={style} />;
+  return (
+    <View style={[{ height, backgroundColor: '#ECEAE5' }, style]} onLayout={e => setWidth(e.nativeEvent.layout.width)}>
+      {width > 0 ? (
+        <ScrollView
+          horizontal
+          pagingEnabled
+          showsHorizontalScrollIndicator={false}
+          scrollEventThrottle={16}
+          onScroll={e => {
+            const i = Math.round(e.nativeEvent.contentOffset.x / width);
+            if (i !== at && i >= 0 && i < photos.length) setAt(i);
+          }}
+        >
+          {photos.map((uri, i) => (
+            <BikeImage key={`${i}-${uri}`} uri={uri} height={height} style={{ width }} />
+          ))}
+        </ScrollView>
+      ) : null}
+      <View pointerEvents="none" style={{ position: 'absolute', bottom: 10, left: 0, right: 0, flexDirection: 'row', justifyContent: 'center', gap: 6 }}>
+        {photos.map((_, i) => (
+          <View key={i} style={{ width: i === at ? 18 : 7, height: 7, borderRadius: 4, backgroundColor: i === at ? '#15162B' : 'rgba(21,22,43,0.25)' }} />
+        ))}
+      </View>
+    </View>
+  );
+}
+
 /* --------------------------------------------------------------- Avatar */
 
 export function Avatar({ label, size = 42, onDark, uri }: { label: string; size?: number; onDark?: boolean; uri?: string | null }) {

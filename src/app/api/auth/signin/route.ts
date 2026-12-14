@@ -9,6 +9,7 @@ import { ensureUserProfile } from '@/lib/user-profile';
 import { recordSignIn } from '@/lib/sign-in-security';
 import logger from '@/lib/logger';
 import crypto from 'crypto';
+import { homeFor, setSessionCookies } from '@/lib/web-session';
 
 export async function POST(req: NextRequest) {
   const requestId = req.headers.get('x-request-id') || crypto.randomUUID();
@@ -69,6 +70,9 @@ export async function POST(req: NextRequest) {
     await recordSignIn(req, authData.user.id, 'web');
 
     log.info({ userId: authData.user.id }, 'User signed in via Supabase');
+    // The role in our database decides where the website takes them (staff → admin).
+    const role = (await prisma.user.findUnique({ where: { id: authData.user.id }, select: { role: true } }))?.role
+      ?? ((authData.user.app_metadata?.role as string) || 'customer');
 
     const response = NextResponse.json({
       success: true,
@@ -78,33 +82,14 @@ export async function POST(req: NextRequest) {
         email: authData.user.email,
         firstName: authData.user.user_metadata?.firstName,
         lastName: authData.user.user_metadata?.lastName,
-        role: authData.user.app_metadata?.role || 'customer',
+        role,
       },
+      home: homeFor(role),
       accessToken: authData.session.access_token,
     });
 
-    // Set Supabase session cookies
-    response.cookies.set({
-      name: 'token',
-      value: authData.session.access_token,
-      httpOnly: true,
-      secure: process.env.NODE_ENV === 'production',
-      sameSite: 'lax',
-      path: '/',
-      maxAge: authData.session.expires_in,
-    });
-
-    if (authData.session.refresh_token) {
-      response.cookies.set({
-        name: 'refreshToken',
-        value: authData.session.refresh_token,
-        httpOnly: true,
-        secure: process.env.NODE_ENV === 'production',
-        sameSite: 'strict',
-        path: '/',
-        maxAge: 7 * 24 * 60 * 60,
-      });
-    }
+    // Sign-in cookies (the proxy renews the token when it runs out).
+    setSessionCookies(response.cookies, authData.session);
 
     return response;
   } catch (error: any) {

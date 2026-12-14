@@ -11,7 +11,7 @@ import logger from './logger';
 import { sendEmail } from './resend';
 import { getKycProgress } from './kyc-levels';
 import { enqueueNotification } from './queue';
-import { startRepayments, notifyPlanStarted } from './plan-start';
+import { startRepayments, notifyPlanStarted, PLAN_START_TX } from './plan-start';
 import type { Prisma, ReceiptType } from '@prisma/client';
 
 export const COMPANY_NAME = 'DandoEv Limited';
@@ -361,7 +361,7 @@ export async function issueReceipt(input: {
     });
 
     return created.id;
-  });
+  }, PLAN_START_TX);
 
   if (RECEIPT_EMAILS_ENABLED) await sendReceiptEmail(receiptId);
   await notifyPlanStarted(planStarted);

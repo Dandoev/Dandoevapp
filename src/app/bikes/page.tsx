@@ -2,6 +2,7 @@
 
 import { useState, useMemo } from 'react';
 import Link from 'next/link';
+import SiteHeader from '@/components/layout/SiteHeader';
 import { useCatalogue } from '@/lib/catalogue';
 import { formatNaira, capitalize } from '@/lib/utils';
 import { APP_NAME, BIKE_CATEGORIES } from '@/lib/constants';
@@ -38,25 +39,11 @@ export default function BikeCatalogPage() {
 
     return (
         <div style={{ minHeight: '100vh', background: 'var(--gray-50)' }}>
-            {/* Nav */}
-            <nav style={{
-                position: 'sticky', top: 0, zIndex: 100,
-                background: 'rgba(255,255,255,0.9)', backdropFilter: 'blur(20px)',
-                borderBottom: '1px solid var(--gray-200)', padding: '0.75rem 0',
-            }}>
-                <div className="container flex items-center justify-between">
-                    <Link href="/" className="flex items-center gap-2">
-                        <img src="/logo.png" alt={APP_NAME} style={{ height: '36px', width: 'auto' }} />
-                    </Link>
-                    <div className="flex items-center gap-3">
-                        <Link href="/cart" className="btn btn-outline btn-sm" style={{ display: 'flex', alignItems: 'center', gap: '0.4rem' }}>
-                            <ShoppingCart size={16} /> Cart{cartCount > 0 ? ` (${cartCount})` : ''}
-                        </Link>
-                        <Link href="/dashboard" className="btn btn-ghost btn-sm">Dashboard</Link>
-                        <Link href="/auth/signin" className="btn btn-primary btn-sm">Sign In</Link>
-                    </div>
-                </div>
-            </nav>
+            <SiteHeader extra={
+                <Link href="/cart" className="btn btn-outline btn-sm" style={{ display: 'flex', alignItems: 'center', gap: '0.4rem' }}>
+                    <ShoppingCart size={16} /> Cart{cartCount > 0 ? ` (${cartCount})` : ''}
+                </Link>
+            } />
 
             <div className="container" style={{ padding: '2rem 1rem' }}>
                 {/* Header */}

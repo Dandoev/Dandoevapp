@@ -4,7 +4,7 @@ import { withAuth, withValidation, type ApiContext } from '@/lib/api-handler';
 import { capturedLocationSchema } from '@/lib/location';
 import prisma from '@/lib/prisma';
 import logger from '@/lib/logger';
-import { startRepayments, notifyPlanStarted } from '@/lib/plan-start';
+import { startRepayments, notifyPlanStarted, PLAN_START_TX } from '@/lib/plan-start';
 
 const confirmDeliverySchema = z.object({
   location: capturedLocationSchema.optional(),
@@ -81,7 +81,7 @@ export const POST = withAuth(
           },
         });
         return plan;
-      });
+      }, PLAN_START_TX);
       await notifyPlanStarted(started);
 
       log.info({ withLocation: !!location }, 'Delivery confirmed');

@@ -1,6 +1,7 @@
 'use client';
 
 import Link from 'next/link';
+import SiteHeader from '@/components/layout/SiteHeader';
 import { APP_NAME } from '@/lib/constants';
 import { formatNaira } from '@/lib/utils';
 import { removeFromCart, updateCartQty, clearCart, useCart } from '@/lib/cart';
@@ -11,17 +12,7 @@ export default function CartPage() {
 
     return (
         <div style={{ minHeight: '100vh', background: 'var(--gray-50)' }}>
-            <nav style={{ background: 'var(--white)', borderBottom: '1px solid var(--gray-200)', padding: '0.75rem 0' }}>
-                <div className="container flex items-center justify-between">
-                    <div className="flex items-center gap-4">
-                        <Link href="/bikes" style={{ color: 'var(--gray-600)', fontSize: '1.25rem' }}>←</Link>
-                        <Link href="/" className="flex items-center gap-2">
-                            <img src="/logo.png" alt={APP_NAME} style={{ height: '36px', width: 'auto' }} />
-                        </Link>
-                    </div>
-                    <Link href="/bikes" className="btn btn-outline btn-sm">Browse Bikes</Link>
-                </div>
-            </nav>
+            <SiteHeader />
 
             <div className="container" style={{ maxWidth: '900px', padding: '2rem 1rem' }}>
                 <div className="flex items-center justify-between" style={{ marginBottom: '1.5rem' }}>

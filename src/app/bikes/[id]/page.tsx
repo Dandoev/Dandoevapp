@@ -11,6 +11,7 @@ import { useLoanTerms } from '@/lib/use-loan-terms';
 import { DEFAULT_SAVINGS_PLANS, quoteSavingsPlan, type SavingsSelection } from '@/lib/savings-plans';
 import SavingsPlanSheet from '@/components/bnpl/SavingsPlanSheet';
 import { addToCart, useCart } from '@/lib/cart';
+import SiteHeader from '@/components/layout/SiteHeader';
 import { Zap, Battery, Activity, Gauge, Clock, Scale, ShieldCheck, Truck, PiggyBank, ShoppingCart } from 'lucide-react';
 
 export default function BikeDetailPage() {
@@ -31,33 +32,14 @@ export default function BikeDetailPage() {
     const { items: cartItems, count: cartCount } = useCart();
     const [justAdded, setJustAdded] = useState(false);
 
-    const startBnpl = async () => {
+    // The application itself (identity checks, guarantors) is done in the app: show the
+    // chosen bike and plan with the steps to finish there.
+    const startBnpl = (installment: number) => {
         if (!bike || checkingKyc) return;
-        rememberSelectedBike(bike.id);
-        try {
-            const saved = JSON.parse(sessionStorage.getItem('bnpl_data') || '{}');
-            sessionStorage.setItem('bnpl_data', JSON.stringify({ ...saved, selectedTenure, selectedFrequency: repaymentIntervalDays, savingsPlan }));
-        } catch {}
         setCheckingKyc(true);
-        try {
-            const res = await fetch('/api/kyc/status', { credentials: 'same-origin' });
-            if (res.status === 401) {
-                router.push(`/auth/signin?redirect=${encodeURIComponent(`/bikes/${bike.id}`)}`);
-                return;
-            }
-            if (res.ok) {
-                const json = await res.json();
-                if (json?.data?.kycCompleted) {
-                    router.push('/bnpl/financial');
-                    return;
-                }
-            }
-            router.push('/bnpl/kyc');
-        } catch {
-            router.push('/bnpl/kyc');
-        } finally {
-            setCheckingKyc(false);
-        }
+        rememberSelectedBike(bike.id);
+        const qs = new URLSearchParams({ bike: bike.id, tenure: String(selectedTenure), every: String(repaymentIntervalDays), amount: String(Math.round(installment)) });
+        router.push(`/bnpl/continue?${qs}`);
     };
 
     if (bikeLoading) {
@@ -87,27 +69,11 @@ export default function BikeDetailPage() {
 
     return (
         <div style={{ minHeight: '100vh', background: 'var(--white)' }}>
-            {/* Nav */}
-            <nav style={{
-                position: 'sticky', top: 0, zIndex: 100,
-                background: 'rgba(255,255,255,0.9)', backdropFilter: 'blur(20px)',
-                borderBottom: '1px solid var(--gray-200)', padding: '0.75rem 0',
-            }}>
-                <div className="container flex items-center justify-between">
-                    <div className="flex items-center gap-4">
-                        <Link href="/bikes" style={{ fontSize: '1.25rem', color: 'var(--gray-600)' }}>←</Link>
-                        <Link href="/" className="flex items-center gap-2">
-                            <img src="/logo.png" alt={APP_NAME} style={{ height: '36px', width: 'auto' }} />
-                        </Link>
-                    </div>
-                    <div className="flex items-center gap-3">
-                        <Link href="/cart" className="btn btn-outline btn-sm" style={{ display: 'flex', alignItems: 'center', gap: '0.4rem' }}>
-                            <ShoppingCart size={16} /> Cart{cartCount > 0 ? ` (${cartCount})` : ''}
-                        </Link>
-                        <Link href="/auth/signin" className="btn btn-primary btn-sm">Sign In</Link>
-                    </div>
-                </div>
-            </nav>
+            <SiteHeader extra={
+                <Link href="/cart" className="btn btn-outline btn-sm" style={{ display: 'flex', alignItems: 'center', gap: '0.4rem' }}>
+                    <ShoppingCart size={16} /> Cart{cartCount > 0 ? ` (${cartCount})` : ''}
+                </Link>
+            } />
 
             <div className="container" style={{ padding: '2rem 1rem', maxWidth: '1100px' }}>
                 <div className="grid grid-2" style={{ gap: '3rem' }}>
@@ -325,8 +291,8 @@ export default function BikeDetailPage() {
                                         <PiggyBank size={16} />
                                         {savingsPlan.type === 'none' ? 'Choose a Savings Plan (Optional)' : `Savings: ${savingsPlan.type.toUpperCase()} · Change`}
                                     </button>
-                                    <button type="button" onClick={startBnpl} disabled={checkingKyc || isOutOfStock || !bike.bnplEligible} className="btn btn-accent btn-full" style={{ marginTop: '0.75rem', opacity: isOutOfStock ? 0.5 : 1 }}>
-                                        {isOutOfStock ? 'Out of Stock' : checkingKyc ? 'Checking KYC…' : 'Apply for Buy Now, Pay Later →'}
+                                    <button type="button" onClick={() => startBnpl(installmentAmount)} disabled={checkingKyc || isOutOfStock || !bike.bnplEligible} className="btn btn-accent btn-full" style={{ marginTop: '0.75rem', opacity: isOutOfStock ? 0.5 : 1 }}>
+                                        {isOutOfStock ? 'Out of Stock' : checkingKyc ? 'Opening…' : 'Apply for Buy Now, Pay Later →'}
                                     </button>
                                 </div>
                             )}

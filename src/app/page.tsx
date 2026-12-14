@@ -2,6 +2,7 @@
 
 import { useState, useEffect } from 'react';
 import Link from 'next/link';
+import SiteHeader from '@/components/layout/SiteHeader';
 import { useCatalogue } from '@/lib/catalogue';
 import { formatNaira } from '@/lib/utils';
 import { APP_NAME } from '@/lib/constants';
@@ -22,24 +23,7 @@ export default function HomePage() {
   return (
     <div style={{ minHeight: '100vh', background: 'var(--cream)' }}>
       {/* ========== NAVBAR ========== */}
-      <nav style={{
-        position: 'fixed', top: 0, left: 0, right: 0, zIndex: 100,
-        background: 'rgba(255, 245, 235, 0.85)', backdropFilter: 'blur(20px)',
-        borderBottom: '1px solid rgba(0,0,0,0.05)',
-        padding: '0.75rem 0',
-      }}>
-        <div className="container flex items-center justify-between">
-          <Link href="/" style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
-            <img src="/logo.png" alt={APP_NAME} style={{ height: '40px', width: 'auto' }} />
-          </Link>
-          <div className="flex items-center gap-4">
-            <Link href="/bikes" className="hide-mobile" style={{ fontWeight: 500, color: 'var(--gray-700)' }}>Browse Bikes</Link>
-            <Link href="/bnpl/rider" className="hide-mobile" style={{ fontWeight: 500, color: 'var(--gray-700)' }}>BNPL</Link>
-            <Link href="/auth/signin" className="btn btn-ghost btn-sm">Sign In</Link>
-            <Link href="/auth/signup" className="btn btn-primary btn-sm">Get Started</Link>
-          </div>
-        </div>
-      </nav>
+      <SiteHeader fixed translucent />
 
       {/* ========== HERO ========== */}
       <section style={{
@@ -234,7 +218,7 @@ export default function HomePage() {
           <p style={{ fontSize: 'var(--text-lg)', color: 'rgba(255,255,255,0.8)', maxWidth: '500px', margin: '0 auto 2rem' }}>
             Apply for our Buy Now, Pay Later plan and spread your payments over up to 24 months.
           </p>
-          <Link href="/bnpl/rider" className="btn btn-accent btn-lg">
+          <Link href="/bikes" className="btn btn-accent btn-lg">
             Apply for BNPL <span>→</span>
           </Link>
         </div>
@@ -261,7 +245,7 @@ export default function HomePage() {
               <h4 style={{ color: 'var(--white)', fontSize: 'var(--text-sm)', fontWeight: 600, marginBottom: '1rem', textTransform: 'uppercase', letterSpacing: '0.05em' }}>Products</h4>
               <div className="flex flex-col gap-2">
                 <Link href="/bikes" style={{ fontSize: 'var(--text-sm)' }}>Browse Bikes</Link>
-                <Link href="/bnpl/rider" style={{ fontSize: 'var(--text-sm)' }}>BNPL Plans</Link>
+                <Link href="/bikes" style={{ fontSize: 'var(--text-sm)' }}>BNPL Plans</Link>
                 <Link href="/bikes" style={{ fontSize: 'var(--text-sm)' }}>Accessories</Link>
               </div>
             </div>

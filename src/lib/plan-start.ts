@@ -18,6 +18,9 @@ import { naira } from './customer-notice';
  * (BNPL sale receipt without home delivery), or by staff with "Mark bike received".
  * Runs once per loan: later calls do nothing.
  */
+/** Transaction limits for anything that starts a plan (long daily plans have hundreds of payments). */
+export const PLAN_START_TX = { maxWait: 10_000, timeout: 30_000 };
+
 export async function startRepayments(tx: TxClient, loanId: string, receivedAt: Date = new Date()) {
   const loan = await tx.loan.findUnique({
     where: { id: loanId },
@@ -37,12 +40,20 @@ export async function startRepayments(tx: TxClient, loanId: string, receivedAt: 
   start.setHours(0, 0, 0, 0);
   const dates = repaymentDueDates(start, repayments.length, loan.repaymentIntervalDays, loan.repaymentIntervalDays === 1 ? loan.repaymentDayOfWeek : null, true);
 
-  for (let i = 0; i < repayments.length; i++) {
-    const r = repayments[i];
-    // Anything already paid (early payments) keeps its record; only the dates move.
-    if (r.dueDate.getTime() !== dates[i].getTime()) {
-      await tx.repayment.update({ where: { id: r.id }, data: { dueDate: dates[i] } });
-    }
+  // Anything already paid (early payments) keeps its record; only the dates move. One
+  // statement for all of them: a daily plan has 300+ payments, and one update each was too
+  // slow for the transaction (the rider's "Yes, I've got this bike" failed).
+  const ids: string[] = [];
+  const dues: string[] = [];
+  repayments.forEach((r, i) => {
+    if (dates[i] && r.dueDate.getTime() !== dates[i].getTime()) { ids.push(r.id); dues.push(dates[i].toISOString()); }
+  });
+  if (ids.length) {
+    await tx.$executeRaw`
+      UPDATE "repayments" AS r
+      SET "dueDate" = (v.due::timestamptz AT TIME ZONE 'UTC')
+      FROM unnest(${ids}::text[], ${dues}::text[]) AS v(id, due)
+      WHERE r."id" = v.id`;
   }
 
   await tx.loan.update({ where: { id: loanId }, data: { disbursedAt: receivedAt, status: 'active' } });
@@ -73,7 +84,7 @@ export async function notifyPlanStarted(started: Awaited<ReturnType<typeof start
 
 /** startRepayments in its own transaction, then the notice. For callers outside one. */
 export async function startRepaymentsNow(loanId: string, receivedAt: Date = new Date()) {
-  const started = await prisma.$transaction((tx: TxClient) => startRepayments(tx, loanId, receivedAt));
+  const started = await prisma.$transaction((tx: TxClient) => startRepayments(tx, loanId, receivedAt), PLAN_START_TX);
   await notifyPlanStarted(started);
   return started;
 }

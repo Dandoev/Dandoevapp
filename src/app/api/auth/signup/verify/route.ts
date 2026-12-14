@@ -10,6 +10,7 @@ import { welcomeNotice } from '@/lib/customer-notice';
 import { supabaseAdmin } from '@/lib/supabase';
 import prisma from '@/lib/prisma';
 import logger from '@/lib/logger';
+import { setSessionCookies } from '@/lib/web-session';
 
 /**
  * POST /api/auth/signup/verify
@@ -27,6 +28,8 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: parsed.error.issues[0]?.message ?? 'Check your details.' }, { status: 400 });
   }
   const d = parsed.data;
+  /** From the website: sign in with cookies instead of returning the session to the app. */
+  const web = (body as { web?: unknown })?.web === true;
   const target = signupTarget(d.channel, d);
   if (!target) return NextResponse.json({ error: 'Check your phone number or email.' }, { status: 400 });
 
@@ -116,9 +119,14 @@ export async function POST(req: NextRequest) {
     log.error({ error: signInError?.message }, 'Sign-in after sign-up failed');
     return NextResponse.json({ success: true, session: null, message: 'Account created. Please sign in.' });
   }
-  await recordSignIn(req, created.user.id, 'mobile').catch(() => null);
+  await recordSignIn(req, created.user.id, web ? 'web' : 'mobile').catch(() => null);
 
   log.info({ userId: created.user.id }, 'Account created after code check');
+  if (web) {
+    const response = NextResponse.json({ success: true, home: '/dashboard' });
+    setSessionCookies(response.cookies, signedIn.session);
+    return response;
+  }
   return NextResponse.json({
     success: true,
     session: { access_token: signedIn.session.access_token, refresh_token: signedIn.session.refresh_token },

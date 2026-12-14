@@ -37,13 +37,24 @@ export const POST = withAuth(
             amount = orders.reduce((sum, o) => sum + Number(o.totalAmount), 0);
           }
 
+          // "Pay now" for an instalment: the money goes into the customer's wallet first, then the
+          // wallet pays the instalment straight away (lib/wallet-collect.ts after settlement), so
+          // every plan payment is collected from the wallet. Only their own instalment.
+          let payFor: string | null = null;
+          if (repaymentId && targetOrderIds.length === 0) {
+            const r = await prisma.repayment.findUnique({ where: { id: repaymentId }, select: { userId: true, status: true } });
+            if (!r || r.userId !== ctx.user.sub) return NextResponse.json({ error: 'Payment not found' }, { status: 404 });
+            if (r.status === 'paid') return NextResponse.json({ error: 'This payment has already been made.' }, { status: 409 });
+            payFor = repaymentId;
+          }
+
           // ---- Create local transaction record ----
           const transaction = await prisma.paymentTransaction.create({
             data: {
               userId: ctx.user.sub,
               orderId: targetOrderIds[0] || null,
               loanId: loanId || null,
-              repaymentId: repaymentId || null,
+              repaymentId: payFor ? null : repaymentId || null,
               provider: 'paystack',
               amount,
               currency: 'NGN',
@@ -52,6 +63,7 @@ export const POST = withAuth(
               metadata: {
                 ...(metadata as object || {}),
                 ...(targetOrderIds.length > 0 ? { orderIds: targetOrderIds } : {}),
+                ...(payFor ? { purpose: 'wallet_topup', payFor } : {}),
               },
             },
           });

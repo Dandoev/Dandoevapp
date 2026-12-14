@@ -84,10 +84,15 @@ export default function HandoverModal({ loanId, onClose, onDone }: { loanId: str
         load();
     };
 
+    const loadedOnce = useRef(false);
     const load = useCallback(async () => {
-        const res = await fetch(`/api/admin/loans/${loanId}/handover`, { credentials: 'same-origin' });
-        const body = await res.json().catch(() => ({}));
-        if (!res.ok) { setError(body.error || 'Could not load the handover.'); return; }
+        const res = await fetch(`/api/admin/loans/${loanId}/handover`, { credentials: 'same-origin' }).catch(() => null);
+        const body = res ? await res.json().catch(() => ({})) : {};
+        // A failed check while waiting for the rider (slow network, a restart) is not shown:
+        // the next check, 4 seconds later, picks up where it left off.
+        if (!res || !res.ok) { if (!loadedOnce.current) setError(body.error || 'Could not load the handover.'); return; }
+        loadedOnce.current = true;
+        setError(null);
         setStatus(body);
         if (body.done && !doneSeen.current) { doneSeen.current = true; onDone(); }
     }, [loanId, onDone]);
@@ -99,6 +104,8 @@ export default function HandoverModal({ loanId, onClose, onDone }: { loanId: str
             .then(async ({ ok, body }) => {
                 if (!live) return;
                 if (!ok) { setError(body.error || 'Could not load the handover.'); return; }
+                loadedOnce.current = true;
+                setError(null);
                 setStatus(body);
                 // A code is already open: show the same QR and code again (not a new one).
                 const o = body.open as Status['open'];

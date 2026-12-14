@@ -17,7 +17,7 @@ import { createHash, randomBytes, randomInt, timingSafeEqual } from 'crypto';
 import prisma from './prisma';
 import { decryptField, encryptField } from './field-encryption';
 import logger from './logger';
-import { startRepayments, notifyPlanStarted } from './plan-start';
+import { startRepayments, notifyPlanStarted, PLAN_START_TX } from './plan-start';
 
 const OPEN_PREFIX = 'handover:';
 const DONE_PREFIX = 'handover_done:';
@@ -237,7 +237,7 @@ export async function confirmHandover(
         message: `${personName(loan.user)} confirmed they picked up their ${loan.bike.name} (chassis ${loan.chassisNumber}). Payments start today.` },
     }).catch(() => {});
     return s;
-  });
+  }, PLAN_START_TX);
   await notifyPlanStarted(started).catch((e) => logger.warn({ error: (e as Error).message }, 'Plan-start notice failed'));
   return { ...bikeDetails(loan), confirmedAt: confirmedAt.toISOString() };
 }

@@ -10,7 +10,7 @@ import { brandBikes } from '@/lib/bike-badge';
  */
 export async function GET(req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
-  if (!/^[0-9a-f-]{36}$/i.test(id)) return NextResponse.json({ error: 'Bike not found' }, { status: 404 });
+  if (!/^[A-Za-z0-9_-]{1,64}$/.test(id)) return NextResponse.json({ error: 'Bike not found' }, { status: 404 });
 
   // Bikes held by unpaid orders past their hold time go back on sale before stock is shown.
   await releaseExpiredOrders().catch(() => null);

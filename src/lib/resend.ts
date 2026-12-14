@@ -29,6 +29,7 @@ export async function sendEmail(to: string, subject: string, html: string) {
         subject: subject,
         html: html,
       }),
+      signal: AbortSignal.timeout(15_000),
     });
 
     const data = await response.json();

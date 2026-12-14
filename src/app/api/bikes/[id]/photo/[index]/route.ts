@@ -13,7 +13,7 @@ type Params = { params: Promise<{ id: string; index: string }> };
 export async function GET(req: NextRequest, { params }: Params) {
   const { id, index } = await params;
   const n = Number(index);
-  if (!/^[0-9a-f-]{36}$/i.test(id) || !Number.isInteger(n) || n < 0 || n > 50) {
+  if (!/^[A-Za-z0-9_-]{1,64}$/.test(id) || !Number.isInteger(n) || n < 0 || n > 50) {
     return new NextResponse('Not found', { status: 404 });
   }
   try {

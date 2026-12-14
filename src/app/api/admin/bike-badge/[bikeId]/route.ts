@@ -9,7 +9,7 @@ const bodySchema = z.object({ placement: placementSchema.optional(), off: z.bool
 /** PUT /api/admin/bike-badge/:bikeId — this bike's own badge position (or { off: true }); {} goes back to the default. */
 export const PUT = withRoles(['super_admin', 'operations_admin'], async (req: NextRequest, ctx: ApiContext) => {
   const { bikeId } = (await ctx.params) as { bikeId?: string };
-  if (!bikeId || !/^[0-9a-f-]{36}$/i.test(bikeId)) return NextResponse.json({ error: 'Bike not found' }, { status: 404 });
+  if (!bikeId || !/^[A-Za-z0-9_-]{1,64}$/.test(bikeId)) return NextResponse.json({ error: 'Bike not found' }, { status: 404 });
   const bike = await prisma.bike.findUnique({ where: { id: bikeId }, select: { name: true } });
   if (!bike) return NextResponse.json({ error: 'Bike not found' }, { status: 404 });
   const parsed = bodySchema.safeParse(await req.json().catch(() => null));

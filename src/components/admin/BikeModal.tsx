@@ -1,7 +1,7 @@
 'use client';
 
 import { useState, useEffect } from 'react';
-import { X, Loader2, ImagePlus, Star, Trash2 } from 'lucide-react';
+import { X, Loader2, ImagePlus, Star, Trash2, ChevronLeft, ChevronRight } from 'lucide-react';
 
 interface BikeModalProps {
     bike?: any; // If present, we are editing
@@ -33,6 +33,8 @@ export default function BikeModal({ bike, onClose, onSave }: BikeModalProps) {
     const [pendingFiles, setPendingFiles] = useState<File[]>([]);
     const [pendingPreviews, setPendingPreviews] = useState<string[]>([]);
     const [imageBusy, setImageBusy] = useState(false);
+    /** The photo shown full size (index), or null. */
+    const [viewing, setViewing] = useState<number | null>(null);
 
     useEffect(() => {
         if (bike) {
@@ -225,7 +227,34 @@ export default function BikeModal({ bike, onClose, onSave }: BikeModalProps) {
 
     const photoCount = bike ? images.length : pendingFiles.length;
 
+    const shown = bike ? images : pendingPreviews;
+    const step = (d: number) => setViewing((v) => (v === null || !shown.length ? null : (v + d + shown.length) % shown.length));
+
     return (
+        <>
+        {viewing !== null && shown[viewing] && (
+            <div role="dialog" aria-label="Photo" tabIndex={-1} ref={(el) => el?.focus()}
+                onKeyDown={(e) => { if (e.key === 'Escape') setViewing(null); if (e.key === 'ArrowLeft') step(-1); if (e.key === 'ArrowRight') step(1); }}
+                onClick={() => setViewing(null)}
+                style={{ position: 'fixed', inset: 0, zIndex: 1100, background: 'rgba(10,12,30,0.92)', display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '3rem 4rem', outline: 'none' }}>
+                {/* eslint-disable-next-line @next/next/no-img-element */}
+                <img src={shown[viewing]} alt={`Photo ${viewing + 1}`} onClick={(e) => e.stopPropagation()}
+                    style={{ maxWidth: '100%', maxHeight: '100%', objectFit: 'contain', borderRadius: 12, background: '#fff' }} />
+                <button type="button" aria-label="Close" onClick={() => setViewing(null)}
+                    style={{ position: 'absolute', top: 16, right: 16, background: 'rgba(255,255,255,0.15)', border: 'none', borderRadius: 999, padding: 8, cursor: 'pointer', color: '#fff', display: 'flex' }}><X size={22} /></button>
+                {shown.length > 1 && (
+                    <>
+                        <button type="button" aria-label="Previous photo" onClick={(e) => { e.stopPropagation(); step(-1); }}
+                            style={{ position: 'absolute', left: 16, top: '50%', transform: 'translateY(-50%)', background: 'rgba(255,255,255,0.15)', border: 'none', borderRadius: 999, padding: 10, cursor: 'pointer', color: '#fff', display: 'flex' }}><ChevronLeft size={26} /></button>
+                        <button type="button" aria-label="Next photo" onClick={(e) => { e.stopPropagation(); step(1); }}
+                            style={{ position: 'absolute', right: 16, top: '50%', transform: 'translateY(-50%)', background: 'rgba(255,255,255,0.15)', border: 'none', borderRadius: 999, padding: 10, cursor: 'pointer', color: '#fff', display: 'flex' }}><ChevronRight size={26} /></button>
+                    </>
+                )}
+                <div style={{ position: 'absolute', bottom: 16, left: 0, right: 0, textAlign: 'center', color: 'rgba(255,255,255,0.8)', fontSize: 13 }}>
+                    Photo {viewing + 1} of {shown.length}{viewing === 0 ? ' · Main' : ''}
+                </div>
+            </div>
+        )}
         <div style={{
             position: 'fixed', top: 0, left: 0, right: 0, bottom: 0,
             background: 'rgba(0,0,0,0.5)', display: 'flex', alignItems: 'center', justifyContent: 'center',
@@ -262,7 +291,8 @@ export default function BikeModal({ bike, onClose, onSave }: BikeModalProps) {
                         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(110px, 1fr))', gap: '0.5rem' }}>
                             {(bike ? images : pendingPreviews).map((src, i) => (
                                 <div key={src} style={{ position: 'relative', aspectRatio: '1', borderRadius: 'var(--radius-lg)', overflow: 'hidden', border: i === 0 ? '2px solid var(--primary)' : '1px solid var(--gray-200)', background: 'var(--gray-50)' }}>
-                                    <img src={src} alt={`Photo ${i + 1}`} style={{ width: '100%', height: '100%', objectFit: 'contain' }} />
+                                    <img src={src} alt={`Photo ${i + 1}`} title="Click to see the full photo" onClick={() => setViewing(i)}
+                                        style={{ width: '100%', height: '100%', objectFit: 'contain', cursor: 'zoom-in' }} />
                                     {i === 0 && <span className="badge badge-primary" style={{ position: 'absolute', top: 4, left: 4, fontSize: 10 }}>Main</span>}
                                     <div style={{ position: 'absolute', bottom: 4, right: 4, display: 'flex', gap: 4 }}>
                                         {bike && i > 0 && (
@@ -368,5 +398,6 @@ export default function BikeModal({ bike, onClose, onSave }: BikeModalProps) {
                 </form>
             </div>
         </div>
+        </>
     );
 }

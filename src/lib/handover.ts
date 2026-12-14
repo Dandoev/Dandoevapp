@@ -239,6 +239,9 @@ export async function confirmHandover(
     return s;
   }, PLAN_START_TX);
   await notifyPlanStarted(started).catch((e) => logger.warn({ error: (e as Error).message }, 'Plan-start notice failed'));
+  // The sale receipt, issued by the staff member who handed the bike over.
+  const { issueHandoverReceipt } = await import('./receipts');
+  await issueHandoverReceipt(loan.id, open.staffId);
   return { ...bikeDetails(loan), confirmedAt: confirmedAt.toISOString() };
 }
 
@@ -249,6 +252,8 @@ export async function recordStaffOnlyHandover(loanId: string, staffId: string) {
   const record: HandoverRecord = { staffId, staffName: personName(staff), codeCreatedAt: now, confirmedAt: now, method: 'staff', location: null };
   await writeJson(DONE_PREFIX + loanId, record);
   await cancelHandoverCode(loanId);
+  const { issueHandoverReceipt } = await import('./receipts');
+  await issueHandoverReceipt(loanId, staffId);
 }
 
 export type BikeNumbers = {

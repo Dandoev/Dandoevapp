@@ -19,6 +19,7 @@ export default function BikeDetailPage() {
     const router = useRouter();
     const { data: bike, loading: bikeLoading } = useCatalogueBike(typeof params.id === 'string' ? params.id : null);
     const [selectedColor, setSelectedColor] = useState(0);
+    const [photoAt, setPhotoAt] = useState(0);
     const { terms } = useLoanTerms();
     const [chosenTenure, setSelectedTenure] = useState<number | null>(null);
     const selectedTenure = chosenTenure && terms.tenureOptions.includes(chosenTenure) ? chosenTenure : terms.defaultTenure;
@@ -84,11 +85,21 @@ export default function BikeDetailPage() {
                             background: 'var(--gray-100)',
                             position: 'relative', overflow: 'hidden',
                         }}>
-                            <img src={bike.images && bike.images[0] ? bike.images[0] : '/bikes/placeholder.jpg'} alt={bike.name} style={{ width: '100%', height: '100%', objectFit: 'contain', padding: '1rem' }} />
+                            <img src={bike.images?.[photoAt] || bike.images?.[0] || '/bikes/placeholder.jpg'} alt={bike.name} style={{ width: '100%', height: '100%', objectFit: 'contain', padding: '1rem' }} />
                             {bike.bnplEligible && (
                                 <div style={{ position: 'absolute', top: '16px', right: '16px', background: 'var(--accent)', color: 'var(--primary-dark)', padding: '0.375rem 1rem', borderRadius: 'var(--radius-full)', fontWeight: 700, fontSize: 'var(--text-sm)' }}>BNPL Available</div>
                             )}
                         </div>
+                        {(bike.images?.length ?? 0) > 1 && (
+                            <div style={{ display: 'flex', gap: '0.5rem', marginTop: '0.75rem', overflowX: 'auto' }}>
+                                {bike.images!.map((src: string, i: number) => (
+                                    <button key={`${i}-${src}`} type="button" onClick={() => setPhotoAt(i)} aria-label={`Photo ${i + 1}`}
+                                        style={{ width: 72, height: 72, flexShrink: 0, borderRadius: 'var(--radius-lg)', background: 'var(--gray-100)', padding: 4, cursor: 'pointer', border: i === photoAt ? '2px solid var(--primary)' : '2px solid transparent' }}>
+                                        <img src={src} alt="" style={{ width: '100%', height: '100%', objectFit: 'contain' }} />
+                                    </button>
+                                ))}
+                            </div>
+                        )}
                         {/* Colors */}
                         <div style={{ marginTop: '1rem' }}>
                             <p style={{ fontSize: 'var(--text-sm)', fontWeight: 500, marginBottom: '0.5rem' }}>Available Colors:</p>

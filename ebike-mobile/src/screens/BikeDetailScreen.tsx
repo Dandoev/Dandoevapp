@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import { Alert, Pressable, Share, Text, View } from 'react-native';
 import { Battery, CalendarDays, ChevronLeft, Gauge, Minus, Plus, Share as ShareIcon, ShoppingCart, Zap } from 'lucide-react-native';
-import { BikeImage, Button, Card, Chip, IconButton, Pad, SafeTop, Screen, STROKE, T } from '../components/ui';
+import { BikeGallery, Button, Card, Chip, IconButton, Pad, SafeTop, Screen, STROKE, T } from '../components/ui';
 import { font, useTheme } from '../theme';
 import { useNav, useParams } from '../navigation';
 import { api } from '../lib/api';
@@ -176,7 +176,7 @@ export default function BikeDetailScreen() {
             </View>
           </View>
         </SafeTop>
-        <BikeImage uri={bike.images?.[0]} height={280} style={{ marginBottom: 30 }} />
+        <BikeGallery images={bike.images} height={280} style={{ marginBottom: 30 }} />
       </View>
 
       <View style={{ marginTop: -24, backgroundColor: c.paper, borderTopLeftRadius: 28, borderTopRightRadius: 28, paddingTop: 26 }}>

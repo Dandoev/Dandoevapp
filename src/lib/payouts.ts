@@ -17,6 +17,7 @@ import { postLedgerEntries } from './ledger';
 import { ensureWallet } from './wallet';
 import { enqueueNotification } from './queue';
 import { naira } from './customer-notice';
+import { alertPayoutUnfunded, checkPayoutBalanceSoon, isUnfundedError } from './paystack-balance';
 import type { TxClient } from './prisma-types';
 
 const PAYSTACK = 'https://api.paystack.co';
@@ -139,6 +140,7 @@ export async function payoutFromWallet(opts: { userId: string; amount: number; b
       data: { status: transfer.status === 'success' ? 'success' : 'pending', metadata: { ...(txn.metadata as object), transferCode: transfer.transfer_code } },
     });
     logger.info({ userId: opts.userId, reference, amount, purpose: opts.purpose, status: transfer.status }, 'Payout sent to Paystack');
+    checkPayoutBalanceSoon();
     return { reference, amount, status: transfer.status === 'success' ? 'success' as const : 'pending' as const, bank: `${opts.bank.name} ••${last4}` };
   } catch (error) {
     const message = (error as Error).message.replace(/^Paystack error:\s*/, '');
@@ -147,6 +149,13 @@ export async function payoutFromWallet(opts: { userId: string; amount: number; b
       await tx.paymentTransaction.update({ where: { id: txn.id }, data: { status: 'failed', metadata: { ...(txn.metadata as object), error: message.slice(0, 300) } } });
     });
     logger.warn({ userId: opts.userId, reference, error: message }, 'Payout refused; wallet restored');
+    if (isUnfundedError(message)) {
+      await alertPayoutUnfunded(amount, opts.purpose);
+      // The customer did nothing wrong: say so, not Paystack's words about our balance.
+      throw new PayoutError(opts.purpose === 'withdrawal'
+        ? `Withdrawals are paused on our side for a short while. Your ${naira(amount)} is still in your wallet: please try again later. We've been told.`
+        : `DandoEV's Paystack balance is too low to send ${naira(amount)}. The money is back in the wallet. Top up Paystack (Admin → Money), then try again.`, 503);
+    }
     throw error instanceof PayoutError && !(error as { paystack?: boolean }).paystack ? error : new PayoutError(`Paystack did not accept the transfer: ${message}`, 502);
   }
 }

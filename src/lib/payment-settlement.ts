@@ -13,6 +13,7 @@ import type { TxClient } from './prisma-types';
 import { OutOfStockError, reserveBikeStock } from './inventory';
 import { CUSTOMER_CANCELLED_NOTE, EXPIRED_NOTE } from './order-expiry';
 import { payerFromCharge } from './admin-money';
+import { collectFromWallet } from './wallet-collect';
 
 /** Compulsory savings credited per paid repayment: the loan's savings per day × days between payments. */
 async function savingsForRepayment(tx: TxClient, repaymentId: string): Promise<number> {
@@ -183,6 +184,11 @@ export async function settleSuccessfulCharge(charge: PaystackCharge): Promise<Se
   });
 
   pushNotices(outbox); // only after the transaction committed
+  // Money landed in the wallet: pay what's due from it now (and the instalment "Pay now" was for).
+  if (result.applied && result.kind === 'wallet_topup') {
+    const payFor = (transaction.metadata as Record<string, unknown> | null)?.payFor;
+    await collectFromWallet(transaction.userId, { alsoPay: typeof payFor === 'string' ? payFor : null });
+  }
   return result;
 }
 
@@ -250,6 +256,7 @@ async function settleDedicatedTransfer(charge: PaystackCharge, amount: number): 
   });
 
   pushNotices(outbox);
+  if (result.applied) await collectFromWallet(user.id);
   return result;
 }
 

@@ -50,53 +50,61 @@ export default function HomeScreen() {
     >
       <Hero>
         <Pad style={{ paddingBottom: 24 }}>
-          {/* Brand and motto */}
-          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10, marginTop: 6, marginBottom: 18 }}>
-            <View style={{ width: 34, height: 34, borderRadius: 10, backgroundColor: '#fff', alignItems: 'center', justifyContent: 'center' }}>
-              <Image source={require('../../assets/logo-mark.png')} style={{ width: 24, height: 24 }} resizeMode="contain" />
+          {/* Brand on the left; cart, activity and your initials on the right */}
+          <View style={{ flexDirection: 'row', alignItems: 'center', marginTop: 6 }}>
+            <View style={{ flex: 1, flexDirection: 'row', alignItems: 'center', gap: 10 }}>
+              <View style={{ width: 38, height: 38, borderRadius: 11, backgroundColor: '#fff', alignItems: 'center', justifyContent: 'center' }}>
+                <Image source={require('../../assets/logo-mark.png')} style={{ width: 26, height: 26 }} resizeMode="contain" />
+              </View>
+              <View>
+                <Text style={{ fontFamily: font.bold, fontSize: 18, color: '#fff', letterSpacing: -0.2 }}>DandoEv</Text>
+                <Text style={{ fontFamily: font.semibold, fontSize: 10.5, color: 'rgba(255,255,255,0.65)', letterSpacing: 1.6, marginTop: 1 }}>ELECTRIC MOBILITY</Text>
+              </View>
             </View>
-            <View>
-              <Text style={{ fontFamily: font.bold, fontSize: 18, color: '#fff', letterSpacing: -0.2 }}>DandoEv</Text>
-              <Text style={{ fontFamily: font.semibold, fontSize: 10.5, color: 'rgba(255,255,255,0.65)', letterSpacing: 1.6, marginTop: 1 }}>ELECTRIC MOBILITY</Text>
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
+              <Pressable onPress={() => nav.push('Cart')} accessibilityRole="button" accessibilityLabel={`Cart${cartCount ? `, ${cartCount} items` : ''}`}
+                style={{ width: 40, height: 40, borderRadius: 20, alignItems: 'center', justifyContent: 'center', backgroundColor: 'rgba(255,255,255,0.08)', borderWidth: 1, borderColor: 'rgba(255,255,255,0.1)' }}>
+                <ShoppingCart size={19} color="#fff" strokeWidth={STROKE} />
+                {cartCount > 0 ? (
+                  <View style={{ position: 'absolute', top: 4, right: 4, minWidth: 16, height: 16, borderRadius: 8, paddingHorizontal: 4, backgroundColor: '#F2B544', alignItems: 'center', justifyContent: 'center', borderWidth: 1.5, borderColor: '#1C1C1F' }}>
+                    <Text style={{ fontFamily: font.bold, fontSize: 9.5, color: '#1C1C1F', fontVariant: ['tabular-nums'] }}>{cartCount > 9 ? '9+' : cartCount}</Text>
+                  </View>
+                ) : null}
+              </Pressable>
+              <Pressable onPress={() => nav.push('Activity')} accessibilityLabel={`Activity${a?.unread ? `, ${a.unread} unread` : ''}`}
+                style={{ width: 40, height: 40, borderRadius: 20, alignItems: 'center', justifyContent: 'center', backgroundColor: 'rgba(255,255,255,0.08)', borderWidth: 1, borderColor: 'rgba(255,255,255,0.1)' }}>
+                <Bell size={20} color="#fff" strokeWidth={STROKE} />
+                {a?.unread ? <View style={{ position: 'absolute', top: 9, right: 10, width: 8, height: 8, borderRadius: 4, backgroundColor: '#F2B544', borderWidth: 1.5, borderColor: '#1C1C1F' }} /> : null}
+              </Pressable>
+              <Pressable onPress={() => setTab('Profile')} accessibilityRole="button" accessibilityLabel="Your profile">
+                <Avatar label={initials(a?.name) || '•'} onDark uri={a?.photoUrl} size={40} />
+              </Pressable>
             </View>
-          </View>
-          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
-            <Avatar label={initials(a?.name) || '•'} onDark uri={a?.photoUrl} />
-            <View style={{ flex: 1 }}>
-              <Text style={{ fontFamily: font.regular, fontSize: 13, color: 'rgba(255,255,255,0.6)' }}>{a?.loan || a?.application ? greeting() : 'Welcome'}</Text>
-              <Text style={{ fontFamily: font.semibold, fontSize: 17, color: '#fff', marginTop: 1 }}>{a?.firstName || 'there'}</Text>
-            </View>
-            <Pressable onPress={() => nav.push('Cart')} accessibilityRole="button" accessibilityLabel={`Cart${cartCount ? `, ${cartCount} items` : ''}`}
-              style={{ width: 40, height: 40, borderRadius: 20, alignItems: 'center', justifyContent: 'center', backgroundColor: 'rgba(255,255,255,0.08)', borderWidth: 1, borderColor: 'rgba(255,255,255,0.1)' }}>
-              <ShoppingCart size={19} color="#fff" strokeWidth={STROKE} />
-              {cartCount > 0 ? (
-                <View style={{ position: 'absolute', top: 4, right: 4, minWidth: 16, height: 16, borderRadius: 8, paddingHorizontal: 4, backgroundColor: '#F2B544', alignItems: 'center', justifyContent: 'center', borderWidth: 1.5, borderColor: '#1C1C1F' }}>
-                  <Text style={{ fontFamily: font.bold, fontSize: 9.5, color: '#1C1C1F', fontVariant: ['tabular-nums'] }}>{cartCount > 9 ? '9+' : cartCount}</Text>
-                </View>
-              ) : null}
-            </Pressable>
-            <Pressable onPress={() => nav.push('Activity')} accessibilityLabel={`Activity${a?.unread ? `, ${a.unread} unread` : ''}`}
-              style={{ width: 40, height: 40, borderRadius: 20, alignItems: 'center', justifyContent: 'center', backgroundColor: 'rgba(255,255,255,0.08)', borderWidth: 1, borderColor: 'rgba(255,255,255,0.1)' }}>
-              <Bell size={20} color="#fff" strokeWidth={STROKE} />
-              {a?.unread ? <View style={{ position: 'absolute', top: 9, right: 10, width: 8, height: 8, borderRadius: 4, backgroundColor: '#F2B544', borderWidth: 1.5, borderColor: '#1C1C1F' }} /> : null}
-            </Pressable>
           </View>
 
-          <Pressable onPress={() => setHidden(h => !h)} style={{ flexDirection: 'row', alignItems: 'center', gap: 6, marginTop: 30 }} accessibilityLabel={hidden ? 'Show balance' : 'Hide balance'}>
-            <Text style={{ fontFamily: font.regular, fontSize: 13, color: 'rgba(255,255,255,0.6)' }}>Wallet balance</Text>
-            {hidden ? <EyeOff size={15} color="rgba(255,255,255,0.6)" strokeWidth={STROKE} /> : <Eye size={15} color="rgba(255,255,255,0.6)" strokeWidth={STROKE} />}
-          </Pressable>
-          <View style={{ flexDirection: 'row', alignItems: 'flex-end' }}>
-            <View style={{ flex: 1 }}><BalanceText value={a?.walletBalance ?? 0} hidden={hidden} /></View>
-            <Pressable onPress={() => nav.push('TopUp')} accessibilityRole="button" accessibilityLabel="Top up wallet"
-              style={({ pressed }) => ({ flexDirection: 'row', alignItems: 'center', gap: 5, height: 34, paddingHorizontal: 12, borderRadius: 17, marginBottom: 6, backgroundColor: 'rgba(255,255,255,0.1)', borderWidth: 1, borderColor: 'rgba(255,255,255,0.14)', opacity: pressed ? 0.7 : 1 })}>
-              <Plus size={15} color="#fff" strokeWidth={2} />
-              <Text style={{ fontFamily: font.semibold, fontSize: 13, color: '#fff' }}>Top up</Text>
+          {/* Greeting on one line */}
+          <Text style={{ marginTop: 22, fontFamily: font.regular, fontSize: 16, color: 'rgba(255,255,255,0.75)' }} numberOfLines={1}>
+            {a?.loan || a?.application ? greeting() : 'Welcome'}, <Text style={{ fontFamily: font.semibold, color: '#fff' }}>{a?.firstName || 'there'}</Text>
+          </Text>
+
+          {/* Wallet in its own box */}
+          <View style={{ marginTop: 14, borderRadius: 18, padding: 16, backgroundColor: 'rgba(255,255,255,0.06)', borderWidth: 1, borderColor: 'rgba(255,255,255,0.12)' }}>
+            <Pressable onPress={() => setHidden(h => !h)} style={{ flexDirection: 'row', alignItems: 'center', gap: 6, alignSelf: 'flex-start' }} accessibilityLabel={hidden ? 'Show balance' : 'Hide balance'}>
+              <Text style={{ fontFamily: font.regular, fontSize: 13, color: 'rgba(255,255,255,0.65)' }}>Wallet balance</Text>
+              {hidden ? <EyeOff size={15} color="rgba(255,255,255,0.65)" strokeWidth={STROKE} /> : <Eye size={15} color="rgba(255,255,255,0.65)" strokeWidth={STROKE} />}
             </Pressable>
+            <View style={{ flexDirection: 'row', alignItems: 'center', marginTop: 4 }}>
+              <View style={{ flex: 1 }}><BalanceText value={a?.walletBalance ?? 0} hidden={hidden} /></View>
+              <Pressable onPress={() => nav.push('TopUp')} accessibilityRole="button" accessibilityLabel="Top up wallet"
+                style={({ pressed }) => ({ flexDirection: 'row', alignItems: 'center', gap: 6, height: 38, paddingHorizontal: 16, borderRadius: 19, backgroundColor: '#fff', opacity: pressed ? 0.8 : 1 })}>
+                <Plus size={16} color="#14142B" strokeWidth={2.2} />
+                <Text style={{ fontFamily: font.semibold, fontSize: 14, color: '#14142B' }}>Top up</Text>
+              </Pressable>
+            </View>
             <Pressable onPress={() => nav.push('Withdraw')} accessibilityRole="button" accessibilityLabel="Withdraw to your bank"
-              style={({ pressed }) => ({ flexDirection: 'row', alignItems: 'center', gap: 5, height: 34, paddingHorizontal: 12, borderRadius: 17, marginBottom: 6, marginLeft: 8, backgroundColor: 'rgba(255,255,255,0.1)', borderWidth: 1, borderColor: 'rgba(255,255,255,0.14)', opacity: pressed ? 0.7 : 1 })}>
-              <ArrowUpRight size={15} color="#fff" strokeWidth={2} />
-              <Text style={{ fontFamily: font.semibold, fontSize: 13, color: '#fff' }}>Withdraw</Text>
+              style={({ pressed }) => ({ flexDirection: 'row', alignItems: 'center', gap: 4, alignSelf: 'flex-start', marginTop: 8, opacity: pressed ? 0.6 : 1 })}>
+              <ArrowUpRight size={14} color="rgba(255,255,255,0.7)" strokeWidth={2} />
+              <Text style={{ fontFamily: font.semibold, fontSize: 12.5, color: 'rgba(255,255,255,0.7)' }}>Withdraw to your bank</Text>
             </Pressable>
           </View>
 
@@ -159,7 +167,7 @@ export default function HomeScreen() {
 function BalanceText({ value, hidden }: { value: number; hidden: boolean }) {
   const [whole, kobo] = nairaParts(value);
   return (
-    <Text style={{ fontFamily: font.semibold, fontSize: 42, letterSpacing: -1.3, color: '#fff', marginTop: 6, fontVariant: ['tabular-nums'] }}
+    <Text style={{ fontFamily: font.semibold, fontSize: 36, letterSpacing: -1.1, color: '#fff', marginTop: 2, fontVariant: ['tabular-nums'] }}
       accessibilityLabel={hidden ? 'Balance hidden' : `${naira(value)}`}>
       {hidden ? '₦ ••••••' : whole}
       {hidden ? null : <Text style={{ color: 'rgba(255,255,255,0.42)' }}>{kobo}</Text>}

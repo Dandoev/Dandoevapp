@@ -5,6 +5,7 @@ import { repaymentDueDates } from './loan-terms';
 import { generateSchedule } from './loan-engine';
 import { type TxClient } from './prisma-types';
 import { naira } from './customer-notice';
+import { collectFromWallet } from './wallet-collect';
 
 /**
  * Repayments start the day the customer receives their bike: the first payment is due that
@@ -69,7 +70,20 @@ export async function startRepayments(tx: TxClient, loanId: string, receivedAt: 
 /** Tell the customer their plan has started. Never throws. */
 export async function notifyPlanStarted(started: Awaited<ReturnType<typeof startRepayments>>) {
   if (!started) return;
-  const every = started.intervalDays === 7 ? 'every week' : started.intervalDays === 30 ? 'every month' : `every ${started.intervalDays} days`;
+  // The first payment is due today: take it from the wallet now if the money is there.
+  const fromWallet = await collectFromWallet(started.userId);
+  if (fromWallet.count > 0) {
+    const every0 = started.intervalDays === 1 ? 'every day' : started.intervalDays === 7 ? 'every week' : started.intervalDays === 30 ? 'every month' : `every ${started.intervalDays} days`;
+    await enqueueNotification({
+      userId: started.userId,
+      type: 'plan_started',
+      title: 'Your payment plan has started',
+      message: `Enjoy your new bike. Your first payment of ${naira(fromWallet.paid)} was taken from your wallet. The next ones are due ${every0}; keep money in your wallet so they're paid on time.`,
+      channels: ['push'],
+    }).catch((error) => logger.warn({ error: error.message }, 'Could not queue plan-started notice'));
+    return;
+  }
+  const every = started.intervalDays === 1 ? 'every day' : started.intervalDays === 7 ? 'every week' : started.intervalDays === 30 ? 'every month' : `every ${started.intervalDays} days`;
   const first = started.firstAmount > 0
     ? `Your first payment of ${naira(started.firstAmount)} is due today, then ${every} from today.`
     : `Your payments are due ${every} from today.`;

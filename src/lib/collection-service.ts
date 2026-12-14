@@ -215,8 +215,9 @@ export async function collectRepaymentById(repayment: any) {
         if (walletBalance >= amount) {
             const ref = `WAL-${repayment.id}-${Date.now()}`;
             await prisma.$transaction(async (tx) => {
+                // Claim it first: if it was just paid another way, take nothing from the wallet.
+                if (!(await markRepaymentCollected(tx, repayment, amount, ref, 'wallet'))) throw new Error('ALREADY_PAID');
                 await debitWalletForRepayment(tx, user.id, amount, repayment.id, `Loan Repayment #${repayment.installmentNumber} (Wallet)`);
-                await markRepaymentCollected(tx, repayment, amount, ref, 'wallet');
             });
             await enqueueNotification({
                 userId: user.id,
@@ -325,6 +326,8 @@ export async function collectRepaymentById(repayment: any) {
         return { success: false, status: newStatus };
 
     } catch (err: any) {
+        // Paid another way a moment ago (e.g. a top-up paid it from the wallet): nothing to do.
+        if (err.message === 'ALREADY_PAID') return { success: true, method: 'already_paid' };
         logger.error({ error: err.message, repaymentId: repayment.id }, 'Single repayment collection failed');
         throw err;
     }

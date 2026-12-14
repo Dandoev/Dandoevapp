@@ -406,3 +406,54 @@ export async function sendReceiptEmail(receiptId: string): Promise<boolean> {
     return false;
   }
 }
+
+/**
+ * The BNPL sale receipt, issued by itself when the bike is handed over (the rider confirmed
+ * pickup, or staff marked it received). The bike handed over is the one whose numbers are on
+ * the plan: if its chassis isn't in the stock register yet it is added from those numbers.
+ * Never throws: if a receipt can't be issued (e.g. KYC not finished) the plan stays under
+ * Receipts → "Waiting for a bike" for staff to issue by hand. Returns the receipt id or null.
+ */
+export async function issueHandoverReceipt(loanId: string, staffId: string): Promise<string | null> {
+  const log = logger.child({ service: 'handover-receipt', loanId });
+  try {
+    const loan = await prisma.loan.findUnique({
+      where: { id: loanId },
+      select: {
+        bikeId: true, chassisNumber: true, bikeSerialNumber: true, batteryNumber1: true,
+        receipts: { where: { status: 'issued', type: 'bnpl_sale' }, select: { id: true } },
+      },
+    });
+    if (!loan || loan.receipts.length) return loan?.receipts[0]?.id ?? null;
+    if (!loan.chassisNumber) { log.warn('No chassis on the plan; receipt left for staff'); return null; }
+
+    const chassis = loan.chassisNumber.trim().toUpperCase();
+    let unit = await prisma.bikeUnit.findUnique({ where: { chassisNumber: chassis } });
+    if (!unit) {
+      unit = await prisma.bikeUnit.create({
+        data: {
+          bikeId: loan.bikeId, chassisNumber: chassis, motorNumber: loan.bikeSerialNumber, batterySerial: loan.batteryNumber1,
+          status: 'in_stock', createdBy: staffId, notes: `Added at handover of application ${loanId.slice(0, 8)}`,
+        },
+      });
+    } else if (unit.bikeId !== loan.bikeId) {
+      log.warn({ chassis }, 'Chassis on the plan is registered as another model; receipt left for staff');
+      return null;
+    } else if (unit.status === 'allocated') {
+      // Reserved for this plan when its numbers were entered: free it so the receipt can take it.
+      const forThisPlan = (unit.notes ?? '').includes(loanId.slice(0, 8));
+      const taken = await prisma.receipt.count({ where: { bikeUnitId: unit.id, status: 'issued' } });
+      if (!forThisPlan || taken > 0) { log.warn({ chassis }, 'Chassis already with another customer; receipt left for staff'); return null; }
+      await prisma.bikeUnit.update({ where: { id: unit.id }, data: { status: 'in_stock' } });
+    }
+
+    const staff = await prisma.user.findUnique({ where: { id: staffId }, select: { firstName: true, lastName: true } });
+    const name = [staff?.firstName, staff?.lastName].filter(Boolean).join(' ') || 'DandoEv staff';
+    const id = await issueReceipt({ type: 'bnpl_sale', bikeUnitId: unit.id, loanId, admin: { id: staffId, name } });
+    log.info({ receiptId: id, chassis }, 'Handover receipt issued');
+    return id;
+  } catch (error) {
+    log.warn({ error: (error as Error).message }, 'Handover receipt not issued; left for staff');
+    return null;
+  }
+}

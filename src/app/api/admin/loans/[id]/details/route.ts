@@ -4,6 +4,7 @@ import { getKycProgress } from '@/lib/kyc-levels';
 import { viewableUrl } from '@/lib/storage';
 import { approvalBlockers } from '@/lib/loan-approval';
 import prisma from '@/lib/prisma';
+import { savingsPerRepayment } from '@/lib/loan-engine';
 
 const isPlaceholderEmail = (e: string | null | undefined) => !e || /@phone\.dandoev\./.test(e);
 
@@ -20,7 +21,7 @@ export const GET = withRoles(['super_admin', 'finance_admin', 'compliance_office
     select: {
       id: true, status: true, createdAt: true, tenure: true, loanAmount: true, monthlyRepayment: true, totalRepayable: true,
       numberOfInstallments: true, deliveryFee: true, healthInsuranceFee: true, rejectionReason: true, guarantorsVerified: true, kycVerified: true,
-      repaymentIntervalDays: true, repaymentDayOfWeek: true, userId: true, bikeId: true,
+      repaymentIntervalDays: true, repaymentDayOfWeek: true, userId: true, bikeId: true, savingsPerDay: true,
       bikeSerialNumber: true, chassisNumber: true, batteryNumber1: true, batteryNumber2: true, chargerNumber: true, imeiNumber: true,
       bike: { select: { id: true, name: true, brand: true, price: true, images: true } },
       user: {
@@ -33,7 +34,7 @@ export const GET = withRoles(['super_admin', 'finance_admin', 'compliance_office
   });
   if (!loan) return NextResponse.json({ error: 'Application not found' }, { status: 404 });
 
-  const [kyc, docs, riders, face, blockers] = await Promise.all([
+  const [kyc, docs, riders, face, blockers, wallet] = await Promise.all([
     getKycProgress(loan.userId),
     prisma.kycDocument.findMany({ where: { userId: loan.userId }, orderBy: { uploadedAt: 'desc' }, select: { id: true, type: true, fileUrl: true, verificationStatus: true, uploadedAt: true } }),
     prisma.riderVerification.findMany({ where: { userId: loan.userId }, orderBy: { createdAt: 'desc' }, take: 3, include: { platform: { select: { name: true } } } }),
@@ -43,7 +44,10 @@ export const GET = withRoles(['super_admin', 'finance_admin', 'compliance_office
       select: { provider: true, status: true, reason: true, createdAt: true, idNumberLast4: true },
     }),
     approvalBlockers(id),
+    prisma.wallet.findUnique({ where: { userId: loan.userId }, select: { lockedSaving: true } }),
   ]);
+  // Compulsory savings: part of each payment goes to the customer's locked savings vault.
+  const savingsEach = savingsPerRepayment(loan);
   const link = (stored: string | null | undefined) => viewableUrl(stored).catch(() => null);
 
   const u = loan.user;
@@ -56,6 +60,7 @@ export const GET = withRoles(['super_admin', 'finance_admin', 'compliance_office
         payments: loan.numberOfInstallments, deliveryFee: Number(loan.deliveryFee ?? 0), insurance: Number(loan.healthInsuranceFee ?? 0),
         rejectionReason: loan.rejectionReason, guarantorsVerified: loan.guarantorsVerified, kycVerified: loan.kycVerified,
         bikeId: loan.bikeId,
+        savings: { each: savingsEach, overPlan: savingsEach * (loan.numberOfInstallments ?? 0), savedSoFar: Number(wallet?.lockedSaving ?? 0) },
         hardware: { bikeSerialNumber: loan.bikeSerialNumber, chassisNumber: loan.chassisNumber, batteryNumber1: loan.batteryNumber1, batteryNumber2: loan.batteryNumber2, chargerNumber: loan.chargerNumber, imeiNumber: loan.imeiNumber },
       },
       /** What stands in the way of approval (empty = eligible). */

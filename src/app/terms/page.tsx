@@ -10,7 +10,7 @@ export default function TermsPage() {
                     <Link href="/" className="logo" style={{ fontSize: '1.5rem', fontWeight: 900, color: 'var(--primary)', letterSpacing: '-0.05em' }}>
                         Dando<span>Ev</span>
                     </Link>
-                    <Link href="/bnpl/loan-terms" className="btn btn-primary btn-sm">Return to Application</Link>
+                    <Link href="/bikes" className="btn btn-primary btn-sm">Back to bikes</Link>
                 </div>
             </nav>
 

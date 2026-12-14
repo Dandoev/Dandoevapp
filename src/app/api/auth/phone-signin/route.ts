@@ -9,11 +9,14 @@ import { recordSignIn } from '@/lib/sign-in-security';
 import { supabaseAdmin } from '@/lib/supabase';
 import prisma from '@/lib/prisma';
 import logger from '@/lib/logger';
+import { homeFor, setSessionCookies } from '@/lib/web-session';
 import crypto from 'crypto';
 
 const schema = z.object({
   phone: z.string().min(10).max(20),
   password: z.string().min(1).max(200),
+  /** From the website: sign in with cookies instead of returning the session to the app. */
+  web: z.boolean().optional(),
 });
 
 const ADMIN_ROLES = ['super_admin', 'finance_admin', 'compliance_officer', 'operations_admin'];
@@ -73,9 +76,15 @@ export async function POST(req: NextRequest) {
     }
 
     await prisma.user.update({ where: { id: user.id }, data: { lastLoginAt: new Date() } });
-    await recordSignIn(req, user.id, 'mobile');
+    const web = validation.data!.web === true;
+    await recordSignIn(req, user.id, web ? 'web' : 'mobile');
 
     log.info({ userId: user.id }, 'Signed in with phone');
+    if (web) {
+      const response = NextResponse.json({ success: true, home: homeFor(user.role) });
+      setSessionCookies(response.cookies, data.session);
+      return response;
+    }
     return NextResponse.json({
       success: true,
       session: { access_token: data.session.access_token, refresh_token: data.session.refresh_token },

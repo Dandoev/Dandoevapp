@@ -115,7 +115,7 @@ export const POST = withAuth(
       const back =
         ctx.validatedBody.returnTo === 'app'
           ? `${appUrl}/app-return?to=kyc-selfie-done`
-          : `${appUrl}/bnpl/kyc?selfie=done`;
+          : `${appUrl}/dashboard`;
 
       const session = await initiateMonoProve({
         customer: {

@@ -70,7 +70,9 @@ export default function AdminDashboard() {
             fetch('/api/auth/me', { credentials: 'same-origin' }).then((r) => (r.ok ? r.json() : null)).catch(() => null),
             fetch('/api/admin/staff/access', { credentials: 'same-origin' }).then((r) => (r.ok ? r.json() : null)).catch(() => null),
         ]).then(([d, access]) => {
-            if (!d?.user) return;
+            // Not signed in: to sign-in. A customer: to their own account (the admin is staff only).
+            if (!d?.user) { window.location.replace('/auth/signin?redirect=/admin'); return; }
+            if (!isStaffRole(d.user.role)) { window.location.replace('/dashboard'); return; }
             setStaff({
                 id: d.user.id, name: `${d.user.firstName ?? ''} ${d.user.lastName ?? ''}`.trim() || 'Staff', role: d.user.role,
                 roleName: access?.data?.name, sections: Array.isArray(access?.data?.sections) ? access.data.sections : undefined,

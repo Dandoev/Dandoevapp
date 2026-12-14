@@ -25,6 +25,7 @@ const nice = (ymd: string) => new Date(`${ymd}T12:00:00`).toLocaleDateString('en
 /**
  * A customer's payments on a month calendar, exactly as their app shows them:
  * paid on time, paid late, part paid, missed, due today and coming up.
+ * userId "me": the signed-in customer's own calendar (their account page on the website).
  */
 export default function PaymentCalendar({ userId, loanId }: { userId: string; loanId?: string }) {
   const [month, setMonth] = useState<string | null>(null);
@@ -36,7 +37,7 @@ export default function PaymentCalendar({ userId, loanId }: { userId: string; lo
   useEffect(() => {
     let live = true;
     const qs = new URLSearchParams({ ...(month ? { month } : {}), ...(loanId ? { loanId } : {}) });
-    fetch(`/api/admin/users/${userId}/payment-calendar?${qs}`)
+    fetch(userId === 'me' ? `/api/repayments/calendar?${qs}` : `/api/admin/users/${userId}/payment-calendar?${qs}`, { credentials: 'same-origin' })
       .then(async (r) => { const j = await r.json().catch(() => ({})); if (!r.ok) throw new Error(j.error || 'Could not load the calendar.'); return j.data as Data; })
       .then((d) => { if (live) { setData(d); setError(null); } })
       .catch((e) => { if (live) setError(e.message); })

@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from 'react';
 import Link from 'next/link';
+import SiteHeader from '@/components/layout/SiteHeader';
 import { Receipt as ReceiptIcon } from 'lucide-react';
 import { formatNaira, formatDate } from '@/lib/utils';
 
@@ -41,12 +42,7 @@ export default function MyReceiptsPage() {
 
     return (
         <div style={{ minHeight: '100vh', background: 'var(--gray-50)' }}>
-            <nav style={{ background: 'var(--white)', borderBottom: '1px solid var(--gray-200)', padding: '0.75rem 0' }}>
-                <div className="container flex items-center gap-4">
-                    <Link href="/dashboard" style={{ color: 'var(--gray-600)', fontSize: '1.25rem' }}>←</Link>
-                    <div style={{ fontFamily: 'var(--font-display)', fontWeight: 700, fontSize: 'var(--text-lg)' }}>My Receipts</div>
-                </div>
-            </nav>
+            <SiteHeader />
 
             <div className="container-sm" style={{ padding: '1.5rem 1rem' }}>
                 {error && <div className="card" style={{ padding: '1.5rem', textAlign: 'center', color: 'var(--danger)' }}>{error}</div>}

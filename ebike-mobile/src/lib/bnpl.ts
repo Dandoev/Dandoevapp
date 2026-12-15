@@ -59,6 +59,8 @@ export const BNPL = {
   healthInsuranceFee: 60000,
   /** Comprehensive insurance (health & personal accident), % of the bike price. */
   insurancePercent: 10,
+  /** What the insurance covers, one line each (Admin → Loan Settings). */
+  insuranceCover: ['Health cover', 'Personal accident cover'] as string[],
   /** Outright purchases: charge insurance / the processing fee (Admin → Loan Settings). */
   outrightInsurance: true,
   outrightProcessingFee: false,
@@ -154,6 +156,7 @@ export function loadLoanTerms(): Promise<void> {
         processingFee: Number(t.processingFee),
         healthInsuranceFee: Number(t.healthInsuranceFee),
         ...(t.insurancePercent != null ? { insurancePercent: Number(t.insurancePercent) } : {}),
+        ...(Array.isArray(t.insuranceCover) ? { insuranceCover: t.insuranceCover.filter((l: unknown) => typeof l === 'string') } : {}),
         outrightInsurance: t.outrightInsurance !== false,
         outrightProcessingFee: t.outrightProcessingFee === true,
         dailySavings: Number(t.savingsPerDay),

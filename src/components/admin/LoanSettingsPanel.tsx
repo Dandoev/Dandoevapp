@@ -77,7 +77,7 @@ export default function LoanSettingsPanel({ canEdit = true }: { canEdit?: boolea
                 method: 'PUT',
                 credentials: 'same-origin',
                 headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ ...form, tenureOptions: tenures, repaymentDayOfWeek: weekdayApplies ? form.repaymentDayOfWeek : null }),
+                body: JSON.stringify({ ...form, insuranceCover: (form.insuranceCover ?? []).map(l => l.trim()).filter(Boolean).slice(0, 12), tenureOptions: tenures, repaymentDayOfWeek: weekdayApplies ? form.repaymentDayOfWeek : null }),
             });
             const d = await res.json().catch(() => ({}));
             if (!res.ok) {
@@ -183,6 +183,10 @@ export default function LoanSettingsPanel({ canEdit = true }: { canEdit?: boolea
                         <label style={field}><span className="form-label">Comprehensive insurance (% of bike price)</span>
                             <input className="form-input" type="number" step="0.5" min={0} max={50} value={form.insurancePercent ?? 10} onChange={num('insurancePercent')} />
                             <span style={hint}>Health &amp; personal accident cover, added to the plan total.</span></label>
+                        <label style={{ ...field, gridColumn: '1 / -1' }}><span className="form-label">What the insurance covers (one per line)</span>
+                            <textarea className="form-input" rows={4} value={(form.insuranceCover ?? []).join('\n')} onChange={e => set('insuranceCover', e.target.value.split('\n'))}
+                                placeholder={'Hospital bills up to ₦…\nAccidental death or permanent disability: ₦…\nHow to claim: call …'} />
+                            <span style={hint}>Customers see these lines when they tap the insurance line in the app (bike page, plan, checkout). Up to 12 lines.</span></label>
                         <label style={field}><span className="form-label">Legacy fallback savings (₦ per day)</span>
                             <input className="form-input" type="number" min={0} value={form.savingsPerDay} onChange={num('savingsPerDay')} />
                             <span style={hint}>Savings are now optional via the 4 plans below.</span></label>

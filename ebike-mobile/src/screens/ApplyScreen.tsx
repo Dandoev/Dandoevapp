@@ -13,6 +13,7 @@ import { missingDetails } from '../lib/profileCheck';
 import { isKycDone, nextScreenFor } from '../lib/kycLimits';
 import type { KycProgress, Me } from '../lib/types';
 import { captureLocationOnce } from '../lib/location';
+import { InsuranceRow } from '../components/InsuranceRow';
 import { BNPL, allowedFrequencies, everyLabel, frequencyTitle, perLabel, quotePlan, quoteSavingsPlan, restDayNote, recommendedTenure, usableFrequency, type SavingsSelection } from '../lib/bnpl';
 import { chosenPlan, choosePlan, takeReadyForReview, type ChosenPlan } from '../lib/applyFlow';
 import { kycFrequency, kycTenure } from '../lib/kycBike';
@@ -321,7 +322,7 @@ function Review({ bike, quote, sq, onSavings, price, tenure, frequency, savingsR
         <Row label="Down payment" value={naira(0)} />
         <Row label={`Interest · ${BNPL.interestRate}% monthly`} value={naira(quote.totalInterest)} />
         <Row label="Processing fee" value={naira(quote.processingFee)} />
-        <Row label={`Comprehensive insurance (${BNPL.insurancePercent}%)`} value={naira(quote.healthInsuranceFee)} />
+        <InsuranceRow value={naira(quote.healthInsuranceFee)} />
         <Row
           label={sq.type === 'none' ? 'Savings (optional)' : `Savings · ${sq.intervalLabel}`}
           value={sq.type === 'none' ? 'Not added' : naira(quote.totalSavings)}

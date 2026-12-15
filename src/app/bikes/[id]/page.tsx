@@ -281,7 +281,16 @@ export default function BikeDetailPage() {
                                         <div className="flex justify-between"><span style={{ color: 'var(--gray-500)' }}>Down Payment ({bike.bnplMinDownPayment}%)</span><span style={{ fontWeight: 600 }}>{formatNaira(downPayment)}</span></div>
                                         <div className="flex justify-between"><span style={{ color: 'var(--gray-500)' }}>Loan Amount</span><span style={{ fontWeight: 600 }}>{formatNaira(loanAmount)}</span></div>
                                         <div className="flex justify-between"><span style={{ color: 'var(--gray-500)' }}>Processing Fee</span><span style={{ fontWeight: 600 }}>{formatNaira(processingFee)}</span></div>
-                                        <div className="flex justify-between"><span style={{ color: 'var(--gray-500)' }}>Comprehensive Insurance (health &amp; personal accident)</span><span style={{ fontWeight: 600 }}>{formatNaira(healthInsuranceFee)}</span></div>
+                                        {(terms.insuranceCover ?? []).length ? (
+                                            <details>
+                                                <summary className="flex justify-between" style={{ cursor: 'pointer', listStyle: 'none' }}><span style={{ color: 'var(--gray-500)' }}>Comprehensive Insurance (health &amp; personal accident) <span style={{ color: 'var(--primary)', fontSize: 'var(--text-xs)', fontWeight: 600 }}>What&apos;s covered ▾</span></span><span style={{ fontWeight: 600 }}>{formatNaira(healthInsuranceFee)}</span></summary>
+                                                <ul style={{ margin: '0.5rem 0 0.25rem', paddingLeft: '1.25rem', color: 'var(--gray-600)', fontSize: 'var(--text-sm)', lineHeight: 1.6 }}>
+                                                    {terms.insuranceCover!.map((line, i) => <li key={i}>{line}</li>)}
+                                                </ul>
+                                            </details>
+                                        ) : (
+                                            <div className="flex justify-between"><span style={{ color: 'var(--gray-500)' }}>Comprehensive Insurance (health &amp; personal accident)</span><span style={{ fontWeight: 600 }}>{formatNaira(healthInsuranceFee)}</span></div>
+                                        )}
                                         <div className="flex justify-between items-center">
                                             <span style={{ color: 'var(--gray-500)' }}>
                                                 Savings (Optional){savingsQuote.type !== 'none' ? ` · ${savingsQuote.intervalLabel} (+${savingsQuote.interestRatePercent}%/mo)` : ''}

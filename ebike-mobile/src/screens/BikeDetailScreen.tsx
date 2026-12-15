@@ -5,6 +5,7 @@ import { BikeGallery, Button, Card, Chip, IconButton, Pad, SafeTop, Screen, STRO
 import { font, useTheme } from '../theme';
 import { useNav, useParams } from '../navigation';
 import { api } from '../lib/api';
+import { InsuranceRow } from '../components/InsuranceRow';
 import { BNPL, allowedFrequencies, defaultFrequency, everyLabel, frequencyTitle, fromAmount, perLabel, quotePlan, recommendedTenure, restDayNote, usableFrequency } from '../lib/bnpl';
 import { addToCart, maxQtyFor, useCart } from '../lib/cart';
 import { isBikeOutOfStock, stockBadgeText, useLiveBike } from '../lib/stockStream';
@@ -262,11 +263,30 @@ export default function BikeDetailScreen() {
                   <Text style={{ fontFamily: font.regular, fontSize: 13, color: c.ink, fontVariant: ['tabular-nums'] }}>{quote.numberOfInstallments}</Text>
                 </View>
                 {restDayNote(frequency) ? <Text style={{ fontFamily: font.regular, fontSize: 11, color: c.ink3, marginTop: -2 }}>{restDayNote(frequency)}</Text> : null}
+                <View style={{ height: 1, backgroundColor: c.line2, marginVertical: 6 }} />
+                <Text style={{ fontFamily: font.semibold, fontSize: 12, color: c.ink2 }}>What you pay for</Text>
                 <View style={{ flexDirection: 'row', justifyContent: 'space-between' }}>
-                  <Text style={{ fontFamily: font.regular, fontSize: 13, color: c.ink2 }}>Total you pay</Text>
-                  <Text style={{ fontFamily: font.regular, fontSize: 13, color: c.ink, fontVariant: ['tabular-nums'] }}>{naira(quote.totalRepayable)}</Text>
+                  <Text style={{ fontFamily: font.regular, fontSize: 13, color: c.ink2, flexShrink: 1 }}>{bike.name}</Text>
+                  <Text style={{ fontFamily: font.regular, fontSize: 13, color: c.ink, fontVariant: ['tabular-nums'] }}>{naira(price)}</Text>
                 </View>
-                <Text style={{ fontFamily: font.regular, fontSize: 11, color: c.ink3, marginTop: 2 }}>Includes interest, insurance and the processing fee. Optional savings are added later if you choose them.</Text>
+                <View style={{ flexDirection: 'row', justifyContent: 'space-between' }}>
+                  <Text style={{ fontFamily: font.regular, fontSize: 13, color: c.ink2, flexShrink: 1 }}>Down payment</Text>
+                  <Text style={{ fontFamily: font.regular, fontSize: 13, color: c.ink, fontVariant: ['tabular-nums'] }}>{naira(0)}</Text>
+                </View>
+                <View style={{ flexDirection: 'row', justifyContent: 'space-between' }}>
+                  <Text style={{ fontFamily: font.regular, fontSize: 13, color: c.ink2, flexShrink: 1 }}>{`Interest · ${BNPL.interestRate}% monthly`}</Text>
+                  <Text style={{ fontFamily: font.regular, fontSize: 13, color: c.ink, fontVariant: ['tabular-nums'] }}>{naira(quote.totalInterest)}</Text>
+                </View>
+                <InsuranceRow compact value={naira(quote.healthInsuranceFee)} />
+                <View style={{ flexDirection: 'row', justifyContent: 'space-between' }}>
+                  <Text style={{ fontFamily: font.regular, fontSize: 13, color: c.ink2, flexShrink: 1 }}>Processing fee</Text>
+                  <Text style={{ fontFamily: font.regular, fontSize: 13, color: c.ink, fontVariant: ['tabular-nums'] }}>{naira(quote.processingFee)}</Text>
+                </View>
+                <View style={{ flexDirection: 'row', justifyContent: 'space-between', marginTop: 2 }}>
+                  <Text style={{ fontFamily: font.semibold, fontSize: 14, color: c.ink }}>Total you pay</Text>
+                  <Text style={{ fontFamily: font.semibold, fontSize: 14, color: c.ink, fontVariant: ['tabular-nums'] }}>{naira(quote.totalRepayable)}</Text>
+                </View>
+                <Text style={{ fontFamily: font.regular, fontSize: 11, color: c.ink3, marginTop: 2 }}>Insurance covers health and personal accident. Optional savings are added later if you choose them.</Text>
               </View>
             </View>
           ) : null}

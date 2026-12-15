@@ -50,3 +50,17 @@ next-env.d.ts
 # Android signing keys: never commit
 *.jks
 *.keystore
+
+
+# Videos (large; kept on your computer, not in git)
+*.mp4
+*.mov
+*.m4v
+*.webm
+*.avi
+*.mkv
+*.3gp
+
+# How-to-use video: scripts and the video project
+docs/video/
+docs/how-to-use-video-script*.md

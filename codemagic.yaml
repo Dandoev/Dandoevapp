@@ -23,9 +23,9 @@
 #      Push notifications go straight to Apple / Google: their keys are set in the
 #      website under Admin > Integrations > Push notifications, not here.
 #
-# The build number goes up by itself: each build asks the store for its latest number and
-# uses the next one (TestFlight for iOS; Play Console for Android, e.g. 54 -> 55). If the
-# store can't be asked, the build stops in its first minute. Never change it by hand. The version shown
+# The build number goes up by itself (never change it by hand): iOS uses TestFlight's
+# latest + 1; Android asks the DandoEV server, which counts 55, 56, … If the number can't
+# be found, the build stops in its first minute. The version shown
 # to customers still comes from "version" in ebike-mobile/app.json.
 
 workflows:
@@ -98,11 +98,15 @@ workflows:
   #   1. Team settings > Code signing identities > Android keystores: upload
   #      the .jks file, enter its keystore password, key alias and key password,
   #      and name the reference  dandoev_upload  (exactly).
-  #   2. Required: a Google Play service account JSON key (Play Console > Setup >
-  #      API access), saved as the secret variable GCLOUD_SERVICE_ACCOUNT_CREDENTIALS
-  #      in the "prod" group. Each build reads Play's latest version code with it and
-  #      uses the next one (54 -> 55). Uncomment "publishing" below to also upload to
-  #      Play by itself; otherwise download the .aab from Artifacts and upload it.
+  #   2. Required: CRON_SECRET in the "prod" group (secret; the same value as on
+  #      Render). Each build asks the DandoEV server for the next version code: 55,
+  #      then 56, … (it counts on from 54, the last Play upload). If one was uploaded
+  #      with another number, set the count once with
+  #        curl -X POST -H "Authorization: Bearer <CRON_SECRET>" \
+  #          "https://dandoevapp.onrender.com/api/ci/build-number?platform=android&last=<number>"
+  #   3. Optional, to upload to Play by itself: a Google Play service account JSON key
+  #      saved as GCLOUD_SERVICE_ACCOUNT_CREDENTIALS, then uncomment "publishing" below.
+  #      Otherwise download the .aab from the build's Artifacts and upload it yourself.
   # ----------------------------------------------------------------
   android-playstore:
     name: Android → Play Store (.aab)
@@ -138,22 +142,26 @@ workflows:
           done
           if [ -z "$CM_KEYSTORE_PATH" ]; then echo "No keystore: upload it under Code signing identities > Android keystores with the reference name dandoev_upload."; exit 1; fi
 
-      - name: Next version code (Play Store's latest + 1)
-        # First, so a failed lookup stops the build within a minute, before anything costly.
+      - name: Next version code (55, 56, … from the DandoEV server)
+        # First, so a problem stops the build within a minute, before anything costly.
+        # The server keeps the count (it started after 54, the last Play upload), so each
+        # build gets the next number with nothing to change by hand.
         script: |
-          if [ -z "$GCLOUD_SERVICE_ACCOUNT_CREDENTIALS" ]; then
-            echo "Can't number this build: add the Google Play service account key as GCLOUD_SERVICE_ACCOUNT_CREDENTIALS (secret) in the prod group."
-            echo "Play Console > Setup > API access: create a service account, give it access to DandoEV, download its JSON key."
+          API="${EXPO_PUBLIC_API_URL:-$NEXT_PUBLIC_APP_URL}"
+          if [ -z "$CRON_SECRET" ]; then
+            echo "Can't number this build: add CRON_SECRET (secret, the same value as on Render) to the prod group."
             exit 1
           fi
-          LATEST=$(google-play get-latest-build-number --package-name "$PACKAGE_NAME" 2>/tmp/gp.err)
-          case "$LATEST" in ''|*[!0-9]*)
-            echo "Couldn't read the latest version code from Play Console, so the build stopped (no Codemagic time wasted):"
-            head -c 600 /tmp/gp.err; echo
+          # The server may be waking up: allow up to ~3 minutes over a few tries.
+          NEXT=$(curl -fsS --retry 3 --retry-delay 10 --retry-all-errors --max-time 60 -X POST \
+            -H "Authorization: Bearer $CRON_SECRET" "$API/api/ci/build-number?platform=android" 2>/tmp/bn.err)
+          case "$NEXT" in ''|*[!0-9]*)
+            echo "Couldn't get the next version code from $API, so the build stopped (no Codemagic time wasted):"
+            head -c 600 /tmp/bn.err; echo " $NEXT" | head -c 300; echo
+            echo "Check CRON_SECRET matches Render's, and that the server is up."
             exit 1 ;;
           esac
-          NEXT=$((LATEST + 1))
-          echo "Latest on Play: $LATEST. This build: $NEXT"
+          echo "This build's version code: $NEXT"
           echo "BUILD_NUMBER=$NEXT" >> "$CM_ENV"
 
       - name: Install packages

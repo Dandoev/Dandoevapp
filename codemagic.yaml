@@ -23,9 +23,9 @@
 #      Push notifications go straight to Apple / Google: their keys are set in the
 #      website under Admin > Integrations > Push notifications, not here.
 #
-# The build number goes up by itself: it is the number of minutes since 1 Jan 2026
-# (UTC) when the build starts (iOS build number and Android version code alike), or
-# one more than the store's latest if that is somehow higher. Never change it by hand. The version shown
+# The build number goes up by itself: each build asks the store for its latest number and
+# uses the next one (TestFlight for iOS; Play Console for Android, e.g. 54 -> 55). If the
+# store can't be asked, the build stops in its first minute. Never change it by hand. The version shown
 # to customers still comes from "version" in ebike-mobile/app.json.
 
 workflows:
@@ -98,12 +98,11 @@ workflows:
   #   1. Team settings > Code signing identities > Android keystores: upload
   #      the .jks file, enter its keystore password, key alias and key password,
   #      and name the reference  dandoev_upload  (exactly).
-  #   2. Optional, so builds go to Play by themselves: a Google Play service
-  #      account JSON (Play Console > Setup > API access) saved as the secret
-  #      variable GCLOUD_SERVICE_ACCOUNT_CREDENTIALS in the "prod" group, then
-  #      uncomment "publishing" below. Without it, download the .aab from the
-  #      build's Artifacts and upload it in Play Console yourself.
-  #   The version code goes up by itself (minutes since 1 Jan 2026): nothing to set.
+  #   2. Required: a Google Play service account JSON key (Play Console > Setup >
+  #      API access), saved as the secret variable GCLOUD_SERVICE_ACCOUNT_CREDENTIALS
+  #      in the "prod" group. Each build reads Play's latest version code with it and
+  #      uses the next one (54 -> 55). Uncomment "publishing" below to also upload to
+  #      Play by itself; otherwise download the .aab from Artifacts and upload it.
   # ----------------------------------------------------------------
   android-playstore:
     name: Android → Play Store (.aab)
@@ -139,24 +138,26 @@ workflows:
           done
           if [ -z "$CM_KEYSTORE_PATH" ]; then echo "No keystore: upload it under Code signing identities > Android keystores with the reference name dandoev_upload."; exit 1; fi
 
+      - name: Next version code (Play Store's latest + 1)
+        # First, so a failed lookup stops the build within a minute, before anything costly.
+        script: |
+          if [ -z "$GCLOUD_SERVICE_ACCOUNT_CREDENTIALS" ]; then
+            echo "Can't number this build: add the Google Play service account key as GCLOUD_SERVICE_ACCOUNT_CREDENTIALS (secret) in the prod group."
+            echo "Play Console > Setup > API access: create a service account, give it access to DandoEV, download its JSON key."
+            exit 1
+          fi
+          LATEST=$(google-play get-latest-build-number --package-name "$PACKAGE_NAME" 2>/tmp/gp.err)
+          case "$LATEST" in ''|*[!0-9]*)
+            echo "Couldn't read the latest version code from Play Console, so the build stopped (no Codemagic time wasted):"
+            head -c 600 /tmp/gp.err; echo
+            exit 1 ;;
+          esac
+          NEXT=$((LATEST + 1))
+          echo "Latest on Play: $LATEST. This build: $NEXT"
+          echo "BUILD_NUMBER=$NEXT" >> "$CM_ENV"
+
       - name: Install packages
         script: npm ci
-
-      - name: Next version code
-        script: |
-          # Each Play upload needs a higher version code than the last one. It is the number of
-          # minutes since 1 Jan 2026 (UTC), so it goes up by itself on every build with nothing
-          # to look up or change by hand. If Play somehow already has a higher one (or a Google
-          # Play service account is set and reports one), the next number after that is used.
-          NEXT=$(( ($(date -u +%s) - 1767225600) / 60 ))
-          LATEST=0
-          if [ -n "$GCLOUD_SERVICE_ACCOUNT_CREDENTIALS" ]; then
-            LATEST=$(google-play get-latest-build-number --package-name "$PACKAGE_NAME" 2>/tmp/gp.err || echo 0)
-          fi
-          case "$LATEST" in ''|*[!0-9]*) echo "Play lookup failed (using the clock): $(head -c 300 /tmp/gp.err 2>/dev/null)"; LATEST=0 ;; esac
-          [ "$LATEST" -ge "$NEXT" ] && NEXT=$((LATEST + 1))
-          echo "Last Play version code: $LATEST. This build: $NEXT"
-          echo "BUILD_NUMBER=$NEXT" >> "$CM_ENV"
 
       - name: Generate the Android project
         # app.config.js reads BUILD_NUMBER and writes it as the versionCode.
@@ -231,21 +232,22 @@ workflows:
             if [ -z "${!v}" ]; then echo "Missing $v: add it to the prod group in Codemagic."; exit 1; fi
           done
 
+      - name: Next build number (TestFlight's latest + 1)
+        # First, so a failed lookup stops the build within a minute, before anything costly.
+        script: |
+          LATEST=$(app-store-connect get-latest-testflight-build-number "$APP_STORE_APPLE_ID" 2>/tmp/asc.err)
+          case "$LATEST" in ''|*[!0-9]*)
+            echo "Couldn't read the latest build number from TestFlight, so the build stopped (no Codemagic time wasted):"
+            head -c 600 /tmp/asc.err; echo
+            echo "Check APP_STORE_APPLE_ID and the App Store Connect API key in the prod group."
+            exit 1 ;;
+          esac
+          BUILD_NUMBER=$((LATEST + 1))
+          echo "Latest on TestFlight: $LATEST. This build: $BUILD_NUMBER"
+          echo "BUILD_NUMBER=$BUILD_NUMBER" >> "$CM_ENV"
+
       - name: Install packages
         script: npm ci
-
-      - name: Next build number
-        script: |
-          # The build number is the number of minutes since 1 Jan 2026 (UTC), so it goes up by
-          # itself on every build with nothing to look up or change by hand. If TestFlight
-          # somehow already has a higher one, the next number after that is used instead.
-          CLOCK=$(( ($(date -u +%s) - 1767225600) / 60 ))
-          LATEST=$(app-store-connect get-latest-testflight-build-number "$APP_STORE_APPLE_ID" 2>/tmp/asc.err || echo 0)
-          case "$LATEST" in ''|*[!0-9]*) echo "TestFlight lookup failed (using the clock): $(head -c 300 /tmp/asc.err)"; LATEST=0 ;; esac
-          BUILD_NUMBER=$CLOCK
-          [ "$LATEST" -ge "$BUILD_NUMBER" ] && BUILD_NUMBER=$((LATEST + 1))
-          echo "Last TestFlight build: $LATEST. This build: $BUILD_NUMBER"
-          echo "BUILD_NUMBER=$BUILD_NUMBER" >> "$CM_ENV"
 
       - name: Generate the iOS project
         # app.config.js reads BUILD_NUMBER and writes it into the app.

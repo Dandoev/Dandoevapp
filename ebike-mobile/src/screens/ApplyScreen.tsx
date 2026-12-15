@@ -14,7 +14,7 @@ import { isKycDone, nextScreenFor } from '../lib/kycLimits';
 import type { KycProgress, Me } from '../lib/types';
 import { captureLocationOnce } from '../lib/location';
 import { InsuranceRow } from '../components/InsuranceRow';
-import { BNPL, allowedFrequencies, everyLabel, frequencyTitle, perLabel, quotePlan, quoteSavingsPlan, restDayNote, recommendedTenure, usableFrequency, type SavingsSelection } from '../lib/bnpl';
+import { BNPL, allowedFrequencies, everyLabel, frequencyTitle, perLabel, quotePlan, quoteSavingsPlan, restDayNote, recommendedTenure, usableFrequency, type SavingsSelection, useLoanTerms } from '../lib/bnpl';
 import { chosenPlan, choosePlan, takeReadyForReview, type ChosenPlan } from '../lib/applyFlow';
 import { kycFrequency, kycTenure } from '../lib/kycBike';
 import { SavingsPlanSheet } from '../components/SavingsPlanSheet';
@@ -36,6 +36,7 @@ type Gate = 'loading' | 'ok' | 'kyc' | 'profile';
  * submitting, filled in automatically) or is typed, with the name looked up from the bank.
  */
 export default function ApplyScreen() {
+  useLoanTerms(); // the admin's plan terms: re-render when they arrive
   const nav = useNav();
   const { bike, tenure: tenureParam, repaymentIntervalDays: frequencyParam, savingsPlan: savingsParam } = useParams<'Apply'>();
   // The order: bank (here) → guarantors (last) → review (here). Months and how often to pay

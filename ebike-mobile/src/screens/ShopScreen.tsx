@@ -5,7 +5,7 @@ import { BikeImage, Chip, Card, ErrorState, LargeTitle, Pad, Pill, Screen, Skele
 import { font, GUTTER, useTheme } from '../theme';
 import { api } from '../lib/api';
 import { useAsync } from '../lib/useAsync';
-import { everyLabel, fromAmount, perLabel } from '../lib/bnpl';
+import { everyLabel, fromAmount, perLabel, useLoanTerms } from '../lib/bnpl';
 import { useCart } from '../lib/cart';
 import { stockBadgeText, useLiveBikes } from '../lib/stockStream';
 import { naira } from '../lib/format';
@@ -16,6 +16,7 @@ const EMPTY_BIKES: Bike[] = [];
 
 /** 3.6 Shop — every card leads with the price per payment and live stock countdown. */
 export default function ShopScreen() {
+  useLoanTerms(); // the admin's plan terms: re-render when they arrive
   const c = useTheme();
   const nav = useNav();
   const { count: cartCount } = useCart();

@@ -9,7 +9,7 @@ import { api } from '../lib/api';
 import { openPaystackCheckout } from '../lib/paystackCheckout';
 import { supabase } from '../lib/supabase';
 import { InsuranceRow } from '../components/InsuranceRow';
-import { BNPL, outrightDeliveryFee, outrightFees } from '../lib/bnpl';
+import { BNPL, outrightDeliveryFee, outrightFees, useLoanTerms } from '../lib/bnpl';
 import { clearCart, maxQtyFor, removeFromCart, syncCartWithStock, updateCartQty, useCart } from '../lib/cart';
 import { useCheckOnReturn } from '../lib/useCheckOnReturn';
 import { isBikeOutOfStock, useLiveBikes } from '../lib/stockStream';
@@ -25,6 +25,7 @@ type Delivery = 'home' | 'pickup';
  * and verifies payment before confirming all orders.
  */
 export default function CartScreen() {
+  useLoanTerms(); // the admin's plan terms: re-render when they arrive
   const c = useTheme();
   const nav = useNav();
   const { items: rawItems, count, subtotal } = useCart();

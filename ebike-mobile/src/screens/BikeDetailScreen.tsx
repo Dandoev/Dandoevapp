@@ -6,7 +6,7 @@ import { font, useTheme } from '../theme';
 import { useNav, useParams } from '../navigation';
 import { api } from '../lib/api';
 import { InsuranceRow } from '../components/InsuranceRow';
-import { BNPL, allowedFrequencies, defaultFrequency, everyLabel, frequencyTitle, fromAmount, perLabel, quotePlan, recommendedTenure, restDayNote, usableFrequency } from '../lib/bnpl';
+import { BNPL, allowedFrequencies, everyLabel, frequencyTitle, fromAmount, perLabel, quotePlan, recommendedTenure, restDayNote, usableFrequency, useLoanTerms } from '../lib/bnpl';
 import { addToCart, maxQtyFor, useCart } from '../lib/cart';
 import { isBikeOutOfStock, stockBadgeText, useLiveBike } from '../lib/stockStream';
 import { naira } from '../lib/format';
@@ -16,6 +16,7 @@ import type { KycProgress } from '../lib/types';
 
 /** 3.7 Bike detail — stage, three key specs, live stock countdown, and payment selection: Buy Now, Pay Later or Outright Payment / Cart. */
 export default function BikeDetailScreen() {
+  useLoanTerms(); // the admin's plan terms: re-render when they arrive
   const c = useTheme();
   const nav = useNav();
   const { bike: initialBike } = useParams<'BikeDetail'>();
@@ -24,9 +25,11 @@ export default function BikeDetailScreen() {
   const price = Number(bike.price);
   // The rider picks the plan length here; we suggest one (the admin's default plan).
   const recommended = recommendedTenure();
-  const [tenure, setTenure] = useState(recommended);
+  // Until the rider picks, follow the admin's recommended length (it may arrive after the screen opens).
+  const [pickedTenure, setTenure] = useState<number | null>(null);
+  const tenure = pickedTenure !== null && BNPL.tenureOptions.includes(pickedTenure) ? pickedTenure : recommended;
   // …and how often they pay, from what the admin offers (daily / weekly / monthly).
-  const [pickedFrequency, setFrequency] = useState(defaultFrequency());
+  const [pickedFrequency, setFrequency] = useState<number | null>(null);
   const frequencies = allowedFrequencies();
   const frequency = usableFrequency(pickedFrequency);
   const quote = quotePlan(price, tenure, undefined, 0, frequency);

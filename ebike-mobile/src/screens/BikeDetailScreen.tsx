@@ -5,6 +5,7 @@ import { BikeGallery, Button, Card, Chip, IconButton, Pad, SafeTop, Screen, STRO
 import { font, useTheme } from '../theme';
 import { useNav, useParams } from '../navigation';
 import { api } from '../lib/api';
+import { InsuranceRow } from '../components/InsuranceRow';
 import { BNPL, allowedFrequencies, defaultFrequency, everyLabel, frequencyTitle, fromAmount, perLabel, quotePlan, recommendedTenure, restDayNote, usableFrequency } from '../lib/bnpl';
 import { addToCart, maxQtyFor, useCart } from '../lib/cart';
 import { isBikeOutOfStock, stockBadgeText, useLiveBike } from '../lib/stockStream';
@@ -276,10 +277,7 @@ export default function BikeDetailScreen() {
                   <Text style={{ fontFamily: font.regular, fontSize: 13, color: c.ink2, flexShrink: 1 }}>{`Interest · ${BNPL.interestRate}% monthly`}</Text>
                   <Text style={{ fontFamily: font.regular, fontSize: 13, color: c.ink, fontVariant: ['tabular-nums'] }}>{naira(quote.totalInterest)}</Text>
                 </View>
-                <View style={{ flexDirection: 'row', justifyContent: 'space-between' }}>
-                  <Text style={{ fontFamily: font.regular, fontSize: 13, color: c.ink2, flexShrink: 1 }}>{`Comprehensive insurance (${BNPL.insurancePercent}%)`}</Text>
-                  <Text style={{ fontFamily: font.regular, fontSize: 13, color: c.ink, fontVariant: ['tabular-nums'] }}>{naira(quote.healthInsuranceFee)}</Text>
-                </View>
+                <InsuranceRow compact value={naira(quote.healthInsuranceFee)} />
                 <View style={{ flexDirection: 'row', justifyContent: 'space-between' }}>
                   <Text style={{ fontFamily: font.regular, fontSize: 13, color: c.ink2, flexShrink: 1 }}>Processing fee</Text>
                   <Text style={{ fontFamily: font.regular, fontSize: 13, color: c.ink, fontVariant: ['tabular-nums'] }}>{naira(quote.processingFee)}</Text>

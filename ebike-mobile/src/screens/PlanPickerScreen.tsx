@@ -8,6 +8,7 @@ import { Button, Card, Hairline, Note, Pad, Row, Screen, StepBar, STROKE, T, Top
 import { SavingsPlanSheet } from '../components/SavingsPlanSheet';
 import { font, useTheme } from '../theme';
 import { useNav, useParams } from '../navigation';
+import { InsuranceRow } from '../components/InsuranceRow';
 import { BNPL, everyLabel, quotePlan, quoteSavingsPlan, recommendedTenure, usableFrequency, type SavingsSelection } from '../lib/bnpl';
 import { kycFrequency, kycTenure } from '../lib/kycBike';
 const pickedFrequency = () => usableFrequency(kycFrequency());
@@ -88,7 +89,7 @@ export default function PlanPickerScreen() {
           <Row label="Down payment" value={naira(0)} />
           <Row label={`Interest · ${BNPL.interestRate}% monthly`} value={naira(q.totalInterest)} />
           <Row label="Processing fee" value={naira(q.processingFee)} />
-          <Row label={`Comprehensive insurance (${BNPL.insurancePercent}%)`} value={naira(q.healthInsuranceFee)} />
+          <InsuranceRow value={naira(q.healthInsuranceFee)} />
           <Row
             label={sq.type === 'none' ? 'Savings (optional)' : `Savings · ${sq.intervalLabel}`}
             value={sq.type === 'none' ? 'Not added' : naira(q.totalSavings)}

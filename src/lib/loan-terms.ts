@@ -82,6 +82,8 @@ export interface LoanTerms {
   healthInsuranceFee: number;
   /** Comprehensive insurance (health & personal accident) as a % of the bike price. */
   insurancePercent?: number;
+  /** What the insurance covers, one line each, shown to customers under the insurance line (Admin → Loan Settings). */
+  insuranceCover?: string[];
   /** Outright purchases: charge insurance (default on) and the processing fee (default off). Admin → Loan Settings. */
   outrightInsurance?: boolean;
   outrightProcessingFee?: boolean;
@@ -134,6 +136,7 @@ export const DEFAULT_LOAN_TERMS: LoanTerms = {
   processingFee: 20000,
   healthInsuranceFee: 60000,
   insurancePercent: 10,
+  insuranceCover: ['Health cover', 'Personal accident cover'],
   outrightInsurance: true,
   outrightProcessingFee: false,
   savingsPerDay: 1000,

@@ -9,6 +9,7 @@ import { useNav, useParams } from '../navigation';
 import { api } from '../lib/api';
 import { openPaystackCheckout } from '../lib/paystackCheckout';
 import { supabase } from '../lib/supabase';
+import { InsuranceRow } from '../components/InsuranceRow';
 import { BNPL, outrightDeliveryFee, outrightFees } from '../lib/bnpl';
 import { naira } from '../lib/format';
 import { useCheckOnReturn } from '../lib/useCheckOnReturn';
@@ -202,7 +203,7 @@ export default function BuyOutrightScreen() {
 
           <Card style={{ paddingHorizontal: 18, paddingVertical: 6, marginTop: 18 }}>
             <Row label={quantity > 1 ? `Bikes (${quantity} × ${naira(unitPrice)})` : 'Bike'} value={naira(price)} />
-            {BNPL.outrightInsurance !== false ? <Row label={`Comprehensive insurance (${BNPL.insurancePercent}%)`} value={naira(extra.insurance)} /> : null}
+            {BNPL.outrightInsurance !== false ? <InsuranceRow value={naira(extra.insurance)} /> : null}
             {BNPL.outrightProcessingFee === true ? <Row label="Processing fee" value={naira(extra.processingFee)} /> : null}
             <Row label={delivery === 'pickup' ? 'Hub pick-up' : `Out of hub delivery${form.state ? ` to ${form.state}` : ''}`} value={feeText} />
             <Hairline />

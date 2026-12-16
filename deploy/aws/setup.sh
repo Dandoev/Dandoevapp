@@ -45,10 +45,23 @@ EOF
   exit 0
 fi
 missing=""
-for k in DATABASE_URL CRON_SECRET FIELD_ENCRYPTION_KEY NEXT_PUBLIC_APP_URL; do
+for k in DATABASE_URL FIELD_ENCRYPTION_KEY NEXT_PUBLIC_APP_URL; do
   grep -qE "^${k}=." "$ENV_FILE" || missing="$missing $k"
 done
 [ -z "$missing" ] || { echo "Missing in $ENV_FILE:$missing"; echo "Add them (sudo nano $ENV_FILE) and run again."; exit 1; }
+# Not saved in Admin -> Integrations today, so they must come from Render. Warn only: a few may be unused.
+optional=""
+for k in REDIS_URL UPSTASH_REDIS_REST_URL UPSTASH_REDIS_REST_TOKEN NEXT_PUBLIC_SUPABASE_URL NEXT_PUBLIC_SUPABASE_ANON_KEY \
+         SUPABASE_SERVICE_ROLE_KEY INVOICE_LINK_SECRET PAYSTACK_SECRET_KEY TERMII_API_KEY TERMII_SENDER_ID \
+         RESEND_API_KEY RESEND_FROM_EMAIL FCM_SERVICE_ACCOUNT_JSON; do
+  grep -qE "^${k}=." "$ENV_FILE" || optional="$optional $k"
+done
+if ! grep -qxE "NEXT_PUBLIC_APP_URL=['\"]?https://$DOMAIN/?['\"]?" "$ENV_FILE"; then
+  echo "WARNING: NEXT_PUBLIC_APP_URL in $ENV_FILE is not https://$DOMAIN (copied from Render?). Fix it, then: sudo dandoev-deploy"
+fi
+if [ -n "$optional" ]; then
+  echo "WARNING: not in $ENV_FILE (check Render has them; copy any it has):$optional"
+fi
 chown root:dandoev "$ENV_FILE"; chmod 640 "$ENV_FILE"
 
 # --- Swap (the build needs more than the 2 GB of memory) ------------------------------------

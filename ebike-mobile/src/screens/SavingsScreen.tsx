@@ -7,12 +7,13 @@ import { useFocusEffect, useNav } from '../navigation';
 import { SavingsCalendar } from '../components/SavingsCalendar';
 import { api } from '../lib/api';
 import { useAsync } from '../lib/useAsync';
-import { BNPL } from '../lib/bnpl';
+import { BNPL, useLoanTerms } from '../lib/bnpl';
 import { dayMonthYear, naira, time } from '../lib/format';
 import type { Savings } from '../lib/types';
 
 /** 3.10 Savings vault — missed days are shown, never hidden. */
 export default function SavingsScreen() {
+  useLoanTerms(); // the admin's plan terms: re-render when they arrive
   const c = useTheme();
   const nav = useNav();
   const q = useAsync(() => api<{ data: Savings }>('/api/wallet/savings').then(r => r.data));

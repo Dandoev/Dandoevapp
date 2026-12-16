@@ -107,7 +107,10 @@ async function fcmAccount(): Promise<{ project_id: string; client_email: string;
   const raw = await getSetting('FCM_SERVICE_ACCOUNT_JSON');
   if (!raw) return null;
   try {
-    const a = JSON.parse(raw);
+    // A key pasted into a dashboard is often wrapped onto several lines, which breaks the JSON
+    // (line breaks inside its strings). JSON needs no line breaks at all, so drop them and retry.
+    let a;
+    try { a = JSON.parse(raw); } catch { a = JSON.parse(raw.replace(/[\r\n]+/g, '')); }
     if (!a.project_id || !a.client_email || !a.private_key) return null;
     return { project_id: a.project_id, client_email: a.client_email, private_key: normalizePem(a.private_key) };
   } catch {

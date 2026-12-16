@@ -9,13 +9,14 @@ import { SavingsPlanSheet } from '../components/SavingsPlanSheet';
 import { font, useTheme } from '../theme';
 import { useNav, useParams } from '../navigation';
 import { InsuranceRow } from '../components/InsuranceRow';
-import { BNPL, everyLabel, quotePlan, quoteSavingsPlan, recommendedTenure, usableFrequency, type SavingsSelection } from '../lib/bnpl';
+import { BNPL, everyLabel, quotePlan, quoteSavingsPlan, recommendedTenure, usableFrequency, type SavingsSelection, useLoanTerms } from '../lib/bnpl';
 import { kycFrequency, kycTenure } from '../lib/kycBike';
 const pickedFrequency = () => usableFrequency(kycFrequency());
 import { naira } from '../lib/format';
 
 /** 3.8 Choose a plan — every fee is shown before the total, with optional savings plans in a bottom sheet. */
 export default function PlanPickerScreen() {
+  useLoanTerms(); // the admin's plan terms: re-render when they arrive
   const c = useTheme();
   const nav = useNav();
   const { bike, tenure: shown, fromApply } = useParams<'PlanPicker'>();

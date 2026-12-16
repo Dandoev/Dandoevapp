@@ -2,7 +2,7 @@ import React from 'react';
 import { Text, View } from 'react-native';
 import { Banner, Pad, Screen, T, TopBar } from '../components/ui';
 import { font, useTheme } from '../theme';
-import { BNPL, everyLabel, paymentWeekday } from '../lib/bnpl';
+import { BNPL, everyLabel, paymentWeekday, useLoanTerms } from '../lib/bnpl';
 import { naira } from '../lib/format';
 import { useNav } from '../navigation';
 
@@ -38,6 +38,7 @@ const SECTIONS: { title: string; paragraphs: string[]; warning?: string }[] = [
 
 /** 3.20 Terms & conditions — plain-language summary above the legal text. */
 export default function TermsScreen() {
+  useLoanTerms(); // the admin's plan terms: re-render when they arrive
   const c = useTheme();
   const nav = useNav();
   const summary = [

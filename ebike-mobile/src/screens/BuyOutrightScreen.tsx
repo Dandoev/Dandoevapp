@@ -10,7 +10,7 @@ import { api } from '../lib/api';
 import { openPaystackCheckout } from '../lib/paystackCheckout';
 import { supabase } from '../lib/supabase';
 import { InsuranceRow } from '../components/InsuranceRow';
-import { BNPL, outrightDeliveryFee, outrightFees } from '../lib/bnpl';
+import { BNPL, outrightDeliveryFee, outrightFees, useLoanTerms } from '../lib/bnpl';
 import { naira } from '../lib/format';
 import { useCheckOnReturn } from '../lib/useCheckOnReturn';
 
@@ -22,6 +22,7 @@ type Delivery = 'home' | 'pickup';
  * or free pick-up, then pay the full amount on Paystack's checkout.
  */
 export default function BuyOutrightScreen() {
+  useLoanTerms(); // the admin's plan terms: re-render when they arrive
   const c = useTheme();
   const nav = useNav();
   const { bike, quantity: chosen } = useParams<'BuyOutright'>();

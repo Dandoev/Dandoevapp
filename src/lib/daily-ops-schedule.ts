@@ -103,11 +103,10 @@ export async function runScheduledDailyOps(): Promise<ScheduledOutcome> {
 
   // Claim today: the key is unique, so only one call per day gets past this line.
   const claimKey = CLAIM_PREFIX + clock.date;
-  try {
-    await prisma.systemConfig.create({ data: { key: claimKey, value: new Date().toISOString() } });
-  } catch {
-    return { ran: false, reason: 'already_ran', time: schedule.time, now: clock.time };
-  }
+  // skipDuplicates: an existing claim is the normal case (every ping after today's run), so
+  // don't let Prisma log it as a unique-key error.
+  const claimed = await prisma.systemConfig.createMany({ data: [{ key: claimKey, value: new Date().toISOString() }], skipDuplicates: true });
+  if (claimed.count === 0) return { ran: false, reason: 'already_ran', time: schedule.time, now: clock.time };
 
   logger.info({ date: clock.date, time: clock.time }, 'Scheduled daily run starting');
   const result = await run('schedule', clock.date);
@@ -122,6 +121,6 @@ export async function runScheduledDailyOps(): Promise<ScheduledOutcome> {
  */
 export async function runDailyOpsNow(by: string): Promise<DailyOpsLastRun> {
   const { date } = lagosClock();
-  await prisma.systemConfig.create({ data: { key: CLAIM_PREFIX + date, value: new Date().toISOString() } }).catch(() => {});
+  await prisma.systemConfig.createMany({ data: [{ key: CLAIM_PREFIX + date, value: new Date().toISOString() }], skipDuplicates: true });
   return run('manual', date, by);
 }

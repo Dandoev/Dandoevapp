@@ -90,8 +90,8 @@ timedatectl set-timezone Africa/Lagos || true
 
 # --- Deploy script, service, scheduled jobs -----------------------------------------------
 step "Installing the app service and scheduled jobs"
-git -C "$BASE/app-a" remote get-url origin > "$BASE/repo"
-[ -f "$BASE/branch" ] || git -C "$BASE/app-a" rev-parse --abbrev-ref HEAD > "$BASE/branch"
+sudo -u dandoev git -C "$BASE/app-a" remote get-url origin > "$BASE/repo"
+[ -f "$BASE/branch" ] || sudo -u dandoev git -C "$BASE/app-a" rev-parse --abbrev-ref HEAD > "$BASE/branch"
 install -m 755 "$HERE/deploy.sh" /usr/local/bin/dandoev-deploy
 
 cat > /etc/systemd/system/dandoev.service <<EOF

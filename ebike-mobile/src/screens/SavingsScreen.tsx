@@ -5,6 +5,7 @@ import { Banner, Button, Card, ErrorState, HeroBackground, LargeTitle, Pad, Prog
 import { font, useTheme } from '../theme';
 import { useFocusEffect, useNav } from '../navigation';
 import { SavingsCalendar } from '../components/SavingsCalendar';
+import SavingsGoals from '../components/SavingsGoals';
 import { api } from '../lib/api';
 import { useAsync } from '../lib/useAsync';
 import { BNPL, useLoanTerms } from '../lib/bnpl';
@@ -62,11 +63,11 @@ export default function SavingsScreen() {
               </View>
             ) : (
               <Card style={{ padding: 20 }}>
-                <T v="headline">How optional savings work</T>
+                <T v="headline">Bike plan savings</T>
                 <T v="body" style={{ marginTop: 6 }}>
                   {s.savingsPlan?.intervalLabel
                     ? `Active plan: ${s.savingsPlan.intervalLabel} (${naira(s.savingsPlan.monthlyContribution ?? 0)}/mo at ${s.savingsPlan.interestRatePercent ?? 0}%/mo interest). Your savings unlock once your plan ends.`
-                    : 'Savings are optional on BNPL plans. When you choose a Daily, Weekly, Monthly, or Custom plan during application, your savings are held here and earn monthly interest until your plan ends.'}
+                    : 'When you have a bike plan, the savings in each payment are kept here and paid back when the plan ends. You can also start your own savings plan below, with or without a bike plan.'}
                 </T>
               </Card>
             )}
@@ -79,6 +80,8 @@ export default function SavingsScreen() {
                 Top up your wallet and they'll be collected automatically.
               </Banner>
             ) : null}
+
+            <SavingsGoals />
           </>
         )}
       </Pad>

@@ -17,6 +17,16 @@ export function graceEndsAt(dueDate: Date, graceDays: number): Date {
 }
 
 /**
+ * The late fee on a payment `now`: the late-fee % on the first late day, plus the daily extra
+ * for each further day (e.g. 2%, 3%, 4%…). 0 while still in grace.
+ */
+export function lateFeeAt(unpaid: number, latePercent: number, dailyPercent: number, graceEnds: Date, now: Date): number {
+    if (graceEnds >= now || unpaid <= 0) return 0;
+    const daysAfter = Math.floor((now.getTime() - graceEnds.getTime()) / DAY);
+    return Math.round(unpaid * ((latePercent + dailyPercent * daysAfter) / 100));
+}
+
+/**
  * Sweeps all upcoming repayments and identifies those that are past their due date
  * including the grace period. Marks them as 'overdue' and applies late fees.
  */
@@ -182,9 +192,8 @@ export async function runOverdueSweep(now: Date = new Date()) {
             for (const r of overdue) {
                 const graceEnds = graceEndsAt(r.dueDate, r.loanRelation.gracePeriodDays);
                 if (graceEnds >= now) continue;
-                const daysAfter = Math.floor((now.getTime() - graceEnds.getTime()) / DAY); // 0 on the first late day
                 const unpaid = Math.max(0, Number(r.amount) - Number(r.amountPaid ?? 0));
-                const target = Math.round(unpaid * ((Number(r.loanRelation.lateFeePercent) + daily.percent * daysAfter) / 100));
+                const target = lateFeeAt(unpaid, Number(r.loanRelation.lateFeePercent), daily.percent, graceEnds, now);
                 if (target <= Number(r.lateFee)) continue;
                 const up = await prisma.repayment.updateMany({ where: { id: r.id, status: 'overdue', lateFee: { lt: target } }, data: { lateFee: target } });
                 raised += up.count;

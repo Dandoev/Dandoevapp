@@ -48,7 +48,7 @@ export async function savingsOptions() {
 }
 
 /** Interest on what was saved, at release: contribution × rate × days saved ÷ 30. */
-function interestOn(contribs: { amount: unknown; createdAt: Date }[], ratePercent: number, until: Date): number {
+export function interestOn(contribs: { amount: unknown; createdAt: Date }[], ratePercent: number, until: Date): number {
   const total = contribs.reduce((s, c) => s + Number(c.amount) * (ratePercent / 100) * Math.max(0, (until.getTime() - c.createdAt.getTime()) / DAY) / 30, 0);
   return Math.round(total * 100) / 100;
 }

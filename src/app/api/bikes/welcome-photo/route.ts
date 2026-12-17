@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { publicOrigin } from '@/lib/public-origin';
 import { welcomePhotoPath } from '@/lib/bike-badge';
 
 /**
@@ -9,5 +10,5 @@ import { welcomePhotoPath } from '@/lib/bike-badge';
 export async function GET(req: NextRequest) {
   const p = await welcomePhotoPath().catch(() => null);
   if (!p) return new NextResponse('Not found', { status: 404 });
-  return NextResponse.redirect(new URL(p, req.nextUrl.origin), { status: 302, headers: { 'Cache-Control': 'public, max-age=300' } });
+  return NextResponse.redirect(new URL(p, publicOrigin(req)), { status: 302, headers: { 'Cache-Control': 'public, max-age=300' } });
 }

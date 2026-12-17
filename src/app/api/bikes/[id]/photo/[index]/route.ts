@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { publicOrigin } from '@/lib/public-origin';
 import { brandedPhoto } from '@/lib/bike-badge';
 import logger from '@/lib/logger';
 
@@ -20,7 +21,7 @@ export async function GET(req: NextRequest, { params }: Params) {
     const photo = await brandedPhoto(id, n);
     if (!photo) return new NextResponse('Not found', { status: 404 });
     if ('redirect' in photo) {
-      return NextResponse.redirect(new URL(photo.redirect, req.nextUrl.origin), { status: 302, headers: { 'Cache-Control': 'public, max-age=300' } });
+      return NextResponse.redirect(new URL(photo.redirect, publicOrigin(req)), { status: 302, headers: { 'Cache-Control': 'public, max-age=300' } });
     }
     return new NextResponse(new Uint8Array(photo.body), {
       headers: { 'Content-Type': photo.type, 'Cache-Control': 'public, max-age=604800, immutable', 'Content-Length': String(photo.body.length) },

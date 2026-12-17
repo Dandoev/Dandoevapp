@@ -38,6 +38,7 @@ import MoneyPanel from '@/components/admin/MoneyPanel';
 import WalletDrawer from '@/components/admin/WalletDrawer';
 import { PaymentCalendarDrawer } from '@/components/admin/PaymentCalendar';
 import MonoAccountsPanel from '@/components/admin/MonoAccountsPanel';
+import BankActivityPanel from '@/components/admin/BankActivityPanel';
 import MonoProfile from '@/components/admin/MonoProfile';
 import UserAvatar from '@/components/admin/UserAvatar';
 import { ACCOUNT_ACTION_ROLES, canSee, isStaffRole, ROLE_LABEL, type StaffRole } from '@/lib/admin-access';
@@ -759,7 +760,7 @@ export default function AdminDashboard() {
                                 {activeTab === 'sales' && 'Allocate bikes by chassis, issue receipts and complete BNPL ownership'}
                                 {activeTab === 'payments' && 'Statement of BNPL payments, outright purchases and BNPL plans'}
                                 {activeTab === 'money' && 'Where the money came from: who paid, Paystack fees, payouts, expenses and customer wallets'}
-                                {activeTab === 'bank-accounts' && 'Bank accounts riders connected with Mono, and their balances'}
+                                {activeTab === 'bank-accounts' && 'Bank accounts riders connected with Mono, and every direct-debit and bank-connection attempt'}
                                 {activeTab === 'defaults' && 'Manage defaults and collections'}
                                 {activeTab === 'reports' && 'View analytics and reports'}
                                 {activeTab === 'users' && 'Manage customer accounts'}
@@ -1214,7 +1215,12 @@ export default function AdminDashboard() {
                 {/* ========== PAYMENTS TAB ========== */}
                 {activeTab === 'payments' && <RecordsPanel />}
                 {activeTab === 'money' && <MoneyPanel onOpenWallet={(id, name) => setWalletUser({ id, name })} />}
-                {activeTab === 'bank-accounts' && <MonoAccountsPanel onOpenApplication={(id) => setDetailsLoanId(id)} />}
+                {activeTab === 'bank-accounts' && (
+                    <>
+                        <MonoAccountsPanel onOpenApplication={(id) => setDetailsLoanId(id)} />
+                        <BankActivityPanel onOpenApplication={(id) => setDetailsLoanId(id)} />
+                    </>
+                )}
 
                 {/* ========== DEFAULTS TAB ========== */}
                 {activeTab === 'defaults' && (

@@ -232,6 +232,7 @@ model User {
   repayments        Repayment[]
   transactions      PaymentTransaction[]
   dailySavings      DailySaving[]
+  savingsGoals      SavingsGoal[]
   idempotencyKeys   IdempotencyKey[]
   guarantorsCreated Guarantor[]    @relation("ApplicantGuarantors")
   wallet            Wallet?
@@ -681,6 +682,50 @@ model DailySaving {
   @@index([userId])
   @@index([loanId])
   @@map("daily_savings")
+}
+
+// ---- Savings plans customers choose themselves (with or without a bike plan) ----
+// Money moves from the main wallet into the plan on each due day and stays locked until the
+// release date the customer picked; then it goes back to the wallet with the interest.
+// Kept apart from wallets.lockedSaving (a bike plan's compulsory savings).
+
+model SavingsGoal {
+  id                  String                @id @default(uuid())
+  userId              String
+  frequency           String // daily | weekly | monthly | custom
+  intervalDays        Int // days between contributions
+  amount              Decimal               @db.Decimal(15, 2) // per contribution
+  interestRatePercent Decimal               @db.Decimal(5, 2) // % per month, fixed when started
+  savedAmount         Decimal               @default(0) @db.Decimal(15, 2)
+  interestPaid        Decimal               @default(0) @db.Decimal(15, 2)
+  status              String                @default("active") // active | released | cancelled
+  startDate           DateTime              @default(now())
+  releaseDate         DateTime
+  nextDueAt           DateTime
+  missedCount         Int                   @default(0)
+  releasedAt          DateTime?
+  createdAt           DateTime              @default(now())
+  updatedAt           DateTime              @updatedAt
+  user                User                  @relation(fields: [userId], references: [id])
+  contributions       SavingsContribution[]
+
+  @@index([userId])
+  @@index([status, nextDueAt])
+  @@map("savings_goals")
+}
+
+model SavingsContribution {
+  id        String      @id @default(uuid())
+  goalId    String
+  userId    String
+  amount    Decimal     @db.Decimal(15, 2)
+  status    String // collected | missed
+  reference String?     @unique
+  createdAt DateTime    @default(now())
+  goal      SavingsGoal @relation(fields: [goalId], references: [id])
+
+  @@index([goalId])
+  @@map("savings_contributions")
 }
 
 // ---- Account Deletion (App Store 5.1.1(v), admin-reviewed) ----

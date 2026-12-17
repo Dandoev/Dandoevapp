@@ -3,6 +3,7 @@ import { runOverdueSweep } from '../overdue-service';
 import { runRepaymentReminders } from '../reminder-service';
 import logger from '../logger';
 import { releaseDueSavings, runDueCredits } from '../customer-credits';
+import { runSavingsGoals } from '../savings-goals';
 
 export type DailyOpsResult = {
     savings: unknown;
@@ -13,6 +14,7 @@ export type DailyOpsResult = {
     credits?: number;
     /** Customers whose locked savings were released (plan finished). */
     savingsReleased?: number;
+    savingsGoals?: { collected: number; missed: number; released: number };
 };
 
 /**
@@ -47,8 +49,11 @@ export async function performDailyOps(now: Date = new Date()): Promise<DailyOpsR
         // 6. Release locked savings of customers whose plan is over.
         const savingsReleased = await releaseDueSavings(now).catch((e) => { log.error({ error: (e as Error).message }, 'Savings release failed'); return 0; });
 
-        log.info({ credits, savingsReleased }, 'Daily operations sweep completed successfully');
-        return { savings, collection, overdue: Number(overdue) || 0, reminders: Number(reminders) || 0, credits, savingsReleased };
+        // 7. Savings plans customers started themselves: today's savings, and plans that end today.
+        const savingsGoals = await runSavingsGoals(now).catch((e) => { log.error({ error: (e as Error).message }, 'Savings plans failed'); return null; });
+
+        log.info({ credits, savingsReleased, savingsGoals }, 'Daily operations sweep completed successfully');
+        return { savings, collection, overdue: Number(overdue) || 0, reminders: Number(reminders) || 0, credits, savingsReleased, ...(savingsGoals ? { savingsGoals } : {}) };
     } catch (error) {
         log.error({ error: (error as Error).message }, 'Daily operations sweep failed');
         throw error;

@@ -11,6 +11,7 @@ import { forgetUser, rememberedUser } from './src/lib/auth';
 import { signOutTo, takeSignedOutRoute } from './src/lib/session';
 import { Navigator, NavHandle, RouteName } from './src/navigation';
 import { useTheme } from './src/theme';
+import UpdateGate from './src/components/UpdateGate';
 import SplashScreen from './src/screens/SplashScreen';
 import LockScreen from './src/screens/LockScreen';
 import WelcomeScreen from './src/screens/WelcomeScreen';
@@ -214,6 +215,7 @@ function App() {
           />
         </View>
       ) : null}
+      <UpdateGate />
     </View>
   );
 }

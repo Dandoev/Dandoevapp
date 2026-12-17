@@ -34,6 +34,7 @@ import LoanSettingsPanel from '@/components/admin/LoanSettingsPanel';
 import InvoiceSettingsPanel from '@/components/admin/InvoiceSettingsPanel';
 import BikeBadgePanel from '@/components/admin/BikeBadgePanel';
 import MessagingHealthPanel from '@/components/admin/MessagingHealthPanel';
+import AppVersionsCard from '@/components/admin/AppVersionsCard';
 import RecordsPanel from '@/components/admin/RecordsPanel';
 import MoneyPanel from '@/components/admin/MoneyPanel';
 import WalletDrawer from '@/components/admin/WalletDrawer';
@@ -1689,6 +1690,7 @@ export default function AdminDashboard() {
                         ) : (
                             <>
                                 <MessagingHealthPanel />
+                                <AppVersionsCard />
                                 {!encryptionReady && (
                                     <div className="card" style={{ padding: '1rem 1.25rem', marginBottom: '1rem', background: 'var(--danger-bg)', color: 'var(--danger)', fontSize: 'var(--text-sm)' }}>
                                         FIELD_ENCRYPTION_KEY is not set on the server, so keys can&apos;t be saved here yet. Add it in your hosting settings and redeploy.

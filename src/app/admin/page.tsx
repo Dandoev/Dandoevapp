@@ -1,10 +1,30 @@
 'use client';
 
-import { useState, useEffect } from 'react';
+import { useState, useEffect, Fragment } from 'react';
 import type { ReactNode } from 'react';
 import Link from 'next/link';
 import { formatNaira, formatDate, capitalize, getStatusColor, timeAgo } from '@/lib/utils';
 import { APP_NAME } from '@/lib/constants';
+
+/** A plain-words note on what an activity means and what to do, for the ones that need it. */
+function activityMeaning(action: string, details?: string | null): string | null {
+    const d = (details || '').toLowerCase();
+    if (action.startsWith('mono_prove_')) {
+        if (d.includes('liveness_expired')) return 'The customer started the Level 2 check (NIN + live selfie with Mono) but didn’t finish the selfie in time, so Mono closed the session. Nothing is wrong: they need to start Level 2 again in the app and finish the selfie straight away.';
+        if (d.includes('cancelled')) return 'The customer closed the Mono selfie page before finishing. They can start Level 2 again in the app.';
+        if (d.includes('face_not_matched') || action === 'mono_prove_block') return 'Mono found the selfie doesn’t match the NIN photo. If you think it is the right person, review it under Compliance.';
+        if (action === 'mono_prove_attention') return 'Mono wants a person to look at this check. Review it under Compliance.';
+        if (action === 'mono_prove_start_failed') return 'The Mono selfie check couldn’t be started (Mono refused or didn’t answer). The customer can try again; if it keeps happening, check Mono in Admin → Integrations.';
+        if (action === 'mono_prove_error') return 'Mono reported an error for this check. The customer can start Level 2 again.';
+    }
+    if (d.includes('watch-listed')) return 'The BVN record from the banks (via Mono) carries the watch-list flag, which banks set for BVNs linked to fraud or bad-debt reports. The app refused it and asked the customer to contact you. A person can review it under Compliance → BVN checks.';
+    if (d.includes('name does not match')) return 'The name on the BVN record doesn’t match the name on the account. Check for spelling or order differences under Compliance → BVN checks.';
+    if (d.includes('date of birth does not match')) return 'The date of birth on the BVN record differs from the one the customer gave.';
+    if (action === 'nin_name_mismatch') return 'The name on the NIN record doesn’t match the account name. Review it under Compliance.';
+    if (action === 'payout_failed') return 'A payout to the customer didn’t go through; the money went back to their wallet. If it says the balance is too low, top up Paystack (Money in & out).';
+    if (action === 'rider_verification_failed') return 'The rider’s delivery-company check failed. See Rider Verification for the reason.';
+    return null;
+}
 import { Landmark, LayoutDashboard, ClipboardList, Bike, Wallet, AlertTriangle, TrendingUp, Users, Zap, X, Menu, XCircle, Mail, Scale, MessageSquare, UserCheck, Lock, Calendar, CheckCircle, Clock, BarChart2, PiggyBank, UserX, MapPin, KeyRound, Bell, LogOut, Banknote } from 'lucide-react';
 import BikeModal from '@/components/admin/BikeModal';
 import NotificationsPanel from '@/components/admin/NotificationsPanel';
@@ -95,6 +115,7 @@ export default function AdminDashboard() {
     const [calendarUser, setCalendarUser] = useState<{ id: string; name: string } | null>(null);
     // Dashboard → Recent Activity: rows shown ("View more" adds 20).
     const [activityShown, setActivityShown] = useState(10);
+    const [openActivity, setOpenActivity] = useState<string | null>(null);
     const visibleLoans = (() => {
         const f = APP_FILTERS.find(x => x.label === appFilter);
         const byStatus = f?.statuses ? loans.filter(l => (f.statuses as readonly string[]).includes(l.status)) : loans;
@@ -857,14 +878,32 @@ export default function AdminDashboard() {
                                         <tr><th>User</th><th>Action</th><th>Details</th><th>Time</th></tr>
                                     </thead>
                                     <tbody>
-                                        {auditLogs.slice(0, activityShown).map(log => (
-                                            <tr key={log.id}>
-                                                <td style={{ fontWeight: 600 }}>{log.user?.firstName} {log.user?.lastName}</td>
-                                                <td><span className="badge badge-primary">{log.action.replace(/_/g, ' ')}</span></td>
-                                                <td style={{ maxWidth: '300px', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{log.details}</td>
-                                                <td style={{ whiteSpace: 'nowrap' }}>{timeAgo(log.createdAt)}</td>
-                                            </tr>
-                                        ))}
+                                        {auditLogs.slice(0, activityShown).map(log => {
+                                            const open = openActivity === log.id;
+                                            const meaning = activityMeaning(log.action, log.details);
+                                            return (
+                                                <Fragment key={log.id}>
+                                                    <tr onClick={() => setOpenActivity(open ? null : log.id)} style={{ cursor: 'pointer', background: open ? 'var(--gray-50)' : undefined }} title={open ? 'Hide details' : 'Show details'}>
+                                                        <td style={{ fontWeight: 600 }}>{open ? '▾' : '▸'} {log.user?.firstName} {log.user?.lastName}</td>
+                                                        <td><span className="badge badge-primary">{log.action.replace(/_/g, ' ')}</span></td>
+                                                        <td style={{ maxWidth: '300px', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{log.details}</td>
+                                                        <td style={{ whiteSpace: 'nowrap' }}>{timeAgo(log.createdAt)}</td>
+                                                    </tr>
+                                                    {open && (
+                                                        <tr style={{ background: 'var(--gray-50)' }}>
+                                                            <td colSpan={4} style={{ padding: '0.75rem 1rem 1rem', fontSize: 'var(--text-sm)' }}>
+                                                                <div style={{ whiteSpace: 'pre-wrap', wordBreak: 'break-word', marginBottom: meaning ? 8 : 0 }}>{log.details || 'No details recorded.'}</div>
+                                                                {meaning && <div style={{ color: 'var(--gray-600)', borderLeft: '3px solid var(--primary)', paddingLeft: 10, marginBottom: 8 }}>{meaning}</div>}
+                                                                <div style={{ color: 'var(--gray-500)', fontSize: 'var(--text-xs)' }}>
+                                                                    {new Date(log.createdAt).toLocaleString('en-NG', { dateStyle: 'medium', timeStyle: 'short' })}
+                                                                    {log.user?.email ? ` · ${log.user.email}` : ''}
+                                                                </div>
+                                                            </td>
+                                                        </tr>
+                                                    )}
+                                                </Fragment>
+                                            );
+                                        })}
                                         {auditLogs.length === 0 && <tr><td colSpan={4} style={{ color: 'var(--gray-500)', padding: '1.25rem' }}>No activity yet.</td></tr>}
                                     </tbody>
                                 </table>

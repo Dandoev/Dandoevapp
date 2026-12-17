@@ -88,11 +88,12 @@ export async function payoutStatus() {
   };
 }
 
-async function alertFinance(type: string, title: string, message: string) {
+/** Push + email to the super and finance admins. Opens the given admin tab (default Money). */
+export async function alertFinance(type: string, title: string, message: string, tab = 'money') {
   const { enqueueNotification } = await import('./queue');
   const staff = await prisma.user.findMany({ where: { role: { in: [...FINANCE] }, customerStatus: { not: 'suspended' } }, select: { id: true } });
   await Promise.all(staff.map((s) =>
-    enqueueNotification({ userId: s.id, type, title, message, channels: ['push', 'email'], payload: { tab: 'money' } })
+    enqueueNotification({ userId: s.id, type, title, message, channels: ['push', 'email'], payload: { tab } })
       .catch((error) => logger.warn({ error: error.message, staffId: s.id }, 'Could not send a Paystack balance alert'))
   ));
 }

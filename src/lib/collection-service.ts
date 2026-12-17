@@ -9,6 +9,7 @@ import { getLoanTerms } from './loan-settings';
 import type { TxClient } from './prisma-types';
 import { enqueueNotification } from './queue';
 import { naira } from './customer-notice';
+import { alertFinance } from './paystack-balance';
 
 /**
  * Sweeps all pending DailySaving records for a given date (default today).
@@ -161,19 +162,42 @@ export async function runRepaymentCollectionSweep(targetDate: Date = new Date())
 
         let successCount = 0;
         let failCount = 0;
+        const failed: string[] = [];
 
         for (const repayment of dueRepayments) {
+            const who = repayment.loanRelation.user;
+            const name = [who.firstName, who.lastName].filter(Boolean).join(' ') || who.email || 'A customer';
             try {
-                const result = await collectRepaymentById(repayment);
+                const result: any = await collectRepaymentById(repayment);
                 if (result.success) successCount++;
-                else failCount++;
+                else {
+                    failCount++;
+                    if (result.status !== 'processing') {
+                        const tried = [result.card ? 'card declined' : 'no card', result.bankDebit ? 'bank debit failed' : 'no bank debit'].join(', ');
+                        failed.push(`${name}: ${naira(result.amount)} (payment ${repayment.installmentNumber}${repayment.status === 'overdue' ? ', overdue' : ''}). Wallet ${naira(result.wallet)}, ${tried}.`);
+                    }
+                }
             } catch (err: any) {
                 log.error({ error: err.message, repaymentId: repayment.id }, 'Repayment sweep loop failed');
                 failCount++;
+                failed.push(`${name}: payment ${repayment.installmentNumber} could not be collected (error: ${String(err.message).slice(0, 80)}).`);
             }
         }
 
         log.info({ successCount, failCount }, 'Repayment collection sweep completed');
+
+        // Tell the super and finance admins which payments couldn't be taken (the customers are
+        // told separately). One message per run.
+        if (failed.length) {
+            const shown = failed.slice(0, 8).join('\n');
+            const more = failed.length > 8 ? `\n…and ${failed.length - 8} more.` : '';
+            await alertFinance(
+                'collection_failed',
+                failed.length === 1 ? "A payment couldn't be collected today" : `${failed.length} payments couldn't be collected today`,
+                `${shown}${more}\nThe customers were asked to top up their wallet. See Admin → Defaults.`,
+                'defaults',
+            ).catch((e: any) => log.warn({ error: e.message }, 'Could not alert admins about failed collections'));
+        }
         return { successCount, failCount };
     } catch (error: any) {
         log.error({ error: error.message }, 'Global repayment sweep failed');
@@ -312,8 +336,10 @@ export async function collectRepaymentById(repayment: any) {
             data: { status: newStatus as any, retryCount: newRetryCount }
         });
 
+        const failure = { success: false, status: newStatus, amount, wallet: walletBalance, card: !!user.paystackAuthCode, bankDebit: !!mandate?.monoMandateId };
+
         // Already overdue: the customer was told when the fee was added; don't message every run.
-        if (wasOverdue) return { success: false, status: newStatus };
+        if (wasOverdue) return failure;
 
         await enqueueNotification({
             userId: user.id,
@@ -323,7 +349,7 @@ export async function collectRepaymentById(repayment: any) {
             channels: ['push', 'email', 'whatsapp', 'sms']
         });
 
-        return { success: false, status: newStatus };
+        return failure;
 
     } catch (err: any) {
         // Paid another way a moment ago (e.g. a top-up paid it from the wallet): nothing to do.

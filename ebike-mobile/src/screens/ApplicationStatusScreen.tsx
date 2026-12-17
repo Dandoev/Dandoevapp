@@ -197,9 +197,21 @@ export default function ApplicationStatusScreen() {
         refresh={<RefreshControl refreshing={q.refreshing} onRefresh={reload} />}
       >
         <Pad style={{ paddingTop: 12 }}>
-          <StatusHeader icon={Info} tone="warn" title="We can't approve this plan yet">
-            {`Based on the income in the bank account you connected, the payments for the ${loan.bike.name} would be more than we can responsibly lend. Connect the account you get paid into, or choose a plan with smaller payments.`}
-          </StatusHeader>
+          {info.affordabilityReason === 'unreadable' ? (
+            <StatusHeader icon={Info} tone="warn" title="We couldn't check your bank account">
+              {info.business
+                ? 'The account you connected is a business account, and it can only be checked on a personal account. Connect your personal account: the one your earnings are paid into.'
+                : 'We couldn’t read the account you connected. Connect the account your earnings are paid into so we can finish your application.'}
+            </StatusHeader>
+          ) : info.affordabilityReason === 'requested' ? (
+            <StatusHeader icon={Info} tone="warn" title="Connect another bank account">
+              {`To finish your application for the ${loan.bike.name}, connect the account your earnings are paid into.`}
+            </StatusHeader>
+          ) : (
+            <StatusHeader icon={Info} tone="warn" title="We can't approve this plan yet">
+              {`Based on the income in the bank account you connected, the payments for the ${loan.bike.name} would be more than we can responsibly lend. Connect the account you get paid into, or choose a plan with smaller payments.`}
+            </StatusHeader>
+          )}
           {offerCard}
           {bankCard}
           {suggestions}

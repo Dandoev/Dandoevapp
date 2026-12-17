@@ -166,6 +166,10 @@ export type CreditCheckInfo = {
   bankName: string | null;
   accountLast4: string | null;
   affordability: Affordability | null;
+  /** Why another account is needed (older servers leave it out: treated as cannot_afford). */
+  affordabilityReason?: 'cannot_afford' | 'unreadable' | 'requested';
+  /** The account they connected is a business account. */
+  business?: boolean;
   accountsChecked: number;
   accountsAllowed: number;
   accounts: { bankName: string | null; accountLast4: string | null; state: 'checked' | 'checking' | 'failed'; message: string | null }[];

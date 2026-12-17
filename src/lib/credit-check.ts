@@ -414,18 +414,31 @@ export async function customerView(loanId: string) {
   const shown = checks
     .filter((c) => c.status !== 'link_started' && c.message !== 'Bank linking was not finished.');
   // A corporate account: the customer sees the admin's wording (Customer messages).
-  const businessText = checks.some((c) => c.message === BUSINESS_ACCOUNT) ? (await getCustomerMessage('corporate_account')).text : null;
+  // (older checks stored Mono's own wording: "… This is a business account …")
+  const isBusiness = (m: string | null) => !!m && (m === BUSINESS_ACCOUNT || /business account/i.test(m));
+  const businessText = checks.some((c) => isBusiness(c.message)) ? (await getCustomerMessage('corporate_account')).text : null;
   const accounts = shown
     .map((c) => ({
       bankName: c.bankName,
       accountLast4: c.accountLast4,
       state: c.status === 'completed' ? 'checked' : c.status === 'failed' ? 'failed' : 'checking',
       message: c.status === 'failed' && c.message === ALREADY_CHECKED ? ALREADY_CHECKED
-        : c.status === 'failed' && c.message === BUSINESS_ACCOUNT ? businessText
+        : c.status === 'failed' && isBusiness(c.message) ? businessText
         : null,
     }));
+  // Why another account is needed, so the app says the right thing:
+  //   cannot_afford: an account was read and the plan is more than it can carry;
+  //   unreadable:    no account could be read (e.g. a business account Mono won't assess);
+  //   requested:     staff asked for another account for another reason.
+  const read = checks.filter((c) => c.status === 'completed');
+  const affordabilityReason: 'cannot_afford' | 'unreadable' | 'requested' =
+    read.some((c) => c.canAfford === false) ? 'cannot_afford'
+    : read.length === 0 && checks.some((c) => c.status === 'failed' && c.message !== 'Bank linking was not finished.') ? 'unreadable'
+    : 'requested';
   return {
     affordability: (loan?.affordability ?? null) as Affordability | null,
+    affordabilityReason,
+    business: !!businessText,
     accountsChecked: checks.filter((c) => c.status === 'completed').length,
     accountsAllowed: await maxBankAccounts(),
     accounts,

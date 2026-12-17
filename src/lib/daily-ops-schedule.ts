@@ -23,6 +23,7 @@ export type DailyOpsLastRun = {
   date: string;          // Lagos date, YYYY-MM-DD
   trigger: 'schedule' | 'manual';
   by?: string;           // staff id for a manual run
+  server?: string;       // which server ran it: 'render' or 'aws'
   startedAt: string;
   finishedAt?: string;
   ok?: boolean;
@@ -76,7 +77,7 @@ function runDate(now: Date, lagosDate: string): Date {
 
 async function run(trigger: DailyOpsLastRun['trigger'], date: string, by?: string): Promise<DailyOpsLastRun> {
   const now = new Date();
-  const record: DailyOpsLastRun = { date, trigger, by, startedAt: now.toISOString() };
+  const record: DailyOpsLastRun = { date, trigger, by, server: process.env.RENDER ? 'render' : 'aws', startedAt: now.toISOString() };
   await writeJson(LAST_RUN_KEY, record);
   try {
     record.result = await performDailyOps(runDate(now, date));

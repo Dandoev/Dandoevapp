@@ -32,7 +32,8 @@ async function call<T>(method: 'GET' | 'POST' | 'PATCH', path: string, body?: un
     method,
     headers: { accept: 'application/json', 'content-type': 'application/json', 'mono-sec-key': key },
     body: body === undefined ? undefined : JSON.stringify(body),
-    signal: AbortSignal.timeout(30_000),
+    // Mono can take a while to start a mandate (it talks to the bank first): give it a minute.
+    signal: AbortSignal.timeout(method === 'POST' ? 60_000 : 30_000),
   });
   const json = (await res.json().catch(() => ({}))) as { status?: string; message?: string; data?: T };
   if (!res.ok || json.status === 'failed' || json.status === 'error') {

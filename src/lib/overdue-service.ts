@@ -1,7 +1,20 @@
 import prisma from './prisma';
 import logger from './logger';
 import { enqueueNotification } from './queue';
-import { getLoanTerms } from './loan-settings';
+import { getLateFeeDaily, getLoanTerms } from './loan-settings';
+
+const DAY = 86_400_000;
+
+/**
+ * When a payment's grace runs out: the end of the last grace day. Due dates are stored as the
+ * start of the due day, so with 1 grace day a payment due Monday can be paid in full until the
+ * end of Tuesday, and the late fee is added on Wednesday's run.
+ */
+export function graceEndsAt(dueDate: Date, graceDays: number): Date {
+    const d = new Date(dueDate);
+    d.setDate(d.getDate() + graceDays + 1);
+    return d;
+}
 
 /**
  * Sweeps all upcoming repayments and identifies those that are past their due date
@@ -43,8 +56,7 @@ export async function runOverdueSweep(now: Date = new Date()) {
         let updatedCount = 0;
 
         for (const repayment of pastDueRepayments) {
-            const graceEnds = new Date(repayment.dueDate);
-            graceEnds.setDate(graceEnds.getDate() + repayment.loanRelation.gracePeriodDays);
+            const graceEnds = graceEndsAt(repayment.dueDate, repayment.loanRelation.gracePeriodDays);
             if (graceEnds >= now) continue; // still within this loan's grace period
             try {
                 // The fee is a share of what is still unpaid on this payment (Loan Settings, copied onto the loan).
@@ -157,7 +169,29 @@ export async function runOverdueSweep(now: Date = new Date()) {
             }
         }
 
-        log.info({ updatedCount }, 'Overdue sweep completed');
+        // Each further day a payment stays unpaid adds the daily extra (Loan Settings), e.g. 2% on
+        // the first day it is late, then 3%, 4%… Worked out from the dates, so a second run on the
+        // same day (Collect now) never adds it twice. Only plans approved since it was set.
+        const daily = await getLateFeeDaily();
+        let raised = 0;
+        if (daily.percent > 0 && daily.since) {
+            const overdue = await prisma.repayment.findMany({
+                where: { status: 'overdue', loanRelation: { approvedAt: { gte: new Date(daily.since) }, disbursedAt: { not: null } } },
+                select: { id: true, dueDate: true, amount: true, amountPaid: true, lateFee: true, loanRelation: { select: { gracePeriodDays: true, lateFeePercent: true } } },
+            });
+            for (const r of overdue) {
+                const graceEnds = graceEndsAt(r.dueDate, r.loanRelation.gracePeriodDays);
+                if (graceEnds >= now) continue;
+                const daysAfter = Math.floor((now.getTime() - graceEnds.getTime()) / DAY); // 0 on the first late day
+                const unpaid = Math.max(0, Number(r.amount) - Number(r.amountPaid ?? 0));
+                const target = Math.round(unpaid * ((Number(r.loanRelation.lateFeePercent) + daily.percent * daysAfter) / 100));
+                if (target <= Number(r.lateFee)) continue;
+                const up = await prisma.repayment.updateMany({ where: { id: r.id, status: 'overdue', lateFee: { lt: target } }, data: { lateFee: target } });
+                raised += up.count;
+            }
+        }
+
+        log.info({ updatedCount, raised }, 'Overdue sweep completed');
         return updatedCount;
     } catch (error: any) {
         log.error({ error: error.message }, 'Global overdue sweep failed');

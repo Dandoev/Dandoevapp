@@ -291,10 +291,13 @@ export default function LoanSettingsPanel({ canEdit = true }: { canEdit?: boolea
                     <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: '1rem' }}>
                         <label style={field}><span className="form-label">Late fee (% of the payment)</span>
                             <input className="form-input" type="number" step="0.1" min={0} value={form.lateFeePercent} onChange={num('lateFeePercent')} />
-                            <span style={hint}>Charged once on what&apos;s unpaid, when the grace period ends.</span></label>
+                            <span style={hint}>Charged on what&apos;s unpaid when the grace period ends.</span></label>
+                        <label style={field}><span className="form-label">Extra late fee per further day (%)</span>
+                            <input className="form-input" type="number" step="0.1" min={0} max={10} value={form.lateFeeDailyPercent ?? 0} onChange={num('lateFeeDailyPercent')} />
+                            <span style={hint}>Added for each further day it stays unpaid (e.g. 2% on day one, then 3%, 4%…). Plans approved from when this was first set.</span></label>
                         <label style={field}><span className="form-label">Grace period (days)</span>
                             <input className="form-input" type="number" min={0} value={form.gracePeriodDays} onChange={num('gracePeriodDays')} />
-                            <span style={hint}>Days after the due date before the late fee.</span></label>
+                            <span style={hint}>Full days after the due day to pay in full before the late fee. 1 = due Monday, pay by the end of Tuesday, late fee on Wednesday.</span></label>
                         <label style={field}><span className="form-label">Collection tries</span>
                             <input className="form-input" type="number" min={1} max={10} value={form.collectionRetries} onChange={num('collectionRetries')} />
                             <span style={hint}>Automatic tries (wallet, bank, card) before a payment waits for the late fee. Overdue payments keep being tried.</span></label>

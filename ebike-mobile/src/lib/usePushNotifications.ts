@@ -39,6 +39,22 @@ export async function requestPushPermission(): Promise<boolean> {
   return false;
 }
 
+/**
+ * Home: the phone's own "Allow notifications?" prompt, once per install, so payment
+ * reminders and alerts reach the customer (there is no notifications screen after sign-up).
+ */
+export async function askForNotificationsOnce(): Promise<void> {
+  try {
+    const { hasSeen, markSeen } = await import('./security');
+    if (await hasSeen('NotificationPermission')) return;
+    if ((await pushPermission()) !== 'undetermined') return;
+    await markSeen('NotificationPermission');
+    await requestPushPermission();
+  } catch {
+    // Never stop Home over this.
+  }
+}
+
 /** Sends this device's push token to the server, if permission was already given. Never prompts. */
 export async function registerPushToken(): Promise<void> {
   try {

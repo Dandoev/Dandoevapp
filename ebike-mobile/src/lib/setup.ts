@@ -30,11 +30,22 @@ async function needed(step: SetupStep): Promise<boolean> {
   }
 }
 
+/**
+ * Which of those still run straight after sign-up / sign-in: none. After the sign-up code
+ * (phone or email) the customer goes straight to Home. The rest happens later:
+ * - date of birth, address, town and state: Profile → Edit profile, and asked as the first
+ *   step of KYC when missing (EditProfile in "kyc" mode);
+ * - phone number check (email sign-ups): also in KYC;
+ * - Face ID / fingerprint: Profile;
+ * - notifications: the phone's own prompt, once, on Home (askForNotificationsOnce).
+ */
+const RUN_AFTER_SIGN_UP: readonly SetupStep[] = [];
+
 /** The steps still to show, so screens can say "Step 2 of 3". */
 export async function remainingSetup(after?: SetupStep): Promise<SetupStep[]> {
   const from = after ? SETUP_STEPS.indexOf(after) + 1 : 0;
   const out: SetupStep[] = [];
-  for (const s of SETUP_STEPS.slice(from)) if (await needed(s)) out.push(s);
+  for (const s of SETUP_STEPS.slice(from)) if (RUN_AFTER_SIGN_UP.includes(s) && (await needed(s))) out.push(s);
   return out;
 }
 

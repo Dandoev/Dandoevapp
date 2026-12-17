@@ -3,6 +3,7 @@ import { Image, Pressable, RefreshControl, Text, View } from 'react-native';
 import * as Notifications from 'expo-notifications';
 import { ArrowUpRight, Bell, Check, ChevronRight, CircleHelp, Eye, EyeOff, Lock, List, Truck, WifiOff, Plus, ShieldCheck, ShoppingCart } from 'lucide-react-native';
 import { api } from '../lib/api';
+import { askForNotificationsOnce } from '../lib/usePushNotifications';
 import { useCart } from '../lib/cart';
 import { isKycDone, kycStepCounts } from '../lib/kycLimits';
 import type { Bike, KycProgress } from '../lib/types';
@@ -26,6 +27,9 @@ export default function HomeScreen() {
   const { count: cartCount } = useCart();
   const [hidden, setHidden] = useState(false);
   useFocusEffect(() => { if (acc.data) acc.reload(); });
+
+  // First time on Home: the phone's own "Allow notifications?" prompt (once per install).
+  useEffect(() => { askForNotificationsOnce(); }, []);
 
   // A push that arrives while Home is open lights the bell straight away.
   useEffect(() => {

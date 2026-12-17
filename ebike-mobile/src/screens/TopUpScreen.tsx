@@ -7,6 +7,7 @@ import { Button, Card, Note, Pad, Pill, Row, Screen, Skeleton, StatusHeader, STR
 import { font, useTheme } from '../theme';
 import { useNav, useParams } from '../navigation';
 import { api, ApiError } from '../lib/api';
+import { useFee } from '../lib/useFee';
 import { openPaystackCheckout } from '../lib/paystackCheckout';
 import { useAccount } from '../lib/account';
 import { dayMonthYear, naira, time } from '../lib/format';
@@ -67,6 +68,9 @@ export default function TopUpScreen() {
   }, [instalment]);
 
   const transfer = funding && funding !== 'loading' && 'accountNumber' in funding ? funding : null;
+  // Transaction charges: card ones are paid on top; bank-transfer ones come off what arrives.
+  const cardFee = useFee('card', amount);
+  const transferFee = useFee('transfer_in', amount || 5000);
 
   // Nothing chosen yet and an instalment is due: start on that amount, so "Pay by card" is ready.
   useEffect(() => {
@@ -155,7 +159,7 @@ export default function TopUpScreen() {
     ? <><Button title="I've paid" onPress={() => verify()} loading={busy} /><Button variant="text" icon={ExternalLink} title="Open checkout again" onPress={() => checkout && openPaystackCheckout(checkout.url).then(() => verify(true))} /></>
     : method === 'transfer' && transfer
       ? <Button title="I've sent the money" onPress={() => { clearDrafts('topup'); setStage('sent'); }} />
-      : <Button title={amount >= MIN_TOPUP ? `Pay ${naira(amount)} by card` : 'Pay by card'} onPress={payByCard} loading={busy} />;
+      : <Button title={amount >= MIN_TOPUP ? `Pay ${naira(amount + (cardFee ?? 0))} by card` : 'Pay by card'} onPress={payByCard} loading={busy} />;
 
   return (
     <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
@@ -190,7 +194,8 @@ export default function TopUpScreen() {
           <T v="overline" style={{ marginTop: 4, marginBottom: 8, marginLeft: 4 }}>Pay with</T>
 
           {funding === 'loading' ? <Skeleton w="100%" h={108} r={18} /> : transfer ? (
-            <MethodCard selected={method === 'transfer'} onPress={() => setMethod('transfer')} icon={Building2} title="Bank transfer" subtitle="Free · arrives in minutes">
+            <MethodCard selected={method === 'transfer'} onPress={() => setMethod('transfer')} icon={Building2} title="Bank transfer"
+              subtitle={transferFee ? `Arrives in minutes · charge ${naira(transferFee)} on ${naira(amount || 5000)}, taken from what you send` : 'Arrives in minutes'}>
               {method === 'transfer' ? (
                 <View style={{ marginTop: 14, padding: 14, borderRadius: 14, backgroundColor: c.paper, flexDirection: 'row', alignItems: 'center' }}>
                   <View style={{ flex: 1 }}>
@@ -210,7 +215,8 @@ export default function TopUpScreen() {
             </MethodCard>
           ) : null}
 
-          <MethodCard selected={method === 'card' || !transfer} onPress={() => setMethod('card')} icon={CreditCard} title="Debit card" subtitle="Visa, Mastercard, Verve · on Paystack" style={{ marginTop: 10 }} />
+          <MethodCard selected={method === 'card' || !transfer} onPress={() => setMethod('card')} icon={CreditCard} title="Debit card"
+            subtitle={cardFee ? `Visa, Mastercard, Verve · ${naira(cardFee)} transaction charge, paid on top` : 'Visa, Mastercard, Verve · on Paystack'} style={{ marginTop: 10 }} />
 
           {funding && funding !== 'loading' && 'error' in funding ? (
             funding.needsPhone

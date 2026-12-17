@@ -82,13 +82,14 @@ export type PayoutBank = { code: string; name: string; accountNumber: string; ac
 /** withdrawal: the customer's own; admin_payout: staff sent wallet money to the customer's bank. */
 export type PayoutPurpose = 'withdrawal' | 'account_closure_refund' | 'admin_payout';
 
-/** Move wallet money back in (a refused or failed transfer). */
-async function creditBack(tx: TxClient, userId: string, amount: number, reference: string) {
+/** Move wallet money back in (a refused or failed transfer), with the transaction charge taken for it. */
+async function creditBack(tx: TxClient, userId: string, amount: number, reference: string, fee = 0) {
   const wallet = await ensureWallet(tx, userId);
-  await tx.wallet.update({ where: { id: wallet.id }, data: { mainBalance: { increment: amount } } });
+  await tx.wallet.update({ where: { id: wallet.id }, data: { mainBalance: { increment: amount + fee } } });
   await postLedgerEntries(tx, [
     { account: `platform_cash:paystack`, debit: amount, credit: 0, reference, details: 'Withdrawal reversed' },
-    { account: `wallet_main:${userId}`, debit: 0, credit: amount, reference, details: 'Withdrawal reversed' },
+    ...(fee > 0 ? [{ account: 'revenue:transaction_fees', debit: fee, credit: 0, reference, details: 'Transaction charge refunded' }] : []),
+    { account: `wallet_main:${userId}`, debit: 0, credit: amount + fee, reference, details: 'Withdrawal reversed' },
   ], crypto.randomUUID());
 }
 
@@ -97,8 +98,10 @@ async function creditBack(tx: TxClient, userId: string, amount: number, referenc
  * has accepted the transfer ('success' or 'pending'); throws PayoutError otherwise,
  * with the wallet left as it was.
  */
-export async function payoutFromWallet(opts: { userId: string; amount: number; bank: PayoutBank; purpose: PayoutPurpose; reason: string; actorId?: string }) {
+export async function payoutFromWallet(opts: { userId: string; amount: number; bank: PayoutBank; purpose: PayoutPurpose; reason: string; actorId?: string; fee?: number }) {
   const amount = Math.round(opts.amount * 100) / 100;
+  /** Transaction charge the customer pays on top (withdrawals): taken from the wallet with the amount. */
+  const fee = Math.max(0, Math.round((opts.fee ?? 0) * 100) / 100);
   if (!(amount > 0)) throw new PayoutError('Enter an amount.');
   const reference = `dev-${opts.purpose === 'withdrawal' ? 'wd' : opts.purpose === 'admin_payout' ? 'ap' : 'rf'}-${crypto.randomUUID()}`;
   const last4 = opts.bank.accountNumber.slice(-4);
@@ -109,16 +112,17 @@ export async function payoutFromWallet(opts: { userId: string; amount: number; b
   // 1. Take it off the wallet, only if it's there.
   const txn = await prisma.$transaction(async (tx) => {
     const wallet = await ensureWallet(tx, opts.userId);
-    const taken = await tx.wallet.updateMany({ where: { id: wallet.id, mainBalance: { gte: amount } }, data: { mainBalance: { decrement: amount } } });
+    const taken = await tx.wallet.updateMany({ where: { id: wallet.id, mainBalance: { gte: amount + fee } }, data: { mainBalance: { decrement: amount + fee } } });
     if (taken.count === 0) throw new PayoutError('There is not enough money in the wallet for this.');
     await postLedgerEntries(tx, [
-      { account: `wallet_main:${opts.userId}`, debit: amount, credit: 0, reference, details },
+      { account: `wallet_main:${opts.userId}`, debit: amount + fee, credit: 0, reference, details },
       { account: `platform_cash:paystack`, debit: 0, credit: amount, reference, details },
+      ...(fee > 0 ? [{ account: 'revenue:transaction_fees', debit: 0, credit: fee, reference, details: `Transaction charge: ${details}` }] : []),
     ], crypto.randomUUID());
     return tx.paymentTransaction.create({
       data: {
         userId: opts.userId, provider: 'paystack', providerRef: reference, amount, status: 'pending', idempotencyKey: reference,
-        metadata: { purpose: opts.purpose, kind: 'payout', bankName: opts.bank.name, accountLast4: last4, accountName: opts.bank.accountName, actorId: opts.actorId ?? null },
+        metadata: { purpose: opts.purpose, kind: 'payout', bankName: opts.bank.name, accountLast4: last4, accountName: opts.bank.accountName, actorId: opts.actorId ?? null, fee },
       },
     });
   });
@@ -141,11 +145,11 @@ export async function payoutFromWallet(opts: { userId: string; amount: number; b
     });
     logger.info({ userId: opts.userId, reference, amount, purpose: opts.purpose, status: transfer.status }, 'Payout sent to Paystack');
     checkPayoutBalanceSoon();
-    return { reference, amount, status: transfer.status === 'success' ? 'success' as const : 'pending' as const, bank: `${opts.bank.name} ••${last4}` };
+    return { reference, amount, fee, status: transfer.status === 'success' ? 'success' as const : 'pending' as const, bank: `${opts.bank.name} ••${last4}` };
   } catch (error) {
     const message = (error as Error).message.replace(/^Paystack error:\s*/, '');
     await prisma.$transaction(async (tx) => {
-      await creditBack(tx, opts.userId, amount, reference);
+      await creditBack(tx, opts.userId, amount, reference, fee);
       await tx.paymentTransaction.update({ where: { id: txn.id }, data: { status: 'failed', metadata: { ...(txn.metadata as object), error: message.slice(0, 300) } } });
     });
     logger.warn({ userId: opts.userId, reference, error: message }, 'Payout refused; wallet restored');
@@ -180,7 +184,7 @@ export async function handleTransferEvent(event: string, data: { reference?: str
       data: { status: event === 'transfer.reversed' ? 'reversed' : 'failed', reconciledAt: new Date() },
     });
     if (claimed.count === 0) return false;
-    await creditBack(tx, txn.userId, amount, data.reference!);
+    await creditBack(tx, txn.userId, amount, data.reference!, Number(meta.fee) || 0);
     await tx.auditLog.create({
       data: {
         userId: (meta.actorId as string) ?? txn.userId, action: 'payout_failed', resource: 'payment_transaction', resourceId: txn.id,

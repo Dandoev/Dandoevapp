@@ -6,6 +6,7 @@ import { Select } from '../components/Select';
 import { font, useTheme } from '../theme';
 import { useNav } from '../navigation';
 import { api } from '../lib/api';
+import { useFee } from '../lib/useFee';
 import { useAccount } from '../lib/account';
 import { dayMonthYear, naira, time } from '../lib/format';
 
@@ -59,6 +60,9 @@ export default function WithdrawScreen() {
   const available = ready?.available ?? 0;
   const bankOk = useOther ? !!(bank && name) : !!ready?.savedBank;
   const canSend = !!ready && !ready.blocked && amount >= ready.min && amount <= available && bankOk && !busy;
+  // Transaction charge: taken from the wallet on top, or out of the amount when the wallet can't cover both.
+  const fee = useFee('payout', amount);
+  const feeOnTop = fee !== null && amount + fee <= available;
 
   const send = () => {
     const to = useOther ? `${bank!.name} ••${number.slice(-4)} (${name})` : `${ready!.savedBank!.bankName} ••${ready!.savedBank!.accountLast4}`;
@@ -129,6 +133,11 @@ export default function WithdrawScreen() {
                 <T v="caption" style={{ marginTop: 6, color: amount > available ? c.crit : undefined }}>
                   {amount > available ? 'More than you can withdraw' : `Available: ${naira(available)}`}{ready?.bonus ? ` · ${naira(ready.bonus)} bonus pays instalments only` : ''}
                 </T>
+                {fee && amount <= available ? (
+                  <T v="caption" style={{ marginTop: 4 }}>
+                    {feeOnTop ? `Transaction charge ${naira(fee)}, taken from your wallet. Your bank gets ${naira(amount)}.` : `Transaction charge ${naira(fee)}. Your bank gets ${naira(amount - fee)}.`}
+                  </T>
+                ) : null}
               </View>
               <View style={{ flexDirection: 'row', gap: 8, paddingVertical: 18, justifyContent: 'center' }}>
                 {available >= info.min ? <Pill label="All of it" selected={amount === Math.floor(available)} onPress={() => setAmountText(String(Math.floor(available)))} /> : null}

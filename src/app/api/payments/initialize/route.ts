@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { getSetting } from '@/lib/integration-settings';
 import { withAuth, withValidation, withIdempotency, type ApiContext } from '@/lib/api-handler';
 import { initializePaymentSchema, type InitializePaymentInput } from '@/lib/schemas';
+import { feeFor } from '@/lib/fees';
 import prisma from '@/lib/prisma';
 import logger from '@/lib/logger';
 
@@ -48,6 +49,13 @@ export const POST = withAuth(
             payFor = repaymentId;
           }
 
+          // Wallet top-up by card (incl. "Pay now"): the customer pays the transaction charge on top,
+          // and the wallet gets the full amount they asked for.
+          const isTopUp = targetOrderIds.length === 0 && (!!payFor || (metadata as Record<string, unknown> | undefined)?.purpose === 'wallet_topup');
+          const fee = isTopUp ? (await feeFor('card', amount)).charge : 0;
+          const walletAmount = amount;
+          if (fee > 0) amount = amount + fee;
+
           // ---- Create local transaction record ----
           const transaction = await prisma.paymentTransaction.create({
             data: {
@@ -64,6 +72,7 @@ export const POST = withAuth(
                 ...(metadata as object || {}),
                 ...(targetOrderIds.length > 0 ? { orderIds: targetOrderIds } : {}),
                 ...(payFor ? { purpose: 'wallet_topup', payFor } : {}),
+                ...(isTopUp ? { walletAmount, fee } : {}),
               },
             },
           });
@@ -128,6 +137,7 @@ export const POST = withAuth(
               accessCode: paystackData.data.access_code,
               reference: paystackData.data.reference,
               transactionId: transaction.id,
+              ...(isTopUp ? { walletAmount, fee, total: amount } : {}),
             },
           });
         } catch (error) {

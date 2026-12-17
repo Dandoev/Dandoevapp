@@ -6,6 +6,7 @@ import { formatNaira } from '@/lib/utils';
 import { EXPENSE_CATEGORIES } from '@/lib/expense-categories';
 import { CustomerCreditsPanel } from './CustomerCredits';
 import PaystackBalanceCard from './PaystackBalanceCard';
+import TransactionFeesCard from './TransactionFeesCard';
 
 type Payer = { name: string | null; bank: string | null; account: string | null; narration: string | null; method: string };
 type Data = {
@@ -90,6 +91,7 @@ export default function MoneyPanel({ onOpenWallet }: { onOpenWallet: (userId: st
     return (
         <div className="animate-fade-in">
             <PaystackBalanceCard />
+            <TransactionFeesCard />
             <div className="flex items-end" style={{ gap: '0.75rem', flexWrap: 'wrap', marginBottom: '1.25rem' }}>
                 <label style={{ display: 'flex', flexDirection: 'column', gap: 4 }}><span className="form-label">From</span><input className="form-input" type="date" value={from} onChange={(e) => setFrom(e.target.value)} /></label>
                 <label style={{ display: 'flex', flexDirection: 'column', gap: 4 }}><span className="form-label">To</span><input className="form-input" type="date" value={to} onChange={(e) => setTo(e.target.value)} /></label>

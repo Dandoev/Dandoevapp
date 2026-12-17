@@ -4,9 +4,12 @@
 // Used by both the webhook worker and /api/payments/verify, so a payment is
 // applied whichever arrives first, and never twice.
 // ============================================================
+import crypto from 'crypto';
 import prisma from './prisma';
 import logger from './logger';
 import { creditLockedSavings, creditMainWallet } from './wallet';
+import { postLedgerEntries } from './ledger';
+import { feeFor } from './fees';
 import { savingsPerRepayment } from './loan-engine';
 import { naira, Notice, pushNotices, saveNotice } from './customer-notice';
 import type { TxClient } from './prisma-types';
@@ -80,8 +83,12 @@ export async function settleSuccessfulCharge(charge: PaystackCharge): Promise<Se
     }
 
     if (meta.purpose === 'wallet_topup') {
-      await creditMainWallet(tx, transaction.userId, amount, transaction.id, 'Wallet top-up (card)');
-      await saveNotice(tx, topUpNotice(transaction.userId, amount, 'card'), outbox);
+      // The customer paid the transaction charge on top: the wallet gets what they asked for.
+      const fee = Math.max(0, Math.min(Number(meta.fee) || 0, amount));
+      const toWallet = Math.round((amount - fee) * 100) / 100;
+      await creditMainWallet(tx, transaction.userId, toWallet, transaction.id, 'Wallet top-up (card)');
+      if (fee > 0) await bookTransactionCharge(tx, fee, transaction.id, 'Transaction charge: card top-up');
+      await saveNotice(tx, topUpNotice(transaction.userId, toWallet, 'card', fee), outbox);
       log.info({ amount }, 'Wallet topped up');
       return { applied: true, kind: 'wallet_topup' } as SettleResult;
     }
@@ -250,8 +257,13 @@ async function settleDedicatedTransfer(charge: PaystackCharge, amount: number): 
         metadata: { purpose: 'wallet_topup', channel: 'bank_transfer', ...payerFromCharge(charge) },
       },
     });
-    await creditMainWallet(tx, user.id, amount, record.id, 'Wallet top-up (bank transfer)');
-    await saveNotice(tx, topUpNotice(user.id, amount, 'bank transfer'), outbox);
+    // Transaction charge comes off what arrived; the wallet gets the rest.
+    const fee = Math.min((await feeFor('transfer_in', amount)).charge, amount);
+    const toWallet = Math.round((amount - fee) * 100) / 100;
+    await tx.paymentTransaction.update({ where: { id: record.id }, data: { metadata: { purpose: 'wallet_topup', channel: 'bank_transfer', ...payerFromCharge(charge), fee, walletAmount: toWallet } } });
+    await creditMainWallet(tx, user.id, toWallet, record.id, 'Wallet top-up (bank transfer)');
+    if (fee > 0) await bookTransactionCharge(tx, fee, record.id, 'Transaction charge: bank transfer top-up');
+    await saveNotice(tx, topUpNotice(user.id, toWallet, 'bank transfer', fee), outbox);
     return { applied: true, kind: 'transfer' } as SettleResult;
   });
 
@@ -261,6 +273,14 @@ async function settleDedicatedTransfer(charge: PaystackCharge, amount: number): 
 }
 
 /** "Money received" — shown in Activity and pushed to the phone when money lands in the wallet. */
-function topUpNotice(userId: string, amount: number, via: string): Notice {
-  return { userId, type: 'wallet_topup', title: 'Money received', message: `${naira(amount)} by ${via} was added to your wallet.` };
+function topUpNotice(userId: string, amount: number, via: string, fee = 0): Notice {
+  return { userId, type: 'wallet_topup', title: 'Money received', message: `${naira(amount)} by ${via} was added to your wallet.${fee > 0 ? ` Transaction charge: ${naira(fee)}.` : ''}` };
+}
+
+/** DandoEV's transaction charge: kept from money that came in through Paystack. */
+async function bookTransactionCharge(tx: TxClient, fee: number, reference: string, details: string) {
+  await postLedgerEntries(tx, [
+    { account: 'platform_cash:paystack', debit: fee, credit: 0, reference, details },
+    { account: 'revenue:transaction_fees', debit: 0, credit: fee, reference, details },
+  ], crypto.randomUUID());
 }

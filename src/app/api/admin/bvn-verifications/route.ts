@@ -16,8 +16,13 @@ export const GET = withRoles(REVIEWER_ROLES, async (req: NextRequest, ctx: ApiCo
   const status = STATUSES.includes(param as BvnVerificationStatus) ? (param as BvnVerificationStatus) : 'review';
 
   try {
-    const items = await prisma.bvnVerification.findMany({
-      where: { status },
+    // "review" also lists watch-listed BVNs the app refused, not yet decided by staff (one per
+    // customer, the latest), so they can be approved here (whitelisted) or rejected.
+    const where = status === 'review'
+      ? { OR: [{ status: 'review' as const }, { status: 'failed' as const, watchListed: true, reviewedAt: null, user: { bvnVerified: false } }] }
+      : { status };
+    const found = await prisma.bvnVerification.findMany({
+      where,
       orderBy: { completedAt: 'desc' },
       take: 100,
       select: {
@@ -34,6 +39,13 @@ export const GET = withRoles(REVIEWER_ROLES, async (req: NextRequest, ctx: ApiCo
         completedAt: true,
         user: { select: { id: true, firstName: true, lastName: true, email: true, dateOfBirth: true } },
       },
+    });
+    const seen = new Set<string>();
+    const items = found.filter((v) => {
+      if (v.status !== 'failed') return true;
+      if (seen.has(v.user.id)) return false;
+      seen.add(v.user.id);
+      return true;
     });
     return NextResponse.json({ success: true, data: items });
   } catch (error: any) {

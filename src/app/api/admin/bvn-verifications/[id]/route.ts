@@ -28,7 +28,9 @@ export const PATCH = withRoles(
     try {
       const v = await prisma.bvnVerification.findUnique({ where: { id } });
       if (!v) return NextResponse.json({ error: 'Verification not found' }, { status: 404 });
-      if (v.status !== 'review') {
+      // A watch-listed BVN the app refused can also be decided here (approving = whitelisting it).
+      const refusedWatchListed = v.status === 'failed' && v.watchListed && !v.reviewedAt;
+      if (v.status !== 'review' && !refusedWatchListed) {
         return NextResponse.json({ error: `This verification is ${v.status}, not awaiting review.` }, { status: 409 });
       }
       const plainBvn = (() => { try { return decryptField(v.bvnEncrypted); } catch { return null; } })();
@@ -41,6 +43,7 @@ export const PATCH = withRoles(
           where: { id },
           data: {
             status: action === 'approve' ? 'verified' : 'failed',
+            ...(action === 'approve' && refusedWatchListed ? { failureReason: [v.failureReason, `Approved by staff despite the watch-list${notes ? `: ${notes}` : ''}`].filter(Boolean).join('; ') } : {}),
             reviewedBy: ctx.user.sub,
             reviewedAt: new Date(),
             ...(action === 'reject' ? { failureReason: [v.failureReason, notes && `Rejected: ${notes}`].filter(Boolean).join('; ') } : {}),
@@ -50,7 +53,7 @@ export const PATCH = withRoles(
         await tx.user.update({
           where: { id: v.userId },
           data: action === 'approve'
-            ? { bvnVerified: true, bvnVerifiedAt: new Date(), ...(plainBvn ? { bvnHash: identityHash('bvn', plainBvn) } : {}) }
+            ? { bvn: v.bvnEncrypted, bvnVerified: true, bvnVerifiedAt: new Date(), ...(plainBvn ? { bvnHash: identityHash('bvn', plainBvn) } : {}) }
             : { bvnVerified: false, bvn: null, bvnHash: null },
         });
 
@@ -68,7 +71,7 @@ export const PATCH = withRoles(
             action: action === 'approve' ? 'bvn_review_approved' : 'bvn_review_rejected',
             resource: 'bvn_verification',
             resourceId: id,
-            details: `BVN ending ${v.bvnLast4} for user ${v.userId} ${action === 'approve' ? 'approved' : 'rejected'} after review. ${notes || ''}`.trim(),
+            details: `BVN ending ${v.bvnLast4} for user ${v.userId} ${action === 'approve' ? 'approved' : 'rejected'} after review${refusedWatchListed ? ' (it is watch-listed; approving whitelists it for DandoEV)' : ''}. ${notes || ''}`.trim(),
           },
         });
       });

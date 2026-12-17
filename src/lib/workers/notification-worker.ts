@@ -40,8 +40,12 @@ export async function processNotificationJob(job: Job) {
       throw new Error(`User ${userId} not found`);
     }
 
-    // 2. Dispatch to channels
+    // 2. Dispatch to channels. Each one on its own: a failing channel (e.g. email while the
+    // sending domain isn't verified) must not stop the others or the in-app entry, and the job
+    // isn't retried, since a retry would send the channels that worked again.
+    const failed: string[] = [];
     for (const channel of channels) {
+      try {
       switch (channel) {
         case 'email':
           await sendEmail(user.email, title, message);
@@ -65,7 +69,12 @@ export async function processNotificationJob(job: Job) {
         default:
           logger.warn({ channel }, 'Unsupported notification channel');
       }
+      } catch (err) {
+        failed.push(channel);
+        logger.warn({ jobId: job.id, userId, type, channel, error: (err as Error)?.message }, 'Notification channel failed; carrying on with the others');
+      }
     }
+    if (failed.length) logger.warn({ jobId: job.id, userId, type, failed }, 'Notification sent with some channels failing');
 
     // 3. Save to in-app Notification table (unless the caller already did)
     if (inApp) await prisma.notification.create({

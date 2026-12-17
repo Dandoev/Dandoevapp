@@ -3,6 +3,7 @@ import { withAuth, withIdempotency, withValidation, type ApiContext } from '@/li
 import { createLoanSchema, type CreateLoanInput } from '@/lib/schemas';
 import prisma from '@/lib/prisma';
 import { getPickups } from '@/lib/pickup';
+import { savingsInPayments } from '@/lib/loan-engine';
 import { getKycProgress } from '@/lib/kyc-levels';
 import logger from '@/lib/logger';
 import { type TxClient } from '@/lib/prisma-types';
@@ -79,7 +80,10 @@ export const GET = withAuth(
       // When approved riders come to pick up their bike.
       const pickups = await getPickups(loans.filter((l: { status: string; disbursedAt: Date | null }) => l.status === 'approved' && !l.disbursedAt).map((l: { id: string }) => l.id));
       // Amounts are stored in kobo as BigInt, which JSON can't carry: send staff the naira view.
-      const data = loans.map(({ creditChecks, ...loan }: any) =>
+      // The savings included in each payment (plans approved since riders pay them), so the app's
+      // "repaid so far" can leave them out.
+      const savingsIn = await savingsInPayments(prisma, loans.map((l: { id: string }) => l.id));
+      const data = loans.map((l: any) => ({ ...l, savingsInPayment: savingsIn.get(l.id) ?? 0 })).map(({ creditChecks, ...loan }: any) =>
         isAdmin
           ? {
               ...loan,

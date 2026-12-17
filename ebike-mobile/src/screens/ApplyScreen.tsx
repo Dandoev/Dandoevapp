@@ -14,7 +14,7 @@ import { isKycDone, nextScreenFor } from '../lib/kycLimits';
 import type { KycProgress, Me } from '../lib/types';
 import { captureLocationOnce } from '../lib/location';
 import { InsuranceRow } from '../components/InsuranceRow';
-import { BNPL, allowedFrequencies, everyLabel, frequencyTitle, perLabel, quotePlan, quoteSavingsPlan, restDayNote, recommendedTenure, usableFrequency, type SavingsSelection, useLoanTerms } from '../lib/bnpl';
+import { BNPL, allowedFrequencies, everyLabel, frequencyTitle, perLabel, quotePlan, quoteSavingsPlan, restDayNote, recommendedTenure, usableFrequency, type SavingsSelection, useLoanTerms, compulsorySavingsPerPayment } from '../lib/bnpl';
 import { chosenPlan, choosePlan, takeReadyForReview, type ChosenPlan } from '../lib/applyFlow';
 import { kycFrequency, kycTenure } from '../lib/kycBike';
 import { SavingsPlanSheet } from '../components/SavingsPlanSheet';
@@ -330,7 +330,7 @@ function Review({ bike, quote, sq, onSavings, price, tenure, frequency, savingsR
         />
         <Hairline />
         <Row label="Total repayable" value={naira(quote.totalRepayable)} bold />
-        <T v="caption" style={{ marginTop: 4, marginBottom: 8 }}>{quote.numberOfInstallments} payments of {naira(quote.installmentAmount)} {everyLabel(frequency)}{restDayNote(frequency) ? ` (${restDayNote(frequency)})` : ''} · first payment on the day you receive your bike</T>
+        <T v="caption" style={{ marginTop: 4, marginBottom: 8 }}>{quote.numberOfInstallments} payments of {naira(quote.installmentAmount + compulsorySavingsPerPayment(frequency))} {everyLabel(frequency)}{restDayNote(frequency) ? ` (${restDayNote(frequency)})` : ''}{compulsorySavingsPerPayment(frequency) > 0 ? `, including ${naira(compulsorySavingsPerPayment(frequency))} savings paid back when the plan ends` : ''} · first payment on the day you receive your bike</T>
       </Card>
       <Card onPress={onSavings} style={{ marginTop: 12, padding: 16, flexDirection: 'row', alignItems: 'center', gap: 12, borderWidth: 1, borderColor: sq.type !== 'none' ? c.brandOnSurface : c.line }}>
         <View style={{ width: 40, height: 40, borderRadius: 12, backgroundColor: c.tint, alignItems: 'center', justifyContent: 'center' }}>

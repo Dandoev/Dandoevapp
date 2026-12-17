@@ -9,7 +9,7 @@ import { SavingsPlanSheet } from '../components/SavingsPlanSheet';
 import { font, useTheme } from '../theme';
 import { useNav, useParams } from '../navigation';
 import { InsuranceRow } from '../components/InsuranceRow';
-import { BNPL, everyLabel, quotePlan, quoteSavingsPlan, recommendedTenure, usableFrequency, type SavingsSelection, useLoanTerms } from '../lib/bnpl';
+import { BNPL, everyLabel, quotePlan, quoteSavingsPlan, recommendedTenure, usableFrequency, type SavingsSelection, useLoanTerms, compulsorySavingsPerPayment } from '../lib/bnpl';
 import { kycFrequency, kycTenure } from '../lib/kycBike';
 const pickedFrequency = () => usableFrequency(kycFrequency());
 import { naira } from '../lib/format';
@@ -80,8 +80,9 @@ export default function PlanPickerScreen() {
 
         <View style={{ alignItems: 'center', marginTop: 26 }}>
           <T v="caption">You'll pay</T>
-          <T v="amount" style={{ marginTop: 2 }}>{naira(q.installmentAmount)}</T>
+          <T v="amount" style={{ marginTop: 2 }}>{naira(q.installmentAmount + compulsorySavingsPerPayment(pickedFrequency()))}</T>
           <T v="caption">{everyLabel(pickedFrequency())} · {q.numberOfInstallments} payments</T>
+          {compulsorySavingsPerPayment(pickedFrequency()) > 0 ? <T v="caption">Includes {naira(compulsorySavingsPerPayment(pickedFrequency()))} savings, paid back when the plan ends</T> : null}
           <T v="caption" style={{ marginTop: 4 }}>First payment on the day you receive your bike</T>
         </View>
 

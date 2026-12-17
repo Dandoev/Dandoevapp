@@ -43,7 +43,9 @@ export function summarise(dashboard: any, loans: Loan[], orders: Order[], saving
   const nextDue = reps.find(r => UNPAID.includes(r.status)) ?? null;
   const daysLate = nextDue ? Math.max(0, -daysFromToday(nextDue.dueDate)) : 0;
   const isOverdue = !!nextDue && (nextDue.status === 'overdue' || nextDue.status === 'failed' || daysLate > 0);
-  const amountPaid = reps.reduce((s, r) => s + Number(r.amountPaid || 0), 0);
+  // Newer plans: each payment includes the rider's savings, which aren't paid towards the bike.
+  const savingsEach = Number((loan as { savingsInPayment?: number } | null)?.savingsInPayment ?? 0);
+  const amountPaid = reps.reduce((s, r) => s + Number(r.amountPaid || 0), 0) - savingsEach * reps.filter(r => r.status === 'paid').length;
   const totalRepayable = Number(loan?.totalRepayable ?? 0);
   const notifications: Notification[] = dashboard?.notifications ?? [];
 

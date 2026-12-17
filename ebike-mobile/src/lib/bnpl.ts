@@ -348,6 +348,16 @@ export function quotePlan(
   };
 }
 
+/**
+ * Compulsory savings in each plan payment (Admin → Loan Settings, ₦ per day). The rider pays
+ * them with each payment and gets them back when the plan ends (locked savings).
+ */
+export function compulsorySavingsPerPayment(intervalDays?: number): number {
+  const interval = intervalDays ?? defaultFrequency();
+  const rest = restDayFor(interval);
+  return Math.round(BNPL.dailySavings * (interval === 30 ? 30 : rest !== null ? 7 / 6 : interval));
+}
+
 /** Lowest per-payment amount across tenures (without optional savings). */
 export function fromAmount(price: number, intervalDays?: number): number {
   return Math.min(...BNPL.tenureOptions.map(t => quotePlan(price, t, undefined, 0, intervalDays).installmentAmount));

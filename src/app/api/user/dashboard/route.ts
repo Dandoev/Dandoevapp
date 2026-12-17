@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { withAuth, type ApiContext } from '@/lib/api-handler';
 import prisma from '@/lib/prisma';
+import { savingsInPayments } from '@/lib/loan-engine';
 import logger from '@/lib/logger';
 import { viewableUrl } from '@/lib/storage';
 
@@ -59,9 +60,10 @@ export const GET = withAuth(async (req: NextRequest, ctx: ApiContext) => {
     // Calculate loan progress or other stats
     let loanSummary = null;
     if (activeLoan) {
-      const totalPaid = activeLoan.repayments
-        .filter(r => r.status === 'paid')
-        .reduce((sum, r) => sum + Number(r.amountPaid), 0);
+      // Savings included in each payment (newer plans) go to savings, not towards the bike.
+      const savingsEach = (await savingsInPayments(prisma, [activeLoan.id])).get(activeLoan.id) ?? 0;
+      const paidReps = activeLoan.repayments.filter(r => r.status === 'paid');
+      const totalPaid = paidReps.reduce((sum, r) => sum + Number(r.amountPaid), 0) - savingsEach * paidReps.length;
       
       loanSummary = {
         loanId: activeLoan.id,

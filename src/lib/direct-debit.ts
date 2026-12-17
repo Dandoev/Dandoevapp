@@ -144,7 +144,7 @@ export function verifyDirectDebitLink(userId: string | null, token: string | nul
  */
 export async function sendDirectDebitRequest(
   userId: string,
-  why: 'approved' | 'handover' | 'staff' | 'reminder',
+  why: 'approved' | 'handover' | 'staff' | 'reminder' | 'cancelled',
   minHours = 6,
 ): Promise<boolean> {
   if (await hasApprovedOrReadyDirectDebit(userId)) return false;
@@ -153,7 +153,9 @@ export async function sendDirectDebitRequest(
   if (why !== 'staff' && last && Date.now() - new Date(last.value).getTime() < minHours * 3600_000) return false;
 
   const link = directDebitLink(userId);
-  const lead = why === 'approved'
+  const lead = why === 'cancelled'
+    ? 'Your automatic payments from your bank have stopped. They are part of your plan agreement: please set them up again so your payments aren’t missed.'
+    : why === 'approved'
     ? 'Your plan is approved. Next, set up automatic payments from your bank. It is part of your plan agreement and is needed before we can hand over your bike.'
     : why === 'handover'
       ? 'We can’t hand over your bike until automatic payments from your bank are set up.'

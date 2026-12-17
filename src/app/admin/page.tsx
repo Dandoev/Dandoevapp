@@ -21,6 +21,7 @@ function activityMeaning(action: string, details?: string | null): string | null
     if (d.includes('name does not match')) return 'The name on the BVN record doesn’t match the name on the account. Check for spelling or order differences under Compliance → BVN checks.';
     if (d.includes('date of birth does not match')) return 'The date of birth on the BVN record differs from the one the customer gave.';
     if (action === 'nin_name_mismatch') return 'The name on the NIN record doesn’t match the account name. Review it under Compliance.';
+    if (action === 'direct_debit_cancelled') return 'The customer’s direct debit stopped working: usually they cancelled it through their bank. Their payments now come only from their wallet or card. They were sent the link to set it up again; follow up if they don’t.';
     if (action === 'payout_failed') return 'A payout to the customer didn’t go through; the money went back to their wallet. If it says the balance is too low, top up Paystack (Money in & out).';
     if (action === 'rider_verification_failed') return 'The rider’s delivery-company check failed. See Rider Verification for the reason.';
     return null;

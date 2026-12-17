@@ -5,7 +5,11 @@ import logger from '@/lib/logger';
 
 export const dynamic = 'force-dynamic';
 
-const page = (req: NextRequest, query: string) => NextResponse.redirect(new URL(`/direct-debit?${query}`, req.nextUrl.origin), 302);
+// The public site address (behind nginx, req.nextUrl.origin is the internal localhost:3000).
+const page = (req: NextRequest, query: string) => {
+  const base = (process.env.NEXT_PUBLIC_APP_URL || req.nextUrl.origin).replace(/\/+$/, '');
+  return NextResponse.redirect(`${base}/direct-debit?${query}`, 302);
+};
 
 /**
  * GET /api/direct-debit/start?u=<userId>&t=<exp>.<sig>

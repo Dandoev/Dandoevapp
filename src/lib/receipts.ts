@@ -203,6 +203,13 @@ export async function issueReceipt(input: {
       if (!progress.kycVerified) {
         throw new ReceiptError('The customer has not completed full KYC verification (selfie, NIN, BVN, and proof of address) yet.', 412);
       }
+      const { assertDirectDebitForHandover, DirectDebitError } = await import('./direct-debit');
+      try {
+        await assertDirectDebitForHandover(loan.userId, 'staff');
+      } catch (e) {
+        if (e instanceof DirectDebitError) throw new ReceiptError(e.message, e.status);
+        throw e;
+      }
     }
   }
 

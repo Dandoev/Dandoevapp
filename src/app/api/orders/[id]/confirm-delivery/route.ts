@@ -5,6 +5,7 @@ import { capturedLocationSchema } from '@/lib/location';
 import prisma from '@/lib/prisma';
 import logger from '@/lib/logger';
 import { startRepayments, notifyPlanStarted, PLAN_START_TX } from '@/lib/plan-start';
+import { assertDirectDebitForHandover, DirectDebitError } from '@/lib/direct-debit';
 
 const confirmDeliverySchema = z.object({
   location: capturedLocationSchema.optional(),
@@ -37,6 +38,16 @@ export const POST = withAuth(
       }
       if (order.status !== 'shipped') {
         return NextResponse.json({ error: 'This order has not been shipped yet.' }, { status: 409 });
+      }
+
+      // A plan bike: the rider must have approved their direct debit first (Admin → Loan Settings).
+      if (order.loanId) {
+        try {
+          await assertDirectDebitForHandover(order.userId, 'rider');
+        } catch (e) {
+          if (e instanceof DirectDebitError) return NextResponse.json({ error: e.message }, { status: e.status });
+          throw e;
+        }
       }
 
       const started = await prisma.$transaction(async (tx) => {

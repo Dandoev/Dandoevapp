@@ -9,6 +9,13 @@ import { DEFAULT_SAVINGS_PLANS, savingsPlanSettingsSchema, type SavingsPlanSetti
 const SAVINGS_PLANS_CONFIG_KEY = 'savings_plan_settings';
 const INSURANCE_CONFIG_KEY = 'insurance_percent';
 const INSURANCE_COVER_KEY = 'insurance_cover';
+/** Same key as lib/direct-debit.ts (read here directly to keep this module's imports small). */
+const REQUIRE_DIRECT_DEBIT_KEY = 'direct_debit_required';
+
+async function getRequireDirectDebit(): Promise<boolean> {
+  const row = await prisma.systemConfig.findUnique({ where: { key: REQUIRE_DIRECT_DEBIT_KEY } }).catch(() => null);
+  return row?.value !== 'false';
+}
 const OUTRIGHT_CHARGES_KEY = 'outright_charges';
 const PAYMENT_FREQUENCIES_KEY = 'payment_frequencies';
 const DAILY_REST_DAY_KEY = 'daily_rest_day';
@@ -132,7 +139,7 @@ async function getSavingsPlansFromConfig(): Promise<SavingsPlanSettings> {
 export async function getLoanTerms(): Promise<LoanTerms & { updatedAt: string | null }> {
   if (cache && Date.now() - cache.at < CACHE_MS) return { ...cache.terms, updatedAt: null };
   try {
-    const [row, savingsPlans, insurancePercent, outright, paymentFrequencies, dailyRestDay, insuranceCover] = await Promise.all([
+    const [row, savingsPlans, insurancePercent, outright, paymentFrequencies, dailyRestDay, insuranceCover, requireDirectDebit] = await Promise.all([
       prisma.loanSettings.findUnique({ where: { id: 'default' } }),
       getSavingsPlansFromConfig(),
       getInsurancePercent(),
@@ -140,9 +147,10 @@ export async function getLoanTerms(): Promise<LoanTerms & { updatedAt: string | 
       getPaymentFrequencies(),
       getDailyRestDay(),
       getInsuranceCover(),
+      getRequireDirectDebit(),
     ]);
     const base = row ? fromRow(row) : DEFAULT_LOAN_TERMS;
-    const terms: LoanTerms = { ...base, insurancePercent, insuranceCover, savingsPlans, ...outright, paymentFrequencies, dailyRestDay };
+    const terms: LoanTerms = { ...base, insurancePercent, insuranceCover, requireDirectDebit, savingsPlans, ...outright, paymentFrequencies, dailyRestDay };
     cache = { at: Date.now(), terms };
     return { ...terms, updatedAt: row?.updatedAt.toISOString() ?? null };
   } catch {
@@ -161,6 +169,7 @@ export const loanTermsSchema = z
     healthInsuranceFee: money(1_000_000),
     insurancePercent: z.number().min(0).max(50).optional(),
     insuranceCover: z.array(z.string().trim().min(1).max(200)).max(12).optional(),
+    requireDirectDebit: z.boolean().optional(),
     outrightInsurance: z.boolean().optional(),
     outrightProcessingFee: z.boolean().optional(),
     paymentFrequencies: z.array(z.number().int().refine((d) => (CUSTOMER_FREQUENCIES as readonly number[]).includes(d))).min(1, 'Keep at least one way to pay switched on.').optional(),
@@ -196,7 +205,7 @@ export const loanTermsSchema = z
   .refine((t) => t.minLoanAmount <= t.maxLoanAmount, { message: 'The minimum loan must not be more than the maximum.', path: ['minLoanAmount'] });
 
 export async function saveLoanTerms(input: z.infer<typeof loanTermsSchema>, adminId: string): Promise<LoanTerms> {
-  const { savingsPlans, insurancePercent, insuranceCover, outrightInsurance, outrightProcessingFee, paymentFrequencies, dailyRestDay, ...rest } = input;
+  const { savingsPlans, insurancePercent, insuranceCover, requireDirectDebit, outrightInsurance, outrightProcessingFee, paymentFrequencies, dailyRestDay, ...rest } = input;
   const data = {
     ...rest,
     // A weekday only applies to weekly and fortnightly plans.
@@ -220,6 +229,10 @@ export async function saveLoanTerms(input: z.infer<typeof loanTermsSchema>, admi
       update: { value: String(insurancePercent) },
     });
   }
+  if (requireDirectDebit != null) {
+    const value = requireDirectDebit ? 'true' : 'false';
+    await prisma.systemConfig.upsert({ where: { key: REQUIRE_DIRECT_DEBIT_KEY }, create: { key: REQUIRE_DIRECT_DEBIT_KEY, value }, update: { value } });
+  }
   if (insuranceCover) {
     const value = JSON.stringify(insuranceCover);
     await prisma.systemConfig.upsert({ where: { key: INSURANCE_COVER_KEY }, create: { key: INSURANCE_COVER_KEY, value }, update: { value } });
@@ -242,7 +255,7 @@ export async function saveLoanTerms(input: z.infer<typeof loanTermsSchema>, admi
   }
   const latestPlans = savingsPlans ?? (await getSavingsPlansFromConfig());
   cache = null;
-  return { ...fromRow(row), insurancePercent: insurancePercent ?? (await getInsurancePercent()), insuranceCover: insuranceCover ?? (await getInsuranceCover()), savingsPlans: latestPlans, ...(await getOutrightCharges()), paymentFrequencies: await getPaymentFrequencies(), dailyRestDay: await getDailyRestDay() };
+  return { ...fromRow(row), insurancePercent: insurancePercent ?? (await getInsurancePercent()), insuranceCover: insuranceCover ?? (await getInsuranceCover()), requireDirectDebit: requireDirectDebit ?? (await getRequireDirectDebit()), savingsPlans: latestPlans, ...(await getOutrightCharges()), paymentFrequencies: await getPaymentFrequencies(), dailyRestDay: await getDailyRestDay() };
 }
 
 /** The terms copied onto a new loan. The insurance is saved as the ₦ amount for this bike's price. */

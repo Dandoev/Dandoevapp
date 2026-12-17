@@ -182,6 +182,15 @@ export const PATCH = withRoles(
           channels: ['email', 'push'],
         });
 
+        // ---- Direct debit: part of the plan agreement, needed before handover ----
+        // The rider gets the link to approve it now, so it's done well before pickup.
+        if (action === 'approve') {
+          const { directDebitRequired, sendDirectDebitRequest } = await import('@/lib/direct-debit');
+          if (await directDebitRequired()) {
+            await sendDirectDebitRequest(loan.userId, 'approved').catch((error: any) => log.warn({ error: error.message, loanId: id }, 'Could not send the direct-debit link'));
+          }
+        }
+
         log.info({ loanId: id, action, by: ctx.user.sub }, `Loan ${action}ed`);
 
         // ---- Invoice (DEV-INV-…): filled in from the application and the bike allocated ----

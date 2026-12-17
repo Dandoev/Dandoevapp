@@ -15,9 +15,18 @@ export default function DirectDebitPage() {
     const [busy, setBusy] = useState(false);
     const [error, setError] = useState<string | null>(null);
     const [returnedSignedOut, setReturnedSignedOut] = useState(false);
+    const [linkProblem, setLinkProblem] = useState<string | null>(null);
 
     useEffect(() => {
-        const returned = new URLSearchParams(window.location.search).has('done');
+        // From the link we text riders (/api/direct-debit/start) when it can't go on to Mono.
+        const q = new URLSearchParams(window.location.search);
+        if (q.has('expired') || q.has('error')) {
+            setLinkProblem(q.has('expired')
+                ? 'This link has expired. Open the DandoEV app → Payments → "Pay automatically from your bank", or ask us to send a new link.'
+                : 'We couldn’t open the direct-debit page just now. Please try the link again in a few minutes, or use the DandoEV app → Payments.');
+            return;
+        }
+        const returned = q.has('done');
         if (returned) window.history.replaceState(null, '', '/direct-debit');
         let tries = 0;
         let stop = false;
@@ -77,7 +86,9 @@ export default function DirectDebitPage() {
                         </div>
                     )}
 
-                    {!state && !error && !returnedSignedOut && <p style={{ color: 'var(--gray-500)' }}>Loading…</p>}
+                    {linkProblem && <div className="alert alert-warning">{linkProblem}</div>}
+
+                    {!state && !error && !returnedSignedOut && !linkProblem && <p style={{ color: 'var(--gray-500)' }}>Loading…</p>}
 
                     {state && !state.enabled && <p style={{ color: 'var(--gray-600)' }}>Direct debit isn&apos;t available yet. Your payments will be taken from your wallet or card.</p>}
 

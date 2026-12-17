@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { withRoles, type ApiContext } from '@/lib/api-handler';
 import { startRepaymentsNow } from '@/lib/plan-start';
+import { assertDirectDebitForHandover, DirectDebitError } from '@/lib/direct-debit';
 import { recordStaffOnlyHandover } from '@/lib/handover';
 import prisma from '@/lib/prisma';
 import logger from '@/lib/logger';
@@ -13,11 +14,18 @@ import logger from '@/lib/logger';
 export const POST = withRoles(['super_admin', 'finance_admin', 'operations_admin'], async (_req: NextRequest, ctx: ApiContext) => {
   const { id } = await ctx.params;
   try {
-    const loan = await prisma.loan.findUnique({ where: { id }, select: { status: true, disbursedAt: true } });
+    const loan = await prisma.loan.findUnique({ where: { id }, select: { status: true, disbursedAt: true, userId: true } });
     if (!loan) return NextResponse.json({ error: 'Loan not found' }, { status: 404 });
     if (loan.disbursedAt) return NextResponse.json({ error: 'Repayments on this plan have already started.' }, { status: 409 });
     if (loan.status !== 'approved' && loan.status !== 'active') {
       return NextResponse.json({ error: 'Only an approved plan can start.' }, { status: 409 });
+    }
+
+    try {
+      await assertDirectDebitForHandover(loan.userId, 'staff');
+    } catch (e) {
+      if (e instanceof DirectDebitError) return NextResponse.json({ error: e.message }, { status: e.status });
+      throw e;
     }
 
     const started = await startRepaymentsNow(id);

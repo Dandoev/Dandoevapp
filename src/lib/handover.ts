@@ -105,9 +105,21 @@ function assertReady(l: HandoverLoan | null): asserts l is HandoverLoan {
 }
 
 /** Staff: make a new handover code (replaces any open one). */
+/** The plan's rule: no handover until the rider has approved a direct debit (Admin → Loan Settings). */
+async function requireDirectDebit(userId: string, audience: 'staff' | 'rider') {
+  const { assertDirectDebitForHandover, DirectDebitError } = await import('./direct-debit');
+  try {
+    await assertDirectDebitForHandover(userId, audience);
+  } catch (e) {
+    if (e instanceof DirectDebitError) throw new HandoverError(e.message, e.status);
+    throw e;
+  }
+}
+
 export async function createHandoverCode(loanId: string, staffId: string) {
   const loan = await loadLoan(loanId);
   assertReady(loan);
+  await requireDirectDebit(loan.userId, 'staff');
   if (!loan.chassisNumber) throw new HandoverError('Record the bike’s chassis number first (approve with the bike’s numbers).', 409);
 
   const staff = await prisma.user.findUnique({ where: { id: staffId }, select: { firstName: true, lastName: true, email: true } });
@@ -210,6 +222,7 @@ export async function confirmHandover(
   location?: { latitude: number; longitude: number; accuracy?: number | null },
 ) {
   const { loan, open, method } = await match(userId, input);
+  await requireDirectDebit(loan.userId, 'rider');
   const confirmedAt = new Date();
   const started = await prisma.$transaction(async (tx) => {
     // Single use: whoever deletes the open code first goes on.

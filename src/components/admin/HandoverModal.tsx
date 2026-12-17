@@ -1,6 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useRef, useState } from 'react';
+import DirectDebitStatus from './DirectDebitStatus';
 import QRCode from 'qrcode';
 
 type Details = {
@@ -185,6 +186,8 @@ h1{font-size:22px;margin:0 0 4px;color:#2E3192}table{width:100%;border-collapse:
                         <div style={{ fontSize: 'var(--text-sm)', marginBottom: '0.75rem' }}>
                             <strong>{d.customer}</strong>{d.phone ? ` · ${d.phone}` : ''} · {d.bike} · ref. {d.reference}
                         </div>
+
+                        {!done && !status?.disbursedAt && <DirectDebitStatus loanId={loanId} />}
 
                         {/* 1. Pickup appointment */}
                         {!done && !status?.disbursedAt && (

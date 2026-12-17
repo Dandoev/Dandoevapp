@@ -200,6 +200,15 @@ export default function LoanSettingsPanel({ canEdit = true }: { canEdit?: boolea
                 </div>
 
                 <div className="card card-elevated" style={{ padding: '1.5rem', marginBottom: '1rem' }}>
+                    <h3 style={{ fontWeight: 700, marginBottom: '0.25rem' }}>Direct debit</h3>
+                    <p style={{ ...hint, marginBottom: '0.75rem' }}>When a plan is approved, the rider is texted a link to approve automatic payments from their bank (Mono). If their wallet is short on a payment day, the payment is taken from their bank.</p>
+                    <label style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 'var(--text-sm)', fontWeight: 600 }}>
+                        <input type="checkbox" checked={form.requireDirectDebit !== false} onChange={e => set('requireDirectDebit', e.target.checked)} />
+                        Required before handover: a plan bike can’t be handed over until the rider has approved it
+                    </label>
+                </div>
+
+                <div className="card card-elevated" style={{ padding: '1.5rem', marginBottom: '1rem' }}>
                     <h3 style={{ fontWeight: 700, marginBottom: '0.25rem' }}>Buying outright</h3>
                     <p style={{ ...hint, marginBottom: '1rem' }}>What customers who pay for the bike in full are charged on top of the bike. Hub pick-up is always free.</p>
                     <div style={{ display: 'flex', flexDirection: 'column', gap: '0.5rem', marginBottom: '1rem' }}>

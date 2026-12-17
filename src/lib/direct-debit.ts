@@ -9,7 +9,7 @@ import crypto from 'crypto';
 import prisma from './prisma';
 import logger from './logger';
 import { decryptField } from './field-encryption';
-import { initiateMandate, monoReference } from './mono-direct-debit';
+import { initiateMandate, monoPaymentReference } from './mono-direct-debit';
 import { mandateView } from './mandate-service';
 import { enqueueNotification } from './queue';
 
@@ -76,7 +76,7 @@ export async function startDirectDebit(userId: string, opts: { fromApp?: boolean
   const endDate = new Date(lastDue.getTime() + 30 * 86_400_000);
 
   const row = await prisma.debitMandate.create({
-    data: { userId, loanId: loan.id, reference: monoReference('DDM', crypto.randomUUID()), amountLimit, startDate, endDate },
+    data: { userId, loanId: loan.id, reference: monoPaymentReference('DDM'), amountLimit, startDate, endDate },
   });
 
   let bvn: string | null = null;

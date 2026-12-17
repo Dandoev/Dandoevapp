@@ -2,7 +2,7 @@ import prisma from './prisma';
 import logger from './logger';
 import { lockSavings, debitWalletForRepayment, creditLockedSavings } from './wallet';
 import { chargePaystackAuthorization } from './paystack';
-import { debitMandate, monoReference, MONO_MIN_DEBIT } from './mono-direct-debit';
+import { debitMandate, monoPaymentReference, MONO_MIN_DEBIT } from './mono-direct-debit';
 import { settleSuccessfulCharge } from './payment-settlement';
 import { savingsPerRepayment } from './loan-engine';
 import { getLoanTerms } from './loan-settings';
@@ -265,7 +265,7 @@ export async function collectRepaymentById(repayment: any) {
             })
             : null;
         if (mandate?.monoMandateId) {
-            const reference = monoReference('DDR', `${repayment.id.slice(0, 18)}${Date.now()}`);
+            const reference = monoPaymentReference('DDR');
             const txn = await prisma.paymentTransaction.create({
                 data: {
                     userId: user.id,

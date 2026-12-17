@@ -11,6 +11,7 @@
 //      events.mandates.debit.successful / failed (it may also be immediate).
 // Amounts sent to Mono are in kobo.
 // ============================================================
+import crypto from 'crypto';
 import { getMonoSecretKey } from './mono';
 import { getSetting } from './integration-settings';
 import logger from './logger';
@@ -43,6 +44,17 @@ async function call<T>(method: 'GET' | 'POST' | 'PATCH', path: string, body?: un
 /** Mono references: letters and digits only, kept short. */
 export function monoReference(prefix: string, id: string): string {
   return `${prefix}${id}`.replace(/[^A-Za-z0-9]/g, '').slice(0, 40);
+}
+
+/**
+ * A fresh, unique reference for Mono Payments (mandates and debits). Mono's payments API
+ * refuses references longer than 24 characters with a bare "Validation error" (tested
+ * 2026-12-17: 24 accepted, 30 and 35 refused), so: prefix + time (base 36) + random, 24 max.
+ */
+export function monoPaymentReference(prefix: string): string {
+  const time = Date.now().toString(36).toUpperCase();
+  const random = crypto.randomUUID().replace(/-/g, '').toUpperCase();
+  return `${prefix}${time}${random}`.replace(/[^A-Za-z0-9]/g, '').slice(0, 24);
 }
 
 const ymd = (d: Date) => d.toISOString().slice(0, 10);

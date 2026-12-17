@@ -174,6 +174,13 @@ export async function sendDirectDebitRequest(
   return true;
 }
 
+/** Record that the link went out (the handover window shows when). */
+export async function markDirectDebitLinkSent(userId: string): Promise<void> {
+  const key = SENT_PREFIX + userId;
+  const now = new Date().toISOString();
+  await prisma.systemConfig.upsert({ where: { key }, create: { key, value: now }, update: { value: now } });
+}
+
 /** Message staff see when a handover is blocked. */
 export const HANDOVER_NEEDS_DIRECT_DEBIT =
   'The rider hasn’t set up automatic bank payments (direct debit) yet, so the bike can’t be handed over. We’ve sent them the link again by SMS, push and email: once they approve it, try again.';

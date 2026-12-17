@@ -56,13 +56,21 @@ export async function setPickup(
     if (loan) {
       const where = p.place ? ` at ${p.place}` : '';
       const extra = p.note ? ` ${p.note}` : '';
+      // Direct debit is part of the plan and checked at handover: if it isn't set up yet, the
+      // pickup message carries the link (and goes by SMS too), so it's done before they arrive.
+      const dd = await import('./direct-debit');
+      const needsDirectDebit = (await dd.directDebitRequired()) && !(await dd.hasApprovedOrReadyDirectDebit(loan.userId));
+      const ddText = needsDirectDebit
+        ? ` Before you come, set up automatic payments from your bank: it's part of your plan agreement, and we can't hand over the bike until it's done. It takes about 2 minutes (your bank may ask for a small verification transfer): ${dd.directDebitLink(loan.userId)}`
+        : '';
       await enqueueNotification({
         userId: loan.userId,
         type: 'pickup_scheduled',
         title: notify === 'moved' ? 'Your pickup date has changed' : 'Come and pick up your bike',
-        message: `Please come on ${pickupWhen(p.at)}${where} to pick up your ${loan.bike.name}. We'll unbox it with you, record its numbers, and you'll scan a QR code in the app to confirm you've got it. Your first payment is due that day.${extra}`,
-        channels: ['email', 'push'],
+        message: `Please come on ${pickupWhen(p.at)}${where} to pick up your ${loan.bike.name}. We'll unbox it with you, record its numbers, and you'll scan a QR code in the app to confirm you've got it. Your first payment is due that day.${extra}${ddText}`,
+        channels: needsDirectDebit ? ['email', 'push', 'sms'] : ['email', 'push'],
       });
+      if (needsDirectDebit) await dd.markDirectDebitLinkSent(loan.userId);
     }
   }
   return p;

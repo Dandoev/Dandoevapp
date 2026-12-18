@@ -119,7 +119,7 @@ export default function SavingsGoals() {
               <Row label="Paid back on" value={dayMonthYear(new Date(Date.now() + months * 30 * 86_400_000))} bold />
             </View>
           ) : null}
-          <T v="caption" style={{ marginTop: 10 }}>The first saving is taken from your wallet now. Once started, the plan can't be stopped: it saves every time until the date, and the money stays locked until then. Keep your wallet topped up so no saving is missed.</T>
+          <T v="caption" style={{ marginTop: 10 }}>{'The first saving is taken from your wallet now. Once started, the plan can’t be stopped: it saves every time until the date, and the money stays locked until then. Keep your wallet topped up so no saving is missed.'}</T>
           <View style={{ flexDirection: 'row', gap: 10, marginTop: 14 }}>
             <Button title="Start saving" onPress={start} loading={busy} style={{ flex: 1 }} />
             <Button variant="secondary" title="Cancel" onPress={() => setOpen(false)} />

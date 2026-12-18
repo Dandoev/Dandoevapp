@@ -8,7 +8,7 @@
 //            wallet: that contribution is missed (the customer is told) and the next one is tried.
 //   release date: everything saved goes back to the main wallet with the interest:
 //            each contribution × monthly rate × days it was saved ÷ 30.
-//   stop:    no more contributions; what's saved stays locked until the release date.
+//   once started a plan can't be stopped: it runs until its release date.
 //
 // Ledger: wallet_main:<user> ↔ savings_goal:<goal>; interest from expense:savings_interest.
 // Separate from wallets.lockedSaving (a bike plan's compulsory savings).
@@ -172,7 +172,7 @@ export async function runSavingsGoals(now = new Date()) {
   return { collected, missed, released };
 }
 
-/** Stop future contributions. What's saved stays until the release date. */
+/** Staff only (e.g. a closed account): end future contributions. Customers can't stop a plan. */
 export async function stopGoal(userId: string, goalId: string) {
   const r = await prisma.savingsGoal.updateMany({ where: { id: goalId, userId, status: 'active' }, data: { status: 'stopped' } });
   if (r.count === 0) throw new SavingsGoalError('This savings plan is not running.', 404);

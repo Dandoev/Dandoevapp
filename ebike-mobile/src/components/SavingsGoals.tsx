@@ -59,7 +59,7 @@ export default function SavingsGoals() {
       await api('/api/savings/goals', { method: 'POST', body: { frequency: freq, amount, releaseDate: release.toISOString() } });
       setOpen(false); setAmountText('');
       q.reload();
-      Alert.alert('Savings plan started', `We'll move ${naira(amount)} from your wallet every ${f.every} until ${dayMonthYear(release)}, then pay it all back with interest. Keep your wallet topped up so no saving is missed.`);
+      Alert.alert('Savings plan started', `We'll move ${naira(amount)} from your wallet every ${f.every} until ${dayMonthYear(release)}, then pay it all back with interest. It can't be stopped before then, so keep your wallet topped up.`);
     } catch (e) {
       Alert.alert("Couldn't start it", (e as Error).message);
     } finally {
@@ -67,10 +67,6 @@ export default function SavingsGoals() {
     }
   };
 
-  const stop = (g: Goal) => Alert.alert('Stop saving?', `No more money will be added. The ${naira(g.savedAmount)} you saved stays locked until ${dayMonthYear(g.releaseDate)}, and is then paid back with its interest.`, [
-    { text: 'Keep saving', style: 'cancel' },
-    { text: 'Stop', style: 'destructive', onPress: () => { api('/api/savings/goals', { method: 'PATCH', body: { id: g.id, action: 'stop' } }).then(() => q.reload()).catch((e: unknown) => Alert.alert("Couldn't stop it", (e as Error).message)); } },
-  ]);
 
   return (
     <View style={{ gap: 12 }}>
@@ -89,7 +85,6 @@ export default function SavingsGoals() {
               <Row label="Rate" value={`${g.interestRatePercent}% a month`} />
               {g.missedCount ? <Row label="Missed savings" value={String(g.missedCount)} /> : null}
             </View>
-            {g.status === 'active' ? <Button small variant="text" title="Stop saving" onPress={() => stop(g)} style={{ alignSelf: 'flex-start', marginTop: 6 }} /> : null}
           </Card>
         );
       })}
@@ -124,7 +119,7 @@ export default function SavingsGoals() {
               <Row label="Paid back on" value={dayMonthYear(new Date(Date.now() + months * 30 * 86_400_000))} bold />
             </View>
           ) : null}
-          <T v="caption" style={{ marginTop: 10 }}>The first saving is taken from your wallet now. The money stays locked until the date; you can stop adding to it at any time.</T>
+          <T v="caption" style={{ marginTop: 10 }}>The first saving is taken from your wallet now. Once started, the plan can't be stopped: it saves every time until the date, and the money stays locked until then. Keep your wallet topped up so no saving is missed.</T>
           <View style={{ flexDirection: 'row', gap: 10, marginTop: 14 }}>
             <Button title="Start saving" onPress={start} loading={busy} style={{ flex: 1 }} />
             <Button variant="secondary" title="Cancel" onPress={() => setOpen(false)} />

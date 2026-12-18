@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { z } from 'zod';
 import { withAuth, type ApiContext } from '@/lib/api-handler';
 import { checkRateLimit, rateLimitResponse } from '@/lib/rate-limiter';
-import { goalsFor, savingsOptions, SavingsGoalError, startGoal, stopGoal } from '@/lib/savings-goals';
+import { goalsFor, savingsOptions, SavingsGoalError, startGoal } from '@/lib/savings-goals';
 import logger from '@/lib/logger';
 
 /** GET /api/savings/goals — the customer's savings plans, and the options to start one. */
@@ -34,15 +34,4 @@ export const POST = withAuth(async (req: NextRequest, ctx: ApiContext) => {
   }
 });
 
-/** PATCH /api/savings/goals { id, action: 'stop' } — no more savings; what's saved stays until the release date. */
-export const PATCH = withAuth(async (req: NextRequest, ctx: ApiContext) => {
-  const body = await req.json().catch(() => null) as { id?: string; action?: string } | null;
-  if (!body?.id || body.action !== 'stop') return NextResponse.json({ error: 'id and action "stop" are needed' }, { status: 400 });
-  try {
-    await stopGoal(ctx.user.sub, body.id);
-    return NextResponse.json({ success: true, message: 'Stopped. What you saved stays locked until the release date, with its interest.' });
-  } catch (e) {
-    if (e instanceof SavingsGoalError) return NextResponse.json({ error: e.message }, { status: e.status });
-    throw e;
-  }
-});
+// A savings plan can't be stopped once started: it runs until its release date.

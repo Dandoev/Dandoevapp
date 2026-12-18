@@ -163,15 +163,21 @@ export async function runRepaymentCollectionSweep(targetDate: Date = new Date())
         let successCount = 0;
         let failCount = 0;
         const failed: string[] = [];
+        // Missed payments per customer, to send each one message (not one per payment).
+        const toTell = new Map<string, { count: number; total: number }>();
 
         for (const repayment of dueRepayments) {
             const who = repayment.loanRelation.user;
             const name = [who.firstName, who.lastName].filter(Boolean).join(' ') || who.email || 'A customer';
             try {
-                const result: any = await collectRepaymentById(repayment);
+                const result: any = await collectRepaymentById(repayment, { notify: false });
                 if (result.success) successCount++;
                 else {
                     failCount++;
+                    if (result.notify) {
+                        const t = toTell.get(who.id) ?? { count: 0, total: 0 };
+                        toTell.set(who.id, { count: t.count + 1, total: t.total + Number(result.amount) });
+                    }
                     if (result.status !== 'processing') {
                         const tried = [result.card ? 'card declined' : 'no card', result.bankDebit ? 'bank debit failed' : 'no bank debit'].join(', ');
                         failed.push(`${name}: ${naira(result.amount)} (payment ${repayment.installmentNumber}${repayment.status === 'overdue' ? ', overdue' : ''}). Wallet ${naira(result.wallet)}, ${tried}.`);
@@ -185,6 +191,18 @@ export async function runRepaymentCollectionSweep(targetDate: Date = new Date())
         }
 
         log.info({ successCount, failCount }, 'Repayment collection sweep completed');
+
+        for (const [userId, t] of toTell) {
+            await enqueueNotification({
+                userId,
+                type: 'payment_failed',
+                title: "We couldn't take your payment",
+                message: t.count === 1
+                    ? `We couldn't collect your ${naira(t.total)} payment. Top up your wallet, or check your bank account or card in the app, to avoid a late fee.`
+                    : `We couldn't collect ${naira(t.total)} for your ${t.count} payments due. Top up your wallet with at least that amount, or check your bank account or card in the app, to avoid late fees.`,
+                channels: ['push', 'email', 'whatsapp', 'sms'],
+            }).catch((e: any) => log.warn({ error: e.message, userId }, 'Could not queue the missed-payment message'));
+        }
 
         // Tell the super and finance admins which payments couldn't be taken (the customers are
         // told separately). One message per run.
@@ -221,7 +239,11 @@ async function markRepaymentCollected(tx: TxClient, repayment: any, amount: numb
  * Collect one repayment: wallet first, then the Mono direct-debit mandate, then the saved card.
  * A Mono debit can finish later (webhook); while it is processing nothing else is tried.
  */
-export async function collectRepaymentById(repayment: any) {
+/**
+ * `opts.notify` false: don't message the customer about a failure here (the daily run sends
+ * one message per customer for all their missed payments instead of one per payment).
+ */
+export async function collectRepaymentById(repayment: any, opts: { notify?: boolean } = {}) {
     const user = repayment.loanRelation.user;
     const amount = Number(repayment.amount) + Number(repayment.lateFee) - Number(repayment.amountPaid ?? 0);
     const log = logger.child({ service: 'repayment-collection', repaymentId: repayment.id });
@@ -341,7 +363,7 @@ export async function collectRepaymentById(repayment: any) {
         // Already overdue: the customer was told when the fee was added; don't message every run.
         if (wasOverdue) return failure;
 
-        await enqueueNotification({
+        if (opts.notify !== false) await enqueueNotification({
             userId: user.id,
             type: 'payment_failed',
             title: "We couldn't take your payment",
@@ -349,7 +371,7 @@ export async function collectRepaymentById(repayment: any) {
             channels: ['push', 'email', 'whatsapp', 'sms']
         });
 
-        return failure;
+        return { ...failure, notify: true };
 
     } catch (err: any) {
         // Paid another way a moment ago (e.g. a top-up paid it from the wallet): nothing to do.

@@ -9,6 +9,7 @@ import { finishMonoProveJob, monoKycEnabled, monoReference, MONO_LIVENESS_CHECKS
 import prisma from '@/lib/prisma';
 import { identityTakenByOther, IdentityInUseError } from '@/lib/identity-uniqueness';
 import logger from '@/lib/logger';
+import { dojahEnabled } from '@/lib/dojah';
 
 const startSchema = z.object({
   nin: z.string().trim().regex(/^\d{11}$/, 'Enter your 11-digit NIN.').optional(),
@@ -18,9 +19,14 @@ const startSchema = z.object({
 
 type StartContext = ApiContext & { validatedBody: z.infer<typeof startSchema> };
 
-/** GET /api/kyc/mono/liveness — whether Mono Prove selfie + NIN verification is enabled. */
+/**
+ * GET /api/kyc/mono/liveness — whether the selfie + NIN check is on, and who runs it:
+ * Dojah once its keys are saved in Admin → Integrations, otherwise Mono Prove.
+ */
 export const GET = withAuth(async () => {
-  return NextResponse.json({ success: true, data: { enabled: await monoKycEnabled() } });
+  if (await dojahEnabled()) return NextResponse.json({ success: true, data: { enabled: true, provider: 'dojah' } });
+  const mono = await monoKycEnabled();
+  return NextResponse.json({ success: true, data: { enabled: mono, provider: mono ? 'mono' : null } });
 });
 
 /**
@@ -31,6 +37,14 @@ export const POST = withAuth(
   withValidation(startSchema, async (_req: NextRequest, ctx: StartContext) => {
     const userId = ctx.user.sub;
     const log = logger.child({ requestId: ctx.requestId, route: 'kyc/mono/liveness', userId });
+
+    // Dojah runs the check now (older app versions still call this): ask them to update.
+    if (await dojahEnabled()) {
+      return NextResponse.json(
+        { error: 'Please update the DandoEV app to do your face check, or upload a selfie photo instead.', code: 'USE_DOJAH' },
+        { status: 409 }
+      );
+    }
 
     if (!(await monoKycEnabled())) {
       return NextResponse.json(

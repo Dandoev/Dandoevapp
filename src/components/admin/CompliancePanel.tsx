@@ -189,8 +189,8 @@ export default function CompliancePanel({ bvn, address, face, docs, guarantorPro
           <Field label="Name on BVN">{x.customer?.bvnName || '—'}</Field>
           <Field label="Date of birth">NIMC <strong>{x.nimcDob || '—'}</strong> · BVN <strong>{x.customer?.bvnDob || '—'}</strong>{x.dobMatched === false && <Mismatch>Mismatch</Mismatch>}</Field>
           {x.faceConfidence != null && <Field label="Face match">{x.faceConfidence}{x.faceThreshold != null ? ` (pass mark ${x.faceThreshold})` : ''}</Field>}
-          <Field label="Live selfie">{x.livenessPassed ? <span className="badge badge-success">Passed{x.livenessScore != null ? ` (${x.livenessScore})` : ''}</span> : <span className="badge badge-danger">Not passed</span>}</Field>
-          {x.reason && <Field label="Mono's reason">{String(x.reason).replace(/_/g, ' ')}</Field>}
+          <Field label="Live selfie">{x.livenessPassed ? <span className="badge badge-success">Passed{x.livenessScore != null ? ` (${x.livenessScore})` : ''}</span> : x.livenessPassed == null && x.provider === 'dojah' ? <span className="badge badge-warning">Not checked (Dojah didn&apos;t answer)</span> : <span className="badge badge-danger">Not passed</span>}</Field>
+          {x.reason && <Field label={`${x.provider === 'dojah' ? 'Dojah' : 'Mono'}'s reason`}>{String(x.reason).replace(/_/g, ' ')}</Field>}
         </div>
         <Actions confirmText={`Approve ${personName}'s face check?`} onApprove={() => onFace(x.id, 'approve')} onReject={(r) => onFace(x.id, 'reject', r)} />
       </>

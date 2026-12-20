@@ -72,9 +72,13 @@ function FaceScanReticle({ color }: { color: string }) {
 }
 
 /**
- * KYC step: Selfie & NIN via Mono Prove.
- * The rider enters their 11-digit NIN, opens Mono Prove's live selfie check, and returns
- * once verified. Falls back to photo upload + Mono NIN Lookup if Prove is unavailable.
+ * KYC step: Selfie & NIN.
+ * The rider enters their 11-digit NIN, then:
+ *  - Dojah (once its keys are saved in Admin → Integrations): the front camera opens, the selfie
+ *    goes to our server, and Dojah matches it to the NIMC photo and checks it is live. The
+ *    answer comes back straight away.
+ *  - otherwise Mono Prove: its live selfie page opens, and we check the result on return.
+ * Falls back to a selfie photo for staff review if neither is available.
  */
 export default function KycLevel2Screen() {
   const c = useTheme();
@@ -83,6 +87,8 @@ export default function KycLevel2Screen() {
   const bike = params?.bike;
   const [stage, setStage] = useState<Stage>('loading');
   const [liveAvailable, setLiveAvailable] = useState(true);
+  const [provider, setProvider] = useState<'mono' | 'dojah'>('mono');
+  const providerName = provider === 'dojah' ? 'Dojah' : 'Mono';
   const [nin, setNin] = useState('');
   const [ninFocused, setNinFocused] = useState(false);
   const [consent, setConsent] = useState(false);
@@ -92,14 +98,15 @@ export default function KycLevel2Screen() {
   const load = async () => {
     const [s, live] = await Promise.all([
       api<{ data: KycProgress }>('/api/kyc/status').then(r => r.data),
-      api<{ data: { enabled: boolean } }>('/api/kyc/mono/liveness').then(r => r.data.enabled).catch(() => false),
+      api<{ data: { enabled: boolean; provider?: 'mono' | 'dojah' | null } }>('/api/kyc/mono/liveness').then(r => r.data).catch(() => null),
     ]);
-    setLiveAvailable(live);
+    setLiveAvailable(!!live?.enabled);
+    setProvider(live?.provider === 'dojah' ? 'dojah' : 'mono');
     if (s.level2.state === 'verified') {
       await advanceKyc(nav.replace, bike);
       return;
     }
-    if (s.level2.state === 'pending' && s.level2.method === 'mono') {
+    if (s.level2.state === 'pending' && s.level2.method === 'mono') { // any automatic check (Mono or Dojah)
       setStage('pending_review');
       return;
     }
@@ -118,13 +125,49 @@ export default function KycLevel2Screen() {
     return r.data;
   };
 
+  /** Show the result of a finished check. */
+  const showOutcome = (outcome: { state: 'pending' | 'done'; status?: string; message?: string }) => {
+    if (outcome.state === 'pending') {
+      setStage('selfie');
+      setMessage({ tone: 'warn', text: "You didn't finish the selfie check yet. Tap below to finish or try again." });
+    } else if (outcome.status === 'clear') {
+      setStage('done');
+    } else if (outcome.status === 'attention') {
+      setStage('pending_review');
+    } else {
+      setStage('selfie');
+      setMessage({ tone: 'crit', text: outcome.message || "We couldn't verify your selfie against your NIN. Try again in good light." });
+    }
+  };
+
+  /** Dojah: take the selfie here and send it; the answer comes back in the same call. */
+  const dojahSelfie = async () => {
+    const p = await getPhoto('camera', { front: true });
+    if (!p?.base64) return;
+    setBusy(true);
+    setStage('verifying');
+    try {
+      const r = await api<{ data: { state: 'done'; status: string; message?: string } }>('/api/kyc/dojah/selfie', {
+        method: 'POST',
+        body: { nin, consent: true, image: p.base64 },
+      });
+      showOutcome(r.data);
+    } catch (e: any) {
+      setStage('selfie');
+      setMessage({ tone: 'crit', text: e.message || 'Could not run the face check. Please try again.' });
+    } finally {
+      setBusy(false);
+    }
+  };
+
   const liveSelfie = async () => {
     if (!/^\d{11}$/.test(nin)) {
       setMessage({ tone: 'crit', text: 'Enter your 11-digit NIN first.' });
       return;
     }
-    setBusy(true);
     setMessage(null);
+    if (provider === 'dojah') return dojahSelfie();
+    setBusy(true);
     try {
       const { data } = await api<{ data: { url: string } }>('/api/kyc/mono/liveness', {
         method: 'POST',
@@ -132,21 +175,7 @@ export default function KycLevel2Screen() {
       });
       const browserResult = await WebBrowser.openAuthSessionAsync(data.url, RETURN_URL);
       setStage('verifying');
-      const outcome = await pollStatus(browserResult.type === 'success' ? 4 : 1);
-      if (outcome.state === 'pending') {
-        setStage('selfie');
-        setMessage({ tone: 'warn', text: "You didn't finish the Mono selfie check yet. Tap below to finish or try again." });
-      } else if (outcome.status === 'clear') {
-        setStage('done');
-      } else if (outcome.status === 'attention') {
-        setStage('pending_review');
-      } else {
-        setStage('selfie');
-        setMessage({
-          tone: 'crit',
-          text: outcome.message || "Mono couldn't verify your selfie against your NIN. Try again in good light.",
-        });
-      }
+      showOutcome(await pollStatus(browserResult.type === 'success' ? 4 : 1));
     } catch (e: any) {
       setStage('selfie');
       setMessage({ tone: 'crit', text: e.message || 'Could not start the Mono check. Please try again.' });
@@ -159,6 +188,14 @@ export default function KycLevel2Screen() {
     setBusy(true);
     setMessage(null);
     try {
+      // Dojah answers at once: a check under review is only finished by staff, so read the status.
+      if (provider === 'dojah') {
+        const s = await api<{ data: KycProgress }>('/api/kyc/status').then(r => r.data);
+        if (s.level2.state === 'verified') setStage('done');
+        else if (s.level2.state === 'pending') setMessage({ tone: 'warn', text: 'Still under review. You can continue the rest of your KYC steps while we finish.' });
+        else { setStage('selfie'); setMessage({ tone: 'crit', text: 'Our team could not confirm your face check. Please try again.' }); }
+        return;
+      }
       const outcome = await pollStatus(1);
       if (outcome.state === 'done' && outcome.status === 'clear') {
         setStage('done');
@@ -166,7 +203,7 @@ export default function KycLevel2Screen() {
         setStage('selfie');
         setMessage({
           tone: 'crit',
-          text: outcome.message || "Mono couldn't confirm your selfie. Please try again in good light.",
+          text: outcome.message || "We couldn't confirm your selfie. Please try again in good light.",
         });
       } else {
         setMessage({ tone: 'warn', text: 'Still under review. You can continue the rest of your KYC steps while we finish.' });
@@ -178,7 +215,7 @@ export default function KycLevel2Screen() {
     }
   };
 
-  /** Fallback when Mono Prove is not switched on or camera upload is preferred. */
+  /** Fallback when no automatic check is switched on, or the rider prefers a photo for staff. */
   const photoSelfie = async () => {
     const p = await getPhoto('camera', { front: true });
     if (!p?.base64) return;
@@ -201,7 +238,7 @@ export default function KycLevel2Screen() {
             <ActivityIndicator size="large" color={c.brandOnSurface} />
           </View>
           <T v="title2" style={{ marginTop: 22, textAlign: 'center' }}>
-            {stage === 'verifying' ? 'Confirming your selfie with Mono…' : 'Preparing face check…'}
+            {stage === 'verifying' ? `Confirming your selfie with ${providerName}…` : 'Preparing face check…'}
           </T>
           <T v="body" style={{ marginTop: 8, textAlign: 'center' }}>
             {stage === 'verifying'
@@ -227,7 +264,7 @@ export default function KycLevel2Screen() {
         <Pad style={{ paddingTop: 24 }}>
           <StepDots total={5} current={2} />
           <StatusHeader icon={Clock} tone="warn" title="Face check under review">
-            Your Mono live selfie and NIN were submitted and are being reviewed by our team. This usually takes less than a day.
+            Your selfie and NIN were submitted and are being reviewed by our team. This usually takes less than a day.
           </StatusHeader>
           {message ? (
             <View style={{ marginTop: 18 }}>
@@ -255,7 +292,7 @@ export default function KycLevel2Screen() {
       >
         <Pad style={{ paddingTop: 40 }}>
           <StatusHeader icon={CircleCheck} tone="pos" title="Selfie & NIN verified">
-            Your face matched your NIMC record cleanly via Mono. Let&apos;s finish the rest of your KYC.
+            Your face matched your NIMC record. Let&apos;s finish the rest of your KYC.
           </StatusHeader>
         </Pad>
       </Screen>
@@ -279,7 +316,7 @@ export default function KycLevel2Screen() {
           <>
             <Button
               icon={Camera}
-              title={liveAvailable ? 'Start live face check' : 'Take a selfie'}
+              title={!liveAvailable ? 'Take a selfie' : provider === 'dojah' ? 'Take selfie & verify' : 'Start live face check'}
               loading={busy}
               disabled={liveAvailable && !readyLive}
               onPress={liveAvailable ? liveSelfie : photoSelfie}
@@ -302,7 +339,7 @@ export default function KycLevel2Screen() {
                 <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, marginBottom: 6 }}>
                   <View style={{ paddingHorizontal: 8, paddingVertical: 3, borderRadius: 999, backgroundColor: 'rgba(154,157,247,0.18)', borderWidth: 1, borderColor: 'rgba(154,157,247,0.32)' }}>
                     <Text style={{ fontFamily: font.semibold, fontSize: 10.5, letterSpacing: 0.7, color: '#C6C8FA' }}>
-                      MONO BIOMETRIC
+                      {providerName.toUpperCase()} BIOMETRIC
                     </Text>
                   </View>
                   <Text style={{ fontFamily: font.medium, fontSize: 12, color: 'rgba(255,255,255,0.65)' }}>~20 sec</Text>
@@ -312,7 +349,9 @@ export default function KycLevel2Screen() {
                 </Text>
                 <Text style={{ fontFamily: font.regular, fontSize: 13.5, lineHeight: 19, color: 'rgba(255,255,255,0.75)', marginTop: 4 }}>
                   {liveAvailable
-                    ? 'Instant NIMC identity & liveness check with Mono Prove.'
+                    ? provider === 'dojah'
+                      ? 'Take a selfie: we match it with your NIMC record and check it\u2019s really you.'
+                      : 'Instant NIMC identity & liveness check with Mono Prove.'
                     : 'Your front camera opens so our team can confirm your face.'}
                 </Text>
               </View>
@@ -425,7 +464,7 @@ export default function KycLevel2Screen() {
             <Card style={{ padding: 14, backgroundColor: c.tint, borderColor: 'transparent' }}>
               <Checkbox checked={consent} onChange={setConsent}>
                 <Text style={{ fontFamily: font.regular, fontSize: 13.5, lineHeight: 19, color: c.ink }}>
-                  I agree that DandoEV and Mono verify my NIN and match my live selfie with my official NIMC record.
+                  I agree that DandoEV and {providerName} verify my NIN and match my live selfie with my official NIMC record.
                 </Text>
               </Checkbox>
             </Card>

@@ -7,7 +7,9 @@ type Level2State = 'not_started' | 'pending' | 'verified' | 'rejected' | 'needs_
 type Phase = 'checking' | 'unavailable' | 'ready' | 'starting' | 'finishing';
 
 /**
- * Selfie & NIN verification powered by Mono Prove:
+ * Selfie & NIN verification. Dojah runs it once its keys are saved in Admin → Integrations:
+ * the customer takes a selfie here (phone camera, or a photo on a computer) and gets the answer
+ * straight away. Otherwise Mono Prove:
  *   1. The customer enters their 11-digit NIN and opens Mono Prove's live selfie flow.
  *   2. Mono verifies their NIN and live selfie liveness, then returns to /bnpl/kyc?selfie=done.
  *   3. Our server reads the verified outcome from Mono and marks Selfie & NIN complete.
@@ -29,6 +31,9 @@ export default function MonoLiveCheck({
     const [error, setError] = useState('');
     const [result, setResult] = useState<{ status: string; message: string } | null>(null);
     const pollRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+    const fileRef = useRef<HTMLInputElement | null>(null);
+    const [provider, setProvider] = useState<'mono' | 'dojah'>('mono');
+    const name = provider === 'dojah' ? 'Dojah' : 'Mono';
 
     const finish = async (tries = 0) => {
         setPhase('finishing');
@@ -69,6 +74,11 @@ export default function MonoLiveCheck({
                     onUnavailable?.();
                     return;
                 }
+                if (d.data.provider === 'dojah') {
+                    setProvider('dojah');
+                    setPhase('ready');
+                    return;
+                }
                 const params = new URLSearchParams(window.location.search);
                 if (params.get('selfie') === 'done') {
                     params.delete('selfie');
@@ -98,7 +108,51 @@ export default function MonoLiveCheck({
         if (!nin && initialNin) setNin(initialNin);
     }, [initialNin, nin]);
 
+    /** Dojah: send the selfie with the NIN; the answer comes back in the same call. */
+    const sendSelfie = async (file: File | undefined) => {
+        if (!file) return;
+        setError('');
+        setResult(null);
+        if (file.size > 6 * 1024 * 1024) {
+            setError('That photo is too large. Please take it again.');
+            return;
+        }
+        setPhase('finishing');
+        try {
+            const image = await new Promise<string>((resolve, reject) => {
+                const reader = new FileReader();
+                reader.onload = () => resolve(String(reader.result));
+                reader.onerror = () => reject(reader.error);
+                reader.readAsDataURL(file);
+            });
+            const res = await fetch('/api/kyc/dojah/selfie', {
+                method: 'POST',
+                credentials: 'same-origin',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ nin: nin.trim(), consent: true, image }),
+            });
+            const d = await res.json().catch(() => ({}));
+            if (!res.ok) {
+                setError(d.error || d.details?.[0]?.message || 'Could not run the face check.');
+                setPhase('ready');
+                return;
+            }
+            setResult(d.data);
+            setPhase('ready');
+            await refresh();
+        } catch {
+            setError('Check your connection and try again.');
+            setPhase('ready');
+        } finally {
+            if (fileRef.current) fileRef.current.value = '';
+        }
+    };
+
     const start = async () => {
+        if (provider === 'dojah') {
+            fileRef.current?.click();
+            return;
+        }
         setError('');
         setResult(null);
         setPhase('starting');
@@ -124,7 +178,7 @@ export default function MonoLiveCheck({
 
     const valid = /^\d{11}$/.test(nin.trim()) && consent;
 
-    if (phase === 'checking') return <div style={{ fontSize: 'var(--text-sm)', color: 'var(--gray-400)' }}>Preparing Mono face verification…</div>;
+    if (phase === 'checking') return <div style={{ fontSize: 'var(--text-sm)', color: 'var(--gray-400)' }}>Preparing face verification…</div>;
     if (phase === 'unavailable') return null;
 
     if (phase === 'finishing') {
@@ -132,7 +186,7 @@ export default function MonoLiveCheck({
             <div style={{ display: 'flex', gap: '0.75rem', alignItems: 'center', padding: '1rem', borderRadius: 'var(--radius-xl)', background: 'var(--warning-bg)', color: 'var(--warning)' }}>
                 <Clock size={24} />
                 <div>
-                    <div style={{ fontWeight: 700 }}>Checking your NIN and Mono live selfie…</div>
+                    <div style={{ fontWeight: 700 }}>Checking your NIN and selfie with {name}…</div>
                     <div style={{ fontSize: 'var(--text-xs)' }}>This takes a few seconds.</div>
                 </div>
             </div>
@@ -144,7 +198,7 @@ export default function MonoLiveCheck({
             <div style={{ display: 'flex', gap: '0.75rem', alignItems: 'center', padding: '1rem', borderRadius: 'var(--radius-xl)', background: 'var(--success-bg)', color: 'var(--success)' }}>
                 <CheckCircle2 size={24} />
                 <div>
-                    <div style={{ fontWeight: 700 }}>NIN and live selfie verified via Mono</div>
+                    <div style={{ fontWeight: 700 }}>NIN and selfie verified</div>
                     <div style={{ fontSize: 'var(--text-xs)' }}>Your face check and NIN are confirmed</div>
                 </div>
             </div>
@@ -156,7 +210,7 @@ export default function MonoLiveCheck({
             <div style={{ display: 'flex', gap: '0.75rem', alignItems: 'center', padding: '1rem', borderRadius: 'var(--radius-xl)', background: 'var(--warning-bg)', color: 'var(--warning)' }}>
                 <Clock size={24} />
                 <div>
-                    <div style={{ fontWeight: 700 }}>Our team is reviewing your Mono face check</div>
+                    <div style={{ fontWeight: 700 }}>Our team is reviewing your face check</div>
                     <div style={{ fontSize: 'var(--text-xs)' }}>This usually takes less than a day. You can continue your application.</div>
                 </div>
             </div>
@@ -170,7 +224,7 @@ export default function MonoLiveCheck({
             {(failed || state === 'rejected') && (
                 <div style={{ display: 'flex', gap: '0.5rem', alignItems: 'flex-start', padding: '0.85rem 1rem', borderRadius: 'var(--radius-xl)', background: 'var(--danger-bg)', color: 'var(--danger)', fontSize: 'var(--text-sm)' }}>
                     <AlertTriangle size={18} style={{ flex: 'none' }} />
-                    {result?.message || 'We could not verify your NIN and live selfie via Mono. Check the number and try again in good light.'}
+                    {result?.message || 'We could not verify your NIN and selfie. Check the number and try again in good light.'}
                 </div>
             )}
 
@@ -198,7 +252,7 @@ export default function MonoLiveCheck({
                     style={{ marginTop: '0.2rem', width: 18, height: 18, accentColor: 'var(--primary)' }}
                 />
                 <span style={{ fontSize: 'var(--text-sm)', color: 'var(--gray-700)' }}>
-                    I allow DandoEv and Mono to verify my NIN and compare a live selfie with my official record.
+                    I allow DandoEv and {name} to verify my NIN and compare a live selfie with my official record.
                 </span>
             </label>
 
@@ -211,10 +265,22 @@ export default function MonoLiveCheck({
                 className="btn btn-primary"
                 style={{ opacity: valid ? 1 : 0.5, display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '0.5rem' }}
             >
-                <ScanFace size={18} /> {phase === 'starting' ? 'Opening Mono…' : 'Start Mono live selfie check'}
+                <ScanFace size={18} /> {provider === 'dojah' ? 'Take selfie & verify' : phase === 'starting' ? 'Opening Mono…' : 'Start Mono live selfie check'}
             </button>
+            {provider === 'dojah' && (
+                <input
+                    ref={fileRef}
+                    type="file"
+                    accept="image/jpeg,image/png"
+                    capture="user"
+                    style={{ display: 'none' }}
+                    onChange={e => sendSelfie(e.target.files?.[0])}
+                />
+            )}
             <div style={{ fontSize: 'var(--text-xs)', color: 'var(--gray-500)' }}>
-                You&apos;ll complete a quick live selfie check via Mono Prove in good light.
+                {provider === 'dojah'
+                    ? 'Take a clear selfie of yourself in good light, facing the camera, alone. We match it with your NIMC record.'
+                    : 'You\u2019ll complete a quick live selfie check via Mono Prove in good light.'}
             </div>
         </div>
     );

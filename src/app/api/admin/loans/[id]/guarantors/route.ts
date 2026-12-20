@@ -4,6 +4,7 @@ import { withRoles, type ApiContext } from '@/lib/api-handler';
 import { viewableUrl } from '@/lib/storage';
 import { sendGuarantorInvites, shareableInviteLink, guarantorKind, repairLoanGuarantorCopies } from '@/lib/guarantor-invites';
 import { mandateView } from '@/lib/mandate-service';
+import { mainMandate } from '@/lib/direct-debit';
 import prisma from '@/lib/prisma';
 import logger from '@/lib/logger';
 
@@ -19,7 +20,7 @@ export const GET = withRoles(['super_admin', 'finance_admin', 'compliance_office
     select: { guarantorsVerified: true, userId: true, guarantors: { orderBy: { createdAt: 'asc' } } },
   });
   if (!loan) return NextResponse.json({ error: 'Loan not found' }, { status: 404 });
-  const mandate = await prisma.debitMandate.findFirst({ where: { userId: loan.userId }, orderBy: { createdAt: 'desc' } });
+  const mandate = await mainMandate(loan.userId);
 
   const guarantors = await Promise.all(loan.guarantors.map(async (g) => ({
     id: g.id,

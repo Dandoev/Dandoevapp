@@ -1172,10 +1172,11 @@ model DebitMandate {
   id             String    @id @default(uuid())
   userId         String
   loanId         String?
-  provider       String    @default("mono")
-  reference      String    @unique // ours, sent to Mono
+  provider       String    @default("mono") // mono | paystack
+  reference      String    @unique // Mono: ours, sent to Mono. Paystack: the reference Paystack gave the authorisation request
   monoMandateId  String?   @unique
-  monoUrl        String?   // hosted page where the customer authorises it
+  authorizationCode String? @unique // Paystack: the AUTH_ code we charge (one per bank account)
+  monoUrl        String?   // hosted page where the customer authorises it (Mono or Paystack)
   status         String    @default("initiated") // initiated | approved | ready | rejected | cancelled | expired | failed
   readyToDebit   Boolean   @default(false)
   amountLimit    Decimal   @db.Decimal(15, 2) // total that may be debited over the mandate

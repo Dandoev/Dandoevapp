@@ -7,7 +7,7 @@ const person = { select: { id: true, firstName: true, lastName: true, phone: tru
 
 /**
  * GET /api/admin/bank-activity
- * Every direct-debit set-up and bank-connection attempt, finished or not, with Mono's reason
+ * Every direct-debit set-up and bank-connection attempt, finished or not, with the provider's (Mono or Paystack) reason
  * when it failed, so staff can see what customers tried (not only the accounts that connected).
  */
 export const GET = withRoles(['super_admin', 'finance_admin', 'operations_admin'], async (_req: NextRequest, ctx: ApiContext) => {
@@ -16,7 +16,7 @@ export const GET = withRoles(['super_admin', 'finance_admin', 'operations_admin'
       prisma.debitMandate.findMany({
         orderBy: { createdAt: 'desc' },
         take: 200,
-        select: { id: true, status: true, readyToDebit: true, bankName: true, accountLast4: true, amountLimit: true, message: true, createdAt: true, updatedAt: true, loanId: true, user: person },
+        select: { id: true, provider: true, status: true, readyToDebit: true, bankName: true, accountLast4: true, amountLimit: true, message: true, createdAt: true, updatedAt: true, loanId: true, user: person },
       }),
       prisma.creditCheck.findMany({
         orderBy: { createdAt: 'desc' },
@@ -29,7 +29,7 @@ export const GET = withRoles(['super_admin', 'finance_admin', 'operations_admin'
       success: true,
       data: {
         mandates: mandates.map((m) => ({
-          id: m.id, status: m.status, readyToDebit: m.readyToDebit, bankName: m.bankName, accountLast4: m.accountLast4,
+          id: m.id, provider: m.provider, status: m.status, readyToDebit: m.readyToDebit, bankName: m.bankName, accountLast4: m.accountLast4,
           amountLimit: Number(m.amountLimit), message: m.message, createdAt: m.createdAt, updatedAt: m.updatedAt, loanId: m.loanId,
           customer: { id: m.user.id, name: name(m.user), phone: m.user.phone },
         })),

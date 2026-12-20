@@ -30,7 +30,7 @@ export interface IntegrationDef {
 export const INTEGRATIONS: IntegrationDef[] = [
   {
     provider: 'Mono',
-    purpose: 'All KYC verification (BVN, NIN lookup, live selfie via Mono Prove, house address lookup), bank linking, statements and direct debits',
+    purpose: 'KYC verification (BVN, NIN lookup, live selfie via Mono Prove until Dojah keys are saved, house address lookup), bank linking, statements, and direct debits set up with Mono',
     keys: [
       { key: 'NEXT_PUBLIC_MONO_ENVIRONMENT', label: 'Environment (live or sandbox)', secret: false, options: ['live', 'sandbox'], description: 'Matches NEXT_PUBLIC_MONO_ENVIRONMENT.' },
       { key: 'MONO_CONNECT_SECRET_KEY', label: 'Connect secret key (live)', secret: true },
@@ -62,7 +62,26 @@ export const INTEGRATIONS: IntegrationDef[] = [
   {
     provider: 'Paystack',
     purpose: 'Card payments, direct debits and payment webhooks',
-    keys: [{ key: 'PAYSTACK_SECRET_KEY', label: 'Secret key', secret: true, pattern: /^sk_(test|live)_/ }],
+    keys: [
+      { key: 'PAYSTACK_SECRET_KEY', label: 'Secret key', secret: true, pattern: /^sk_(test|live)_/ },
+      {
+        key: 'DIRECT_DEBIT_PROVIDER',
+        label: 'Direct debit for new set-ups',
+        secret: false,
+        options: ['paystack', 'mono'],
+        description: 'paystack (default): new direct debits are set up with Paystack, and a rider can add more than one bank account. mono: new ones go to Mono. Direct debits already set up keep being collected by whoever set them up. Paystack must switch Direct Debit on for the business first (support@paystack.com); until then new set-ups fall back to Mono.',
+      },
+    ],
+  },
+  {
+    provider: 'Dojah',
+    purpose: 'Selfie + NIN face check. While the App ID or secret key is empty, Mono Prove does it; once both are saved, new checks use Dojah',
+    keys: [
+      { key: 'DOJAH_APP_ID', label: 'App ID', secret: false, description: 'Dojah dashboard → Developers → Configuration.' },
+      { key: 'DOJAH_SECRET_KEY', label: 'Secret key', secret: true, description: 'Dojah dashboard → Developers → Configuration (the live or sandbox key, to match the environment below).' },
+      { key: 'DOJAH_ENVIRONMENT', label: 'Environment (live or sandbox)', secret: false, options: ['live', 'sandbox'], description: 'live (default): api.dojah.io. sandbox: sandbox.dojah.io, test data only (NIN 70123456789).' },
+      { key: 'DOJAH_SELFIE_THRESHOLD', label: 'Face match pass mark (50–100)', secret: false, pattern: /^(5\d|[6-9]\d|100)$/, description: 'How sure Dojah must be that the selfie is the NIN photo. Default 90 (Dojah’s own default). Lower lets more riders through, with more risk.' },
+    ],
   },
   {
     provider: 'Termii',

@@ -4,6 +4,8 @@ import { enqueuePaymentJob } from '@/lib/queue';
 import { settleSuccessfulCharge } from '@/lib/payment-settlement';
 import { handleTransferEvent } from '@/lib/payouts';
 import prisma from '@/lib/prisma';
+import { applyPaystackUpdate } from '@/lib/mandate-service';
+import { mandateEventFields, paystackMandateStatus } from '@/lib/paystack-direct-debit';
 import logger from '@/lib/logger';
 
 /**
@@ -65,10 +67,12 @@ export async function POST(req: NextRequest) {
     switch (event.event) {
       case PAYSTACK_EVENTS.CHARGE_SUCCESS: {
         const data = event.data as any;
-        // Capture reusable authorization_code for future direct debits
+        // Keep a reusable card for future charges. A bank direct debit (its authorization is
+        // the mandate, kept on the DebitMandate row) must not replace the rider's card.
         const auth = data?.authorization;
         const customerCode = data?.customer?.customer_code;
-        if (auth?.reusable && auth?.authorization_code && data?.customer?.email) {
+        const isBankDebit = auth?.channel === 'direct_debit' || data?.channel === 'direct_debit' || auth?.card_type === 'mandate';
+        if (!isBankDebit && auth?.reusable && auth?.authorization_code && data?.customer?.email) {
           try {
             await (prisma.user as any).updateMany({
               where: { email: data.customer.email },
@@ -107,6 +111,59 @@ export async function POST(req: NextRequest) {
           log.error({ eventId, error: err.message }, 'Transfer event failed: queued for retry');
           await updateWebhookEventStatus(eventId, 'failed', err.message).catch(() => null);
           await enqueuePaymentJob({ eventId, eventType: event.event, payload: event.data }).catch(() => null);
+        }
+        break;
+      }
+      case 'direct_debit.authorization.created':
+      case 'direct_debit.authorization.active': {
+        // The rider approved a direct debit (created), or it can now be charged (active).
+        // The details may be at the top of data or inside data.authorization.
+        const d = mandateEventFields(event.data);
+        try {
+          let row = d.reference || d.authorizationCode
+            ? await prisma.debitMandate.findFirst({
+              where: {
+                provider: 'paystack',
+                OR: [
+                  ...(d.reference ? [{ reference: d.reference }] : []),
+                  ...(d.authorizationCode ? [{ authorizationCode: d.authorizationCode }] : []),
+                ],
+              },
+            })
+            : null;
+          // No reference in the event: the customer's newest Paystack set-up still waiting for it.
+          if (!row && (d.customerCode || d.email)) {
+            const user = await prisma.user.findFirst({
+              where: { OR: [...(d.customerCode ? [{ paystackCustomerCode: d.customerCode }] : []), ...(d.email ? [{ email: d.email }] : [])] },
+              select: { id: true },
+            });
+            if (user) {
+              row = await prisma.debitMandate.findFirst({
+                where: { userId: user.id, provider: 'paystack', authorizationCode: null, status: { in: ['initiated', 'approved'] }, createdAt: { gte: new Date(Date.now() - 30 * 86_400_000) } },
+                orderBy: { createdAt: 'desc' },
+              });
+            }
+          }
+          if (row) {
+            await applyPaystackUpdate(row, {
+              status: paystackMandateStatus({ event: event.event, active: d.active }),
+              authorizationCode: d.authorizationCode,
+              bank: d.bank,
+              accountNumber: d.last4,
+            });
+            // Lets us list the customer's mandates later (account number, revoked or not).
+            if (d.customerCode) {
+              await prisma.user.updateMany({ where: { id: row.userId, paystackCustomerCode: null }, data: { paystackCustomerCode: d.customerCode } }).catch(() => null);
+            }
+          } else {
+            log.warn({ reference: d.reference, customer: d.customerCode }, 'Direct-debit event for a mandate we did not start');
+          }
+          await updateWebhookEventStatus(eventId, 'processed').catch(() => null);
+        } catch (err: any) {
+          // Stored as failed: Paystack retries, and the retry is let through (idempotent).
+          log.error({ eventId, error: err.message }, 'Direct-debit event failed');
+          await updateWebhookEventStatus(eventId, 'failed', err.message).catch(() => null);
+          return NextResponse.json({ error: 'Retry later' }, { status: 500 });
         }
         break;
       }

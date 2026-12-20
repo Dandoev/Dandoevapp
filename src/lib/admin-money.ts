@@ -40,7 +40,7 @@ export function payerFromCharge(charge: { channel?: string; fees?: number | null
     payerBank: str(isTransfer ? a.sender_bank : a.bank) ?? null,
     payerAccount: isTransfer ? last4(a.sender_bank_account_number) : (str(a.last4) ? `••${str(a.last4)}` : null),
     payerNarration: str(a.narration),
-    payerMethod: isTransfer ? 'Bank transfer' : charge.channel === 'card' ? `Card${str(a.brand) ? ` (${str(a.brand)})` : ''}` : str(charge.channel) ?? 'Paystack',
+    payerMethod: isTransfer ? 'Bank transfer' : charge.channel === 'card' ? `Card${str(a.brand) ? ` (${str(a.brand)})` : ''}` : charge.channel === 'direct_debit' ? 'Direct debit (Paystack)' : str(charge.channel) ?? 'Paystack',
     paystackFee: typeof charge.fees === 'number' ? charge.fees / 100 : null,
   };
 }

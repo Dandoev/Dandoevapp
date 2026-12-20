@@ -1,8 +1,8 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { withRoles, type ApiContext } from '@/lib/api-handler';
 import prisma from '@/lib/prisma';
-import { directDebitRequired, latestMandate, sendDirectDebitRequest } from '@/lib/direct-debit';
-import { refreshMandate } from '@/lib/mandate-service';
+import { directDebitRequired, isWorkingMandate, pickMainMandate, sendDirectDebitRequest, userMandates } from '@/lib/direct-debit';
+import { refreshOpenMandates } from '@/lib/mandate-service';
 
 const ROLES = ['super_admin', 'finance_admin', 'operations_admin'];
 
@@ -10,13 +10,14 @@ async function loanUser(id: string) {
   return prisma.loan.findUnique({ where: { id }, select: { userId: true } });
 }
 
-/** GET: the rider's direct debit (refreshed from Mono), whether it's required, and when a link last went out. */
+/** GET: the rider's direct debits (refreshed from Mono / Paystack), whether it's required, and when a link last went out. */
 export const GET = withRoles(ROLES, async (_req: NextRequest, ctx: ApiContext) => {
   const { id } = await ctx.params;
   const loan = await loanUser(id);
   if (!loan) return NextResponse.json({ error: 'Application not found' }, { status: 404 });
-  let m = await latestMandate(loan.userId);
-  if (m && ['initiated', 'approved'].includes(m.status)) m = await refreshMandate(m).catch(() => m);
+  await refreshOpenMandates(loan.userId).catch(() => null);
+  const rows = await userMandates(loan.userId);
+  const m = pickMainMandate(rows);
   const [required, sent] = await Promise.all([
     directDebitRequired(),
     prisma.systemConfig.findUnique({ where: { key: `direct_debit_link_sent:${loan.userId}` } }),
@@ -24,7 +25,9 @@ export const GET = withRoles(ROLES, async (_req: NextRequest, ctx: ApiContext) =
   return NextResponse.json({
     required,
     linkSentAt: sent?.value ?? null,
-    mandate: m ? { status: m.status, readyToDebit: m.readyToDebit, bankName: m.bankName, accountLast4: m.accountLast4, createdAt: m.createdAt, message: m.message } : null,
+    mandate: m ? { provider: m.provider, status: m.status, readyToDebit: m.readyToDebit, bankName: m.bankName, accountLast4: m.accountLast4, createdAt: m.createdAt, message: m.message } : null,
+    // Every bank account with a working direct debit (a rider can have several).
+    accounts: rows.filter(isWorkingMandate).map((a) => ({ provider: a.provider, status: a.status, readyToDebit: a.readyToDebit, bankName: a.bankName, accountLast4: a.accountLast4, createdAt: a.createdAt })),
   });
 });
 

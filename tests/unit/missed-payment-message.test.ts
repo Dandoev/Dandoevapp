@@ -13,8 +13,8 @@ const { sent, reps } = vi.hoisted(() => {
 vi.mock('@/lib/prisma', () => ({
   default: {
     repayment: { findMany: async () => reps, update: async () => ({}) },
-    paymentTransaction: { findFirst: async () => null, count: async () => 0 },
-    debitMandate: { findFirst: async () => null },
+    paymentTransaction: { findFirst: async () => null, findMany: async () => [], count: async () => 0 },
+    debitMandate: { findFirst: async () => null, findMany: async () => [] },
   },
 }));
 vi.mock('@/lib/queue', () => ({ enqueueNotification: async (n: any) => { sent.push(n); return 'job'; } }));

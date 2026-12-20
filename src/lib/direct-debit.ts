@@ -1,15 +1,23 @@
-// Direct debit (Mono mandate) for plan customers: starting one, the signed link we text the
-// rider, and the rule that a plan bike isn't handed over until the rider has approved one.
+// Direct debit for plan customers: starting one, the signed link we text the rider, and the
+// rule that a plan bike isn't handed over until the rider has approved one.
 //
-// The rider must approve the mandate themselves on Mono's page (banks require the account
-// holder's own authorisation, usually a small verification transfer). What is automatic:
-// the request is created and the link sent when the plan is approved, sent again when staff
-// try to hand over without it, and the bike can't be handed over until Mono confirms it.
+// New direct debits are set up with Paystack (Admin → Integrations → Paystack → "Direct debit
+// for new set-ups"); ones already set up with Mono keep being collected by Mono. A rider can
+// link up to MAX_DEBIT_ACCOUNTS bank accounts: each is its own mandate, and the daily run tries
+// them in turn, so a payment still goes through when one account is short.
+//
+// The rider must approve each mandate themselves on the provider's page (banks require the
+// account holder's own authorisation, a small verification transfer). What is automatic: the
+// request is created and the link sent when the plan is approved, sent again when staff try to
+// hand over without it, and the bike can't be handed over until one is approved.
 import crypto from 'crypto';
 import prisma from './prisma';
 import logger from './logger';
 import { decryptField } from './field-encryption';
 import { initiateMandate, monoPaymentReference } from './mono-direct-debit';
+import { getMonoSecretKey } from './mono';
+import { getSetting } from './integration-settings';
+import { initializeAuthorization, PaystackDebitError } from './paystack-direct-debit';
 import { mandateView } from './mandate-service';
 import { enqueueNotification } from './queue';
 
@@ -17,6 +25,8 @@ export const LIVE_LOAN = ['pending', 'under_review', 'approved', 'active'] as co
 const REQUIRE_KEY = 'direct_debit_required';
 const SENT_PREFIX = 'direct_debit_link_sent:';
 const LINK_DAYS = 14;
+/** Bank accounts a rider can have direct debits on at once. */
+export const MAX_DEBIT_ACCOUNTS = 3;
 
 export class DirectDebitError extends Error {
   constructor(message: string, public status = 400) { super(message); }
@@ -33,29 +43,72 @@ export async function setDirectDebitRequired(on: boolean): Promise<void> {
   await prisma.systemConfig.upsert({ where: { key: REQUIRE_KEY }, create: { key: REQUIRE_KEY, value }, update: { value } });
 }
 
+/** Who sets up new direct debits: Paystack unless Admin → Integrations says mono (or Paystack has no key). */
+export async function directDebitProvider(): Promise<'paystack' | 'mono'> {
+  const chosen = (await getSetting('DIRECT_DEBIT_PROVIDER'))?.toLowerCase();
+  if (chosen === 'mono') return 'mono';
+  return (await getSetting('PAYSTACK_SECRET_KEY')) ? 'paystack' : 'mono';
+}
+
+/** Whether direct debit can be offered at all (either provider configured). */
+export async function directDebitAvailable(): Promise<boolean> {
+  if (await getSetting('PAYSTACK_SECRET_KEY')) return true;
+  return Boolean(await getMonoSecretKey('payments'));
+}
+
+type MandateRow = NonNullable<Awaited<ReturnType<typeof prisma.debitMandate.findFirst>>>;
+
+/** Approved or ready, and not past its end date. */
+export const isWorkingMandate = (m: Pick<MandateRow, 'status' | 'endDate'>) =>
+  ['approved', 'ready'].includes(m.status) && m.endDate >= new Date();
+
 export async function latestMandate(userId: string) {
   return prisma.debitMandate.findFirst({ where: { userId }, orderBy: { createdAt: 'desc' } });
 }
 
-/** Mono has confirmed the mandate and it can be debited. */
+/** The rider's direct debits, newest first. */
+export async function userMandates(userId: string) {
+  return prisma.debitMandate.findMany({ where: { userId }, orderBy: { createdAt: 'desc' }, take: 20 });
+}
+
+/** The one to show when only one is shown: a ready one, else an approved one, else the newest. */
+export function pickMainMandate<T extends Pick<MandateRow, 'status' | 'endDate' | 'readyToDebit'>>(rows: T[]): T | null {
+  return rows.find((m) => isWorkingMandate(m) && m.readyToDebit) ?? rows.find(isWorkingMandate) ?? rows[0] ?? null;
+}
+
+export async function mainMandate(userId: string) {
+  return pickMainMandate(await userMandates(userId));
+}
+
+/** At least one direct debit is confirmed and can be debited. */
 export async function hasApprovedDirectDebit(userId: string): Promise<boolean> {
   const n = await prisma.debitMandate.count({
-    where: { userId, status: 'ready', readyToDebit: true, monoMandateId: { not: null }, endDate: { gte: new Date() } },
+    where: {
+      userId, status: 'ready', readyToDebit: true, endDate: { gte: new Date() },
+      OR: [{ monoMandateId: { not: null } }, { authorizationCode: { not: null } }],
+    },
   });
   return n > 0;
 }
 
 /**
- * Start (or reuse a still-open) direct debit for the customer's current plan.
- * Returns Mono's page where they pick their account and authorise it.
+ * Start a direct debit for the customer's current plan, or reuse one still waiting for them.
+ * Returns the provider's page where they pick their account and authorise it.
+ * `addAccount`: they already have one and are adding another bank account.
  */
-export async function startDirectDebit(userId: string, opts: { fromApp?: boolean } = {}) {
-  const existing = await latestMandate(userId);
-  if (existing && ['approved', 'ready'].includes(existing.status) && existing.endDate > new Date()) {
+export async function startDirectDebit(userId: string, opts: { fromApp?: boolean; addAccount?: boolean } = {}) {
+  const mandates = await userMandates(userId);
+  const working = mandates.filter(isWorkingMandate);
+  if (working.length > 0 && !opts.addAccount) {
     throw new DirectDebitError('Direct debit is already set up on your account.', 409);
   }
-  const view = mandateView(existing);
-  if (view?.url) return { url: view.url, mandate: view };
+  if (working.length >= MAX_DEBIT_ACCOUNTS) {
+    throw new DirectDebitError(`You can have automatic payments on up to ${MAX_DEBIT_ACCOUNTS} bank accounts.`, 409);
+  }
+  for (const m of mandates) {
+    const view = mandateView(m);
+    if (view?.url) return { url: view.url, mandate: view };
+  }
 
   const loan = await prisma.loan.findFirst({
     where: { userId, status: { in: [...LIVE_LOAN] } },
@@ -74,6 +127,38 @@ export async function startDirectDebit(userId: string, opts: { fromApp?: boolean
   const startDate = new Date();
   const lastDue = loan.repayments[0]?.dueDate ?? new Date(Date.now() + loan.tenure * 31 * 86_400_000);
   const endDate = new Date(lastDue.getTime() + 30 * 86_400_000);
+  const appUrl = (process.env.NEXT_PUBLIC_APP_URL || '').replace(/\/+$/, '');
+  const redirectUrl = opts.fromApp ? `${appUrl}/app-return?to=direct-debit-done` : `${appUrl}/direct-debit?done=1`;
+  const extra = working.length > 0 ? ' (an extra bank account)' : '';
+
+  if ((await directDebitProvider()) === 'paystack') {
+    try {
+      const auth = await initializeAuthorization({ email: user.email, callbackUrl: redirectUrl });
+      const saved = await prisma.debitMandate.create({
+        data: { userId, loanId: loan.id, provider: 'paystack', reference: auth.reference, monoUrl: auth.redirect_url, amountLimit, startDate, endDate },
+      });
+      await prisma.auditLog.create({
+        data: { userId, action: 'mandate_started', resource: 'loan', resourceId: loan.id, details: `Direct debit started with Paystack${extra}.` },
+      }).catch(() => null);
+      logger.info({ mandateId: saved.id, userId, provider: 'paystack' }, 'Direct debit started');
+      return { url: auth.redirect_url, mandate: mandateView(saved) };
+    } catch (err) {
+      // Paystack refused (e.g. Direct Debit not switched on for the business yet): use Mono if
+      // it is set up, so riders aren't stuck. Paystack being unreachable is not a refusal.
+      const refused = err instanceof PaystackDebitError && (err.status < 500 || err.status === 503);
+      if (!refused || !(await getMonoSecretKey('payments'))) {
+        await prisma.debitMandate.create({
+          data: { userId, loanId: loan.id, provider: 'paystack', reference: monoPaymentReference('DDF'), amountLimit, startDate, endDate, status: 'failed', message: String((err as Error).message).slice(0, 300) },
+        }).catch(() => null);
+        throw err;
+      }
+      logger.warn({ error: (err as Error).message, userId }, 'Paystack refused the direct debit: using Mono');
+      await prisma.auditLog.create({
+        data: { userId, action: 'mandate_paystack_refused', resource: 'loan', resourceId: loan.id,
+          details: `Paystack refused to start the direct debit (“${String((err as Error).message).slice(0, 200)}”), so it was set up with Mono. Ask Paystack to switch on Direct Debit for the business.` },
+      }).catch(() => null);
+    }
+  }
 
   const row = await prisma.debitMandate.create({
     data: { userId, loanId: loan.id, reference: monoPaymentReference('DDM'), amountLimit, startDate, endDate },
@@ -83,14 +168,13 @@ export async function startDirectDebit(userId: string, opts: { fromApp?: boolean
   try { bvn = user.bvn ? decryptField(user.bvn) : null; } catch { bvn = null; }
 
   try {
-    const appUrl = (process.env.NEXT_PUBLIC_APP_URL || '').replace(/\/+$/, '');
     const { monoUrl, mandateId, mandateType } = await initiateMandate({
       reference: row.reference,
       amountLimitNaira: amountLimit,
       startDate,
       endDate,
       description: 'DandoEV plan repayments',
-      redirectUrl: opts.fromApp ? `${appUrl}/app-return?to=direct-debit-done` : `${appUrl}/direct-debit?done=1`,
+      redirectUrl,
       customer: { name: `${user.firstName} ${user.lastName}`.trim(), email: user.email, phone: user.phone, address: user.address, bvn },
     });
     const saved = await prisma.debitMandate.update({ where: { id: row.id }, data: { monoUrl, monoMandateId: mandateId } });
@@ -100,8 +184,8 @@ export async function startDirectDebit(userId: string, opts: { fromApp?: boolean
       data: {
         userId, action: 'mandate_started', resource: 'loan', resourceId: loan.id,
         details: mandateType === 'sweep'
-          ? 'Direct debit started as Mono Sweep: it covers this customer’s other BVN-linked bank accounts too.'
-          : 'Direct debit started on one account only (Mono did not accept Sweep, or Admin → Integrations is set to emandate).',
+          ? `Direct debit started as Mono Sweep${extra}: it covers this customer’s other BVN-linked bank accounts too.`
+          : `Direct debit started with Mono on one account only${extra} (Mono did not accept Sweep, or Admin → Integrations is set to emandate).`,
       },
     }).catch(() => null);
     logger.info({ mandateId: row.id, mandateType, userId }, 'Direct debit started');

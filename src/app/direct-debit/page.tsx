@@ -6,10 +6,13 @@ import { Landmark, CheckCircle2, Clock, AlertTriangle } from 'lucide-react';
 import { APP_NAME } from '@/lib/constants';
 import { formatNaira } from '@/lib/utils';
 
-type Mandate = { status: string; readyToDebit: boolean; bankName: string | null; accountLast4: string | null; amountLimit: number; endDate: string; url: string | null };
-type State = { enabled: boolean; hasLoan: boolean; mandate: Mandate | null };
+type Mandate = { id?: string; provider?: string; status: string; readyToDebit: boolean; bankName: string | null; accountLast4: string | null; amountLimit: number; endDate: string; url: string | null };
+type State = { enabled: boolean; hasLoan: boolean; mandate: Mandate | null; accounts?: Mandate[]; canAddAccount?: boolean; maxAccounts?: number };
 
-/** Direct debit (Mono e-mandate) for plan repayments. Mono returns the customer here with ?done=1. */
+/**
+ * Direct debit for plan repayments (Paystack, or Mono for older ones). The provider returns the
+ * customer here with ?done=1. A rider can add more than one bank account.
+ */
 export default function DirectDebitPage() {
     const [state, setState] = useState<State | null>(null);
     const [busy, setBusy] = useState(false);
@@ -18,7 +21,7 @@ export default function DirectDebitPage() {
     const [linkProblem, setLinkProblem] = useState<string | null>(null);
 
     useEffect(() => {
-        // From the link we text riders (/api/direct-debit/start) when it can't go on to Mono.
+        // From the link we text riders (/api/direct-debit/start) when it can't go on to the bank page.
         const q = new URLSearchParams(window.location.search);
         if (q.has('expired') || q.has('error')) {
             setLinkProblem(q.has('expired')
@@ -33,7 +36,7 @@ export default function DirectDebitPage() {
         const load = async () => {
             const res = await fetch('/api/payments/mandate', { method: returned ? 'PATCH' : 'GET', credentials: 'same-origin' });
             if (res.status === 401) {
-                // Back from Mono in a browser that isn't signed in (e.g. opened from the app).
+                // Back from the bank page in a browser that isn't signed in (e.g. opened from the app).
                 if (returned) setReturnedSignedOut(true);
                 else window.location.assign('/auth/signin?redirect=/direct-debit');
                 return;
@@ -50,11 +53,14 @@ export default function DirectDebitPage() {
         return () => { stop = true; };
     }, []);
 
-    const start = async () => {
+    const start = async (addAccount = false) => {
         setBusy(true);
         setError(null);
         try {
-            const res = await fetch('/api/payments/mandate', { method: 'POST', credentials: 'same-origin' });
+            const res = await fetch('/api/payments/mandate', {
+                method: 'POST', credentials: 'same-origin',
+                headers: { 'content-type': 'application/json' }, body: JSON.stringify(addAccount ? { addAccount: true } : {}),
+            });
             const d = await res.json().catch(() => ({}));
             if (!res.ok) { setError(d.error || 'Could not start the direct debit.'); return; }
             window.location.assign(d.data.url);
@@ -64,6 +70,7 @@ export default function DirectDebitPage() {
     };
 
     const m = state?.mandate;
+    const onAccounts = (state?.accounts ?? []).filter((a) => a.status === 'ready');
     const card = { padding: 'var(--space-6)', borderRadius: 'var(--radius-2xl)' } as const;
 
     return (
@@ -100,9 +107,22 @@ export default function DirectDebitPage() {
                             <div>
                                 <strong>Direct debit is on.</strong>
                                 <p style={{ fontSize: 'var(--text-sm)', marginTop: '0.25rem' }}>
-                                    Each payment is taken from {m.bankName ?? 'your bank'}{m.accountLast4 ? ` ••••${m.accountLast4}` : ''} on its due date, if your wallet doesn&apos;t cover it. Up to {formatNaira(m.amountLimit)} in total until {new Date(m.endDate).toLocaleDateString('en-NG', { dateStyle: 'medium' })}.
+                                    {onAccounts.length > 1
+                                        ? <>Each payment is taken on its due date, if your wallet doesn&apos;t cover it, from one of: {onAccounts.map((a) => `${a.bankName ?? 'Bank'}${a.accountLast4 ? ` ••••${a.accountLast4}` : ''}`).join(', ')}. If one is short, we try the next.</>
+                                        : <>Each payment is taken from {m.bankName ?? 'your bank'}{m.accountLast4 ? ` ••••${m.accountLast4}` : ''} on its due date, if your wallet doesn&apos;t cover it.{m.provider !== 'paystack' ? <> Up to {formatNaira(m.amountLimit)} in total until {new Date(m.endDate).toLocaleDateString('en-NG', { dateStyle: 'medium' })}.</> : null}</>}
                                 </p>
                             </div>
+                        </div>
+                    )}
+
+                    {state?.canAddAccount && (
+                        <div style={{ marginBottom: '1rem' }}>
+                            <p style={{ color: 'var(--gray-700)', fontSize: 'var(--text-sm)', lineHeight: 1.6, marginBottom: '0.75rem' }}>
+                                Paid into another account? Add it too (up to {state.maxAccounts ?? 3}). If one account is short on a due day, we take the payment from the next one.
+                            </p>
+                            <button className="btn btn-secondary w-full" disabled={busy} onClick={() => start(true)}>
+                                {busy ? 'Opening your bank page…' : 'Add another bank account'}
+                            </button>
                         </div>
                     )}
 
@@ -126,10 +146,10 @@ export default function DirectDebitPage() {
                     {state?.enabled && state.hasLoan && (!m || m.url || ['rejected', 'expired', 'failed', 'cancelled'].includes(m.status)) && (
                         <>
                             <p style={{ color: 'var(--gray-700)', fontSize: 'var(--text-sm)', lineHeight: 1.6, marginBottom: '1rem' }}>
-                                Link your bank account so your plan payments are collected automatically on their due dates. Mono will ask you to pick your account and send <strong>₦50</strong> from it to confirm the mandate; this fee goes to NIBSS, not to {APP_NAME}.
+                                Link your bank account so your plan payments are collected automatically on their due dates. You&apos;ll pick your account and send a small confirmation transfer from it (<strong>₦50</strong>, or ₦100 from some banks). It confirms the account is yours; it doesn&apos;t go to {APP_NAME}. You can add more accounts afterwards.
                             </p>
-                            <button className="btn btn-primary w-full" disabled={busy} onClick={start}>
-                                {busy ? 'Opening Mono…' : m?.url ? 'Continue set-up' : 'Set up direct debit'}
+                            <button className="btn btn-primary w-full" disabled={busy} onClick={() => start()}>
+                                {busy ? 'Opening your bank page…' : m?.url ? 'Continue set-up' : 'Set up direct debit'}
                             </button>
                         </>
                     )}

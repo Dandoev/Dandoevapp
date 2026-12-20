@@ -6,12 +6,22 @@ import { api } from '../lib/api';
 import { Button, Card, IconTile, T } from './ui';
 import { useTheme } from '../theme';
 
-type Mandate = { status: string; readyToDebit: boolean; bankName: string | null; accountLast4: string | null; url: string | null } | null;
-type View_ = { enabled: boolean; hasLoan: boolean; mandate: Mandate };
+type Mandate = { id?: string; status: string; readyToDebit: boolean; bankName: string | null; accountLast4: string | null; url: string | null };
+type View_ = {
+  enabled: boolean;
+  hasLoan: boolean;
+  mandate: Mandate | null;
+  accounts?: Mandate[];
+  canAddAccount?: boolean;
+  maxAccounts?: number;
+};
+
+const accountLabel = (m: Mandate) => [m.bankName, m.accountLast4 ? `•••• ${m.accountLast4}` : null].filter(Boolean).join(' ') || 'Bank account';
 
 /**
- * "Pay automatically from your bank": sets up a Mono direct debit so weekly
- * payments are taken from the rider's bank account. Hidden when not offered.
+ * "Pay automatically from your bank": sets up a direct debit so weekly payments are taken
+ * from the rider's bank account. A rider can add more than one account: if one is short on
+ * the due day, the next one is tried. Hidden when not offered.
  */
 export default function DirectDebitCard() {
   const c = useTheme();
@@ -25,23 +35,13 @@ export default function DirectDebitCard() {
 
   if (!state?.enabled || !state.hasLoan) return null;
   const m = state.mandate;
+  const on = (state.accounts ?? (m ? [m] : [])).filter(a => a.readyToDebit);
+  const settingUp = (state.accounts ?? []).filter(a => !a.readyToDebit);
 
-  if (m?.readyToDebit) {
-    return (
-      <Card style={{ padding: 16, flexDirection: 'row', alignItems: 'center', gap: 14 }}>
-        <IconTile icon={Landmark} tone="pos" />
-        <View style={{ flex: 1 }}>
-          <T v="headline">Automatic payments are on</T>
-          <T v="caption">{[m.bankName, m.accountLast4 ? `•••• ${m.accountLast4}` : null].filter(Boolean).join(' ') || 'From your bank account'}</T>
-        </View>
-      </Card>
-    );
-  }
-
-  const start = async () => {
+  const start = async (addAccount = false) => {
     setBusy(true);
     try {
-      const r = await api<any>('/api/payments/mandate', { method: 'POST', body: { returnTo: 'app' } });
+      const r = await api<any>('/api/payments/mandate', { method: 'POST', body: { returnTo: 'app', ...(addAccount ? { addAccount: true } : {}) } });
       const url: string | undefined = r.url ?? r.data?.url;
       if (!url) throw new Error('We could not start the bank setup. Please try again.');
       await WebBrowser.openAuthSessionAsync(url, 'dandoev://direct-debit-done');
@@ -54,7 +54,42 @@ export default function DirectDebitCard() {
     }
   };
 
-  const pending = !!m && !m.readyToDebit;
+  if (on.length > 0) {
+    return (
+      <Card style={{ padding: 16 }}>
+        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 14 }}>
+          <IconTile icon={Landmark} tone="pos" />
+          <View style={{ flex: 1 }}>
+            <T v="headline">Automatic payments are on</T>
+            {on.map(a => (
+              <T key={a.id ?? accountLabel(a)} v="caption">{accountLabel(a)}</T>
+            ))}
+            {settingUp.length > 0 ? (
+              <T v="caption" color={c.ink3} style={{ marginTop: 4 }}>
+                Another account is still being confirmed by the bank.
+              </T>
+            ) : null}
+          </View>
+        </View>
+        {state.canAddAccount ? (
+          <>
+            <T v="caption" color={c.ink2} style={{ marginTop: 12 }}>
+              Paid into another account? Add it too (up to {state.maxAccounts ?? 3}). If one account is short on the due day, we take the payment from the next one.
+            </T>
+            <Button
+              variant="secondary"
+              title={settingUp.some(a => a.url) ? 'Continue adding account' : 'Add another bank account'}
+              onPress={() => start(true)}
+              loading={busy}
+              style={{ height: 44, marginTop: 10, borderRadius: 13 }}
+            />
+          </>
+        ) : null}
+      </Card>
+    );
+  }
+
+  const pending = !!m && !m.readyToDebit && ['initiated', 'approved'].includes(m.status);
   return (
     <Card style={{ padding: 16 }}>
       <View style={{ flexDirection: 'row', alignItems: 'center', gap: 14 }}>
@@ -66,12 +101,12 @@ export default function DirectDebitCard() {
           </T>
           {!pending ? (
             <T v="caption" color={c.ink3} style={{ marginTop: 6 }}>
-              This also covers your other bank accounts linked to your BVN (up to 3). If your main account is short on the due day, the payment is taken from one of them instead.
+              You&apos;ll confirm with a small transfer (₦50, or ₦100 from some banks) from the account. Once it&apos;s on, you can add your other bank accounts too.
             </T>
           ) : null}
         </View>
       </View>
-      <Button title={pending ? 'Continue setup' : 'Set up'} onPress={start} loading={busy} style={{ height: 46, marginTop: 14, borderRadius: 13 }} />
+      <Button title={pending ? 'Continue setup' : 'Set up'} onPress={() => start()} loading={busy} style={{ height: 46, marginTop: 14, borderRadius: 13 }} />
     </Card>
   );
 }

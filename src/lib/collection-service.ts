@@ -3,6 +3,8 @@ import logger from './logger';
 import { lockSavings, debitWalletForRepayment, creditLockedSavings } from './wallet';
 import { chargePaystackAuthorization } from './paystack';
 import { debitMandate, monoPaymentReference, MONO_MIN_DEBIT } from './mono-direct-debit';
+import { chargeAuthorization, debitOutcome, PaystackDebitError, PAYSTACK_DEBIT_PREFIX, verifyDebit } from './paystack-direct-debit';
+import { refreshMandate } from './mandate-service';
 import { settleSuccessfulCharge } from './payment-settlement';
 import { savingsPerRepayment } from './loan-engine';
 import { getLoanTerms } from './loan-settings';
@@ -236,8 +238,9 @@ async function markRepaymentCollected(tx: TxClient, repayment: any, amount: numb
 }
 
 /**
- * Collect one repayment: wallet first, then the Mono direct-debit mandate, then the saved card.
- * A Mono debit can finish later (webhook); while it is processing nothing else is tried.
+ * Collect one repayment: wallet first, then each bank account with a direct debit (Paystack or
+ * Mono), then the saved card. A bank debit can finish later (webhook); while it is processing
+ * nothing else is tried.
  */
 /**
  * `opts.notify` false: don't message the customer about a failure here (the daily run sends
@@ -249,12 +252,21 @@ export async function collectRepaymentById(repayment: any, opts: { notify?: bool
     const log = logger.child({ service: 'repayment-collection', repaymentId: repayment.id });
 
     try {
-        // --- A Mono debit for this repayment is still processing: wait for its webhook ---
+        // --- A bank debit for this repayment is still processing: wait for it (or check it) ---
         const inFlight = await prisma.paymentTransaction.findFirst({
-            where: { repaymentId: repayment.id, provider: 'mono', status: 'pending', createdAt: { gte: new Date(Date.now() - 3 * 86_400_000) } },
-            select: { id: true },
+            where: {
+                repaymentId: repayment.id, status: 'pending', createdAt: { gte: new Date(Date.now() - 3 * 86_400_000) },
+                OR: [{ provider: 'mono' }, { provider: 'paystack', providerRef: { startsWith: PAYSTACK_DEBIT_PREFIX } }],
+            },
+            orderBy: { createdAt: 'desc' },
+            select: { id: true, provider: true, providerRef: true, createdAt: true, metadata: true },
         });
-        if (inFlight) return { success: false, status: 'processing' };
+        if (inFlight) {
+            const state = inFlight.provider === 'paystack' ? await checkPaystackDebit(inFlight, log) : 'pending';
+            if (state === 'settled') return { success: true, method: 'direct_debit' };
+            if (state === 'pending') return { success: false, status: 'processing' };
+            // failed: carry on and try again below
+        }
 
         // --- Try Wallet Debit ---
         const walletBalance = user.wallet ? Number(user.wallet.mainBalance) : 0;
@@ -275,46 +287,33 @@ export async function collectRepaymentById(repayment: any, opts: { notify?: bool
             return { success: true, method: 'wallet' };
         }
 
-        // --- Try the Mono direct-debit mandate ---
-        // Skip the mandate if it failed for this repayment in the last day (try the card instead).
-        const recentMonoFailure = await prisma.paymentTransaction.count({
-            where: { repaymentId: repayment.id, provider: 'mono', status: 'failed', createdAt: { gte: new Date(Date.now() - 86_400_000) } },
+        // --- Try each bank account with a working direct debit (Paystack or Mono), oldest first ---
+        // An account whose debit failed for this repayment in the last day is skipped (the next
+        // one, or the card, is tried instead).
+        const failedToday = await prisma.paymentTransaction.findMany({
+            where: {
+                repaymentId: repayment.id, status: 'failed', createdAt: { gte: new Date(Date.now() - 86_400_000) },
+                OR: [{ provider: 'mono' }, { provider: 'paystack', providerRef: { startsWith: PAYSTACK_DEBIT_PREFIX } }],
+            },
+            select: { metadata: true },
         });
-        const mandate = amount >= MONO_MIN_DEBIT && recentMonoFailure === 0
-            ? await prisma.debitMandate.findFirst({
-                where: { userId: user.id, status: 'ready', readyToDebit: true, monoMandateId: { not: null }, endDate: { gte: new Date() } },
-                orderBy: { createdAt: 'desc' },
-            })
-            : null;
-        if (mandate?.monoMandateId) {
-            const reference = monoPaymentReference('DDR');
-            const txn = await prisma.paymentTransaction.create({
-                data: {
-                    userId: user.id,
-                    loanId: repayment.loanId,
-                    repaymentId: repayment.id,
-                    provider: 'mono',
-                    providerRef: reference,
-                    amount,
-                    status: 'pending',
-                    metadata: { purpose: 'loan_repayment', mandateId: mandate.id, installment: repayment.installmentNumber },
-                },
-            });
-            try {
-                const debit = await debitMandate(mandate.monoMandateId, amount, reference, `DandoEV payment ${repayment.installmentNumber}`);
-                if (debit.status === 'successful') {
-                    await settleSuccessfulCharge({ reference, status: 'success', amount: Math.round(amount * 100), channel: 'mono_direct_debit' });
-                    return { success: true, method: 'direct_debit' };
-                }
-                if (debit.status === 'processing' || !debit.status) {
-                    log.info({ reference }, 'Mono debit processing; waiting for webhook');
-                    return { success: false, status: 'processing' };
-                }
-                throw new Error(debit.message || `Mono debit ${debit.status}`);
-            } catch (err: any) {
-                await prisma.paymentTransaction.update({ where: { id: txn.id }, data: { status: 'failed', metadata: { ...(txn.metadata as object), error: String(err.message).slice(0, 300) } } });
-                log.warn({ error: err.message }, 'Mono direct debit failed; trying card');
-            }
+        const skip = new Set(failedToday.map((t) => (t.metadata as Record<string, unknown> | null)?.mandateId).filter(Boolean));
+        const mandates = await prisma.debitMandate.findMany({
+            where: {
+                userId: user.id, status: 'ready', readyToDebit: true, endDate: { gte: new Date() },
+                OR: [{ monoMandateId: { not: null } }, { authorizationCode: { not: null } }],
+            },
+            orderBy: { createdAt: 'asc' },
+        });
+        for (const mandate of mandates) {
+            if (skip.has(mandate.id)) continue;
+            if (mandate.provider !== 'paystack' && amount < MONO_MIN_DEBIT) continue;
+            const result = mandate.provider === 'paystack'
+                ? await debitPaystackMandate(mandate, user, repayment, amount, log)
+                : await debitMonoMandate(mandate, user, repayment, amount, log);
+            if (result === 'success') return { success: true, method: 'direct_debit' };
+            if (result === 'processing') return { success: false, status: 'processing' };
+            // failed: try the next account
         }
 
         // --- Try Paystack Charge ---
@@ -358,7 +357,7 @@ export async function collectRepaymentById(repayment: any, opts: { notify?: bool
             data: { status: newStatus as any, retryCount: newRetryCount }
         });
 
-        const failure = { success: false, status: newStatus, amount, wallet: walletBalance, card: !!user.paystackAuthCode, bankDebit: !!mandate?.monoMandateId };
+        const failure = { success: false, status: newStatus, amount, wallet: walletBalance, card: !!user.paystackAuthCode, bankDebit: mandates.length > 0 };
 
         // Already overdue: the customer was told when the fee was added; don't message every run.
         if (wasOverdue) return failure;
@@ -378,5 +377,135 @@ export async function collectRepaymentById(repayment: any, opts: { notify?: bool
         if (err.message === 'ALREADY_PAID') return { success: true, method: 'already_paid' };
         logger.error({ error: err.message, repaymentId: repayment.id }, 'Single repayment collection failed');
         throw err;
+    }
+}
+
+type DebitResult = 'success' | 'processing' | 'failed';
+type MandateRow = NonNullable<Awaited<ReturnType<typeof prisma.debitMandate.findFirst>>>;
+type Log = Pick<typeof logger, 'info' | 'warn'>;
+
+/** Paystack may still be talking to the bank: don't ask about a debit younger than this. */
+const PAYSTACK_DEBIT_SETTLE_MS = 30 * 60_000;
+
+/**
+ * A Paystack bank debit from an earlier run is still pending here (charge.success never came):
+ * ask Paystack. Settles it if it went through, marks it failed if it didn't.
+ */
+export async function checkPaystackDebit(
+    txn: { id: string; providerRef: string | null; createdAt: Date; metadata: unknown },
+    log: Log,
+): Promise<'settled' | 'pending' | 'failed'> {
+    if (!txn.providerRef || Date.now() - txn.createdAt.getTime() < PAYSTACK_DEBIT_SETTLE_MS) return 'pending';
+    try {
+        const d = await verifyDebit(txn.providerRef);
+        const outcome = debitOutcome(d.status);
+        if (outcome === 'success') {
+            const r = await settleSuccessfulCharge({ reference: txn.providerRef, status: 'success', amount: Number(d.amount), channel: 'direct_debit' });
+            log.info({ reference: txn.providerRef, result: r }, 'Pending Paystack debit had gone through: settled');
+            return 'settled';
+        }
+        if (outcome === 'failed') {
+            await prisma.paymentTransaction.update({
+                where: { id: txn.id },
+                data: { status: 'failed', metadata: { ...((txn.metadata as object) ?? {}), error: String(d.gateway_response || d.status).slice(0, 300) } },
+            });
+            return 'failed';
+        }
+    } catch (err: any) {
+        // Paystack has no such transaction (our call never reached it): nothing was taken.
+        if (err instanceof PaystackDebitError && (err.status === 400 || err.status === 404)) {
+            await prisma.paymentTransaction.update({
+                where: { id: txn.id },
+                data: { status: 'failed', metadata: { ...((txn.metadata as object) ?? {}), error: `Not found at Paystack: ${err.message}`.slice(0, 300) } },
+            });
+            return 'failed';
+        }
+        log.warn({ error: err.message, reference: txn.providerRef }, 'Could not check a pending Paystack debit');
+    }
+    return 'pending';
+}
+
+/** Debit one Paystack mandate for a repayment. */
+async function debitPaystackMandate(mandate: MandateRow, user: any, repayment: any, amount: number, log: Log): Promise<DebitResult> {
+    if (!mandate.authorizationCode) return 'failed';
+    const reference = monoPaymentReference(PAYSTACK_DEBIT_PREFIX);
+    const txn = await prisma.paymentTransaction.create({
+        data: {
+            userId: user.id,
+            loanId: repayment.loanId,
+            repaymentId: repayment.id,
+            provider: 'paystack',
+            providerRef: reference,
+            amount,
+            status: 'pending',
+            metadata: { purpose: 'loan_repayment', method: 'direct_debit', mandateId: mandate.id, installment: repayment.installmentNumber },
+        },
+    });
+    try {
+        const debit = await chargeAuthorization({
+            authorizationCode: mandate.authorizationCode,
+            email: user.email,
+            amountNaira: amount,
+            reference,
+            metadata: { type: 'loan_repayment', repayment_id: repayment.id, mandate_id: mandate.id },
+        });
+        const outcome = debitOutcome(debit.status);
+        if (outcome === 'success') {
+            await settleSuccessfulCharge({ reference, status: 'success', amount: Number(debit.amount) || Math.round(amount * 100), channel: 'direct_debit' });
+            return 'success';
+        }
+        if (outcome === 'pending') {
+            log.info({ reference, status: debit.status }, 'Paystack debit processing; waiting for charge.success');
+            return 'processing';
+        }
+        throw new Error(debit.gateway_response || `Paystack debit ${debit.status}`);
+    } catch (err: any) {
+        // No answer from Paystack: the debit may still go through, so don't try another account
+        // now. charge.success, or the next run's check, settles it.
+        if (err instanceof PaystackDebitError && err.status === 502) {
+            log.warn({ error: err.message, reference }, 'No answer from Paystack for a debit; treated as processing');
+            return 'processing';
+        }
+        await prisma.paymentTransaction.update({ where: { id: txn.id }, data: { status: 'failed', metadata: { ...(txn.metadata as object), error: String(err.message).slice(0, 300) } } });
+        log.warn({ error: err.message, mandateId: mandate.id }, 'Paystack direct debit failed; trying the next account or card');
+        // The bank may have stopped this mandate: check, so staff and the rider hear about it.
+        if (/authori[sz]ation|mandate|inactive|revoked|deactivated/i.test(err.message)) {
+            await refreshMandate(mandate).catch(() => null);
+        }
+        return 'failed';
+    }
+}
+
+/** Debit one Mono mandate for a repayment (amount at least MONO_MIN_DEBIT). */
+async function debitMonoMandate(mandate: MandateRow, user: any, repayment: any, amount: number, log: Log): Promise<DebitResult> {
+    if (!mandate.monoMandateId) return 'failed';
+    const reference = monoPaymentReference('DDR');
+    const txn = await prisma.paymentTransaction.create({
+        data: {
+            userId: user.id,
+            loanId: repayment.loanId,
+            repaymentId: repayment.id,
+            provider: 'mono',
+            providerRef: reference,
+            amount,
+            status: 'pending',
+            metadata: { purpose: 'loan_repayment', mandateId: mandate.id, installment: repayment.installmentNumber },
+        },
+    });
+    try {
+        const debit = await debitMandate(mandate.monoMandateId, amount, reference, `DandoEV payment ${repayment.installmentNumber}`);
+        if (debit.status === 'successful') {
+            await settleSuccessfulCharge({ reference, status: 'success', amount: Math.round(amount * 100), channel: 'mono_direct_debit' });
+            return 'success';
+        }
+        if (debit.status === 'processing' || !debit.status) {
+            log.info({ reference }, 'Mono debit processing; waiting for webhook');
+            return 'processing';
+        }
+        throw new Error(debit.message || `Mono debit ${debit.status}`);
+    } catch (err: any) {
+        await prisma.paymentTransaction.update({ where: { id: txn.id }, data: { status: 'failed', metadata: { ...(txn.metadata as object), error: String(err.message).slice(0, 300) } } });
+        log.warn({ error: err.message, mandateId: mandate.id }, 'Mono direct debit failed; trying the next account or card');
+        return 'failed';
     }
 }

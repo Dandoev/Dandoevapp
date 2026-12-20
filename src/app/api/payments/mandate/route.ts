@@ -1,55 +1,70 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { withAuth, type ApiContext } from '@/lib/api-handler';
 import { checkRateLimit, rateLimitResponse } from '@/lib/rate-limiter';
-import { getMonoSecretKey } from '@/lib/mono';
 import { MonoDebitError } from '@/lib/mono-direct-debit';
-import { mandateView, refreshMandate } from '@/lib/mandate-service';
-import { DirectDebitError, LIVE_LOAN, startDirectDebit } from '@/lib/direct-debit';
+import { PaystackDebitError } from '@/lib/paystack-direct-debit';
+import { mandateView, refreshOpenMandates } from '@/lib/mandate-service';
+import {
+  DirectDebitError, directDebitAvailable, isWorkingMandate, LIVE_LOAN, MAX_DEBIT_ACCOUNTS, pickMainMandate, startDirectDebit, userMandates,
+} from '@/lib/direct-debit';
 import prisma from '@/lib/prisma';
 import logger from '@/lib/logger';
 
-async function latest(userId: string) {
-  return prisma.debitMandate.findFirst({ where: { userId }, orderBy: { createdAt: 'desc' } });
+/**
+ * What the app shows: `mandate` is the main one (older app versions read only this);
+ * `accounts` every bank account with a direct debit working or being set up.
+ */
+async function view(userId: string) {
+  const rows = await userMandates(userId);
+  const working = rows.filter(isWorkingMandate);
+  const settingUp = rows.filter((m) => mandateView(m)?.url);
+  return {
+    mandate: mandateView(pickMainMandate(rows)),
+    accounts: [...working, ...settingUp].map(mandateView),
+    canAddAccount: working.length > 0 && working.length < MAX_DEBIT_ACCOUNTS,
+    maxAccounts: MAX_DEBIT_ACCOUNTS,
+  };
 }
 
-/** GET /api/payments/mandate — the customer's direct-debit status. */
+/** GET /api/payments/mandate — the customer's direct debits. */
 export const GET = withAuth(async (_req: NextRequest, ctx: ApiContext) => {
-  const [enabled, row, loan] = await Promise.all([
-    getMonoSecretKey('payments').then(Boolean),
-    latest(ctx.user.sub),
+  const [enabled, data, loan] = await Promise.all([
+    directDebitAvailable(),
+    view(ctx.user.sub),
     prisma.loan.findFirst({ where: { userId: ctx.user.sub, status: { in: [...LIVE_LOAN] } }, select: { id: true } }),
   ]);
-  return NextResponse.json({ success: true, data: { enabled, hasLoan: !!loan, mandate: mandateView(row) } });
+  return NextResponse.json({ success: true, data: { enabled, hasLoan: !!loan, ...data } });
 });
 
 /**
- * POST /api/payments/mandate — start a direct debit for the customer's current plan.
- * Returns the Mono page where they choose their account and authorise it (₦50 transfer).
+ * POST /api/payments/mandate { returnTo?: 'app', addAccount?: true }
+ * Start a direct debit for the customer's current plan (or on another bank account).
+ * Returns the provider's page where they choose their account and authorise it (small transfer).
  */
 export const POST = withAuth(async (req: NextRequest, ctx: ApiContext) => {
   const userId = ctx.user.sub;
-  // { returnTo: 'app' }: Mono sends the customer back into the mobile app.
-  const fromApp = (await req.json().catch(() => ({})))?.returnTo === 'app';
+  const body = (await req.json().catch(() => ({}))) ?? {};
+  // returnTo 'app': the provider sends the customer back into the mobile app.
+  const fromApp = body.returnTo === 'app';
+  const addAccount = body.addAccount === true;
   const log = logger.child({ requestId: ctx.requestId, route: 'payments/mandate', userId });
 
-  const limited = await checkRateLimit(`mandate:${userId}`, { maxRequests: 5, windowSeconds: 86_400 });
+  const limited = await checkRateLimit(`mandate:${userId}`, { maxRequests: 8, windowSeconds: 86_400 });
   if (!limited.allowed) return rateLimitResponse(limited);
 
   try {
-    const data = await startDirectDebit(userId, { fromApp });
+    const data = await startDirectDebit(userId, { fromApp, addAccount });
     return NextResponse.json({ success: true, data });
   } catch (err) {
     if (err instanceof DirectDebitError) return NextResponse.json({ error: err.message }, { status: err.status });
-    log.error({ error: (err as Error).message }, 'Could not start Mono mandate');
-    const status = err instanceof MonoDebitError && err.status === 503 ? 503 : 502;
-    return NextResponse.json({ error: 'We could not start the direct debit. Please try again shortly.' }, { status });
+    log.error({ error: (err as Error).message }, 'Could not start a direct debit');
+    const unavailable = (err instanceof MonoDebitError || err instanceof PaystackDebitError) && err.status === 503;
+    return NextResponse.json({ error: 'We could not start the direct debit. Please try again shortly.' }, { status: unavailable ? 503 : 502 });
   }
 });
 
-/** PATCH /api/payments/mandate — refresh the status from Mono (after the customer returns). */
+/** PATCH /api/payments/mandate — refresh from the provider (after the customer returns). */
 export const PATCH = withAuth(async (_req: NextRequest, ctx: ApiContext) => {
-  const row = await latest(ctx.user.sub);
-  if (!row) return NextResponse.json({ success: true, data: { mandate: null } });
-  const fresh = await refreshMandate(row).catch(() => row);
-  return NextResponse.json({ success: true, data: { mandate: mandateView(fresh) } });
+  await refreshOpenMandates(ctx.user.sub);
+  return NextResponse.json({ success: true, data: await view(ctx.user.sub) });
 });

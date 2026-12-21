@@ -174,6 +174,7 @@ export async function performAccountDeletion(
         phone: null,
         firstName: 'Deleted',
         lastName: 'User',
+        middleName: null,
         passwordHash: 'DELETED',
         customerStatus: 'suspended',
         dateOfBirth: null,

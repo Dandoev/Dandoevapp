@@ -113,6 +113,7 @@ export type Me = {
   nameLock?: 'verified' | 'plan' | null;
   firstName: string;
   lastName: string;
+  middleName?: string | null;
   phone?: string | null;
   kycStatus: string;
   customerStatus: string;

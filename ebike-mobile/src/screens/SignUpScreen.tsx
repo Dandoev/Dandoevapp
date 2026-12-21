@@ -33,6 +33,7 @@ export default function SignUpScreen() {
   const [method, setMethod] = useDraft<SignInMethod>('signup.method', 'phone');
   const [firstName, setFirstName] = useDraft('signup.firstName', '');
   const [lastName, setLastName] = useDraft('signup.lastName', '');
+  const [middleName, setMiddleName] = useDraft('signup.middleName', '');
   const [email, setEmail] = useDraft('signup.email', '');
   const [phone, setPhone] = useDraft('signup.phone', '');
   const [password, setPassword] = useState('');
@@ -87,8 +88,11 @@ export default function SignUpScreen() {
 
   const handleContinue = async () => {
     const e: Record<string, string> = {};
+    if (lastName.trim().length < 2) e.lastName = 'Enter your surname';
+    else if (/[^\p{L}\p{M}'’ -]/u.test(lastName)) e.lastName = 'Use letters only';
     if (firstName.trim().length < 2) e.firstName = 'Enter your first name';
-    if (lastName.trim().length < 2) e.lastName = 'Enter your last name';
+    else if (/[^\p{L}\p{M}'’ -]/u.test(firstName)) e.firstName = 'Use letters only';
+    if (/[^\p{L}\p{M}'’ -]/u.test(middleName)) e.middleName = 'Use letters only';
     if (method === 'phone' && !/^[789][01]\d{8}$/.test(localPhone(phone))) e.phone = 'Enter your phone number, like 0803 123 4567';
     if (method === 'email' && !/^\S+@\S+\.\S+$/.test(email.trim())) e.email = 'Enter a valid email address';
     if (password.length < 8) e.password = 'Use at least 8 characters';
@@ -111,7 +115,7 @@ export default function SignUpScreen() {
     try {
       const res = await api<{ session: { access_token: string; refresh_token: string } | null }>('/api/auth/signup/verify', {
         method: 'POST', auth: false,
-        body: { channel: method, ...target, code: value, firstName: firstName.trim(), lastName: lastName.trim(), password },
+        body: { channel: method, ...target, code: value, firstName: firstName.trim(), lastName: lastName.trim(), middleName: middleName.trim(), password },
       });
       clearDrafts('signup');
       await rememberUser({
@@ -196,9 +200,11 @@ export default function SignUpScreen() {
               onChange={m => { setMethod(m); setErrors({}); }}
             />
           </View>
-          <Field label="First name" value={firstName} onChangeText={setFirstName} autoComplete="given-name" textContentType="givenName" error={errors.firstName} />
-          <Field label="Last name" value={lastName} onChangeText={setLastName} autoComplete="family-name" textContentType="familyName" error={errors.lastName} />
-          <Note icon={Info}>Use your name exactly as it is on your BVN (bank records): same spelling and order. If it doesn't match, your identity check will fail and you'll be asked to fix it.</Note>
+          <Field label="Surname" value={lastName} onChangeText={setLastName} autoComplete="family-name" textContentType="familyName" maxLength={60} error={errors.lastName} />
+          <Field label="First name" value={firstName} onChangeText={setFirstName} autoComplete="given-name" textContentType="givenName" maxLength={60} error={errors.firstName} />
+          <Field label="Middle name (optional)" value={middleName} onChangeText={setMiddleName} autoComplete="name-middle" textContentType="middleName" maxLength={60} error={errors.middleName}
+            helper="If your NIN has a middle name, please add it." />
+          <Note icon={Info}>Type your names exactly as they are on your NIN slip, with the surname in the surname box. If they don't match, your identity check will fail and you'll be asked to fix it.</Note>
           {method === 'phone' ? (
             <Field label="Phone number" value={phone} onChangeText={setPhone} placeholder="803 000 0000" keyboardType="phone-pad" autoComplete="tel"
               textContentType="telephoneNumber" error={errors.phone} helper="We'll send a code to this number by SMS."

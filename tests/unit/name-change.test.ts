@@ -30,6 +30,7 @@ vi.mock('@/lib/supabase', () => ({ supabaseAdmin: { auth: { admin: { updateUserB
 vi.mock('@/lib/logger', () => ({ default: { info: () => {}, warn: () => {}, error: () => {} } }));
 
 import { changeName, nameSchema } from '@/lib/name-change';
+import { completeSignupSchema } from '@/lib/signup-verification';
 
 const rider = { userId: 'u1', firstName: 'Adaeze', lastName: 'Obi', actor: { id: 'u1' } };
 
@@ -67,6 +68,26 @@ describe('correcting a name', () => {
     expect(db.user!.firstName).toBe('Adaeze');
     expect(db.audits[0]).toMatchObject({ userId: 'staff1', action: 'name_corrected_by_staff', resourceId: 'u1' });
     expect(db.audits[0].details).toContain('Misspelt at sign-up');
+  });
+
+  it('the middle name is optional: kept when not sent, removed when emptied, logged when added', async () => {
+    await changeName({ ...rider, middleName: 'Jane' });
+    expect(db.user!.middleName).toBe('Jane');
+    expect(db.audits[0].details).toBe('Name changed from "Ada Obi" to "Adaeze Jane Obi".');
+    await changeName({ ...rider, firstName: 'Ada' });
+    expect(db.user!.middleName).toBe('Jane');
+    await changeName({ ...rider, firstName: 'Ada', middleName: '' });
+    expect(db.user!.middleName).toBeNull();
+  });
+
+  it('sign-up: surname and first name are required, the middle name is not', () => {
+    const form = { channel: 'phone', phone: '08031234567', code: '123456', password: 'longenough', firstName: 'Ada', lastName: 'Obi' };
+    expect(completeSignupSchema.parse(form).middleName).toBeUndefined();
+    expect(completeSignupSchema.parse({ ...form, middleName: ' Jane ' }).middleName).toBe('Jane');
+    expect(completeSignupSchema.parse({ ...form, middleName: '' }).middleName).toBe('');
+    expect(completeSignupSchema.safeParse({ ...form, lastName: '' }).success).toBe(false);
+    expect(completeSignupSchema.safeParse({ ...form, firstName: '' }).success).toBe(false);
+    expect(completeSignupSchema.safeParse({ ...form, middleName: 'J4ne' }).success).toBe(false);
   });
 
   it("staff can't rename a staff account here", async () => {

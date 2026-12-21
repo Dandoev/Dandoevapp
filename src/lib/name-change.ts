@@ -10,19 +10,10 @@ import { z } from 'zod';
 import prisma from './prisma';
 import logger from './logger';
 import { pushNotices, saveNotice, type Notice } from './customer-notice';
+import { firstName, lastName, middleName } from './person-name';
 import { supabaseAdmin } from './supabase';
 
-const part = (label: string) =>
-  z.string()
-    .transform((s) => s.normalize('NFC').replace(/[’‘`]/g, "'").replace(/\s+/g, ' ').trim())
-    .pipe(
-      z.string()
-        .min(2, `Enter the ${label}`)
-        .max(60, `The ${label} is too long`)
-        .regex(/^\p{L}[\p{L}\p{M}' -]*$/u, `The ${label} can only have letters, spaces, hyphens and apostrophes`)
-    );
-
-export const nameSchema = z.object({ firstName: part('first name'), lastName: part('last name') });
+export const nameSchema = z.object({ firstName, lastName, middleName });
 
 export class NameChangeError extends Error {
   constructor(message: string, public readonly status = 409) { super(message); }
@@ -51,6 +42,8 @@ export async function changeName(input: {
   userId: string;
   firstName: string;
   lastName: string;
+  /** Left out: unchanged. Empty: no middle name. */
+  middleName?: string;
   actor: { id: string; ip?: string | null; ua?: string | null };
   /** Staff only: why. Left out when the rider changes their own name. */
   staffReason?: string;
@@ -59,24 +52,26 @@ export async function changeName(input: {
   const byStaff = staffReason !== undefined;
   const user = await prisma.user.findUnique({
     where: { id: userId },
-    select: { id: true, firstName: true, lastName: true, role: true, email: true, ninVerified: true, bvnVerified: true },
+    select: { id: true, firstName: true, lastName: true, middleName: true, role: true, email: true, ninVerified: true, bvnVerified: true },
   });
   if (!user || user.email.endsWith('@deleted.invalid')) throw new NameChangeError('Account not found', 404);
   if (byStaff && user.role !== 'customer') throw new NameChangeError('Only customer names are changed here.', 403);
-  if (user.firstName === firstName && user.lastName === lastName) throw new NameChangeError('That is already the name on the account.', 400);
+  const middleName = input.middleName === undefined ? user.middleName : input.middleName || null;
+  if (user.firstName === firstName && user.lastName === lastName && (user.middleName ?? null) === (middleName ?? null)) throw new NameChangeError('That is already the name on the account.', 400);
   if (!byStaff) {
     const lock = await nameLock(user);
     if (lock) throw new NameChangeError(LOCK_MESSAGE[lock]);
   }
 
-  const from = `${user.firstName} ${user.lastName}`.trim();
-  const to = `${firstName} ${lastName}`;
+  const full = (...parts: (string | null | undefined)[]) => parts.filter(Boolean).join(' ');
+  const from = full(user.firstName, user.middleName, user.lastName);
+  const to = full(firstName, middleName, lastName);
   const outbox: Notice[] = [];
   await prisma.$transaction(async (tx) => {
     // The conditions stop a rider's change landing just after their identity was confirmed.
     const done = await tx.user.updateMany({
       where: { id: userId, ...(byStaff ? {} : { ninVerified: false, bvnVerified: false }) },
-      data: { firstName, lastName },
+      data: { firstName, lastName, middleName },
     });
     if (!done.count) throw new NameChangeError(LOCK_MESSAGE.verified);
     await tx.auditLog.create({
@@ -100,5 +95,5 @@ export async function changeName(input: {
   } catch (error) {
     logger.warn({ userId, error: (error as Error).message }, 'Name changed, but not on the login');
   }
-  return { firstName, lastName };
+  return { firstName, lastName, middleName };
 }

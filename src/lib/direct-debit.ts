@@ -18,13 +18,15 @@ import { initiateMandate, monoPaymentReference } from './mono-direct-debit';
 import { getMonoSecretKey } from './mono';
 import { getSetting } from './integration-settings';
 import { initializeAuthorization, PaystackDebitError } from './paystack-direct-debit';
-import { mandateView } from './mandate-service';
+import { mandateView, refreshMandate } from './mandate-service';
 import { enqueueNotification } from './queue';
 
 export const LIVE_LOAN = ['pending', 'under_review', 'approved', 'active'] as const;
 const REQUIRE_KEY = 'direct_debit_required';
 const SENT_PREFIX = 'direct_debit_link_sent:';
 const LINK_DAYS = 14;
+/** A Paystack link this new is opened again (a double tap); an older one is replaced. */
+const REUSE_PAYSTACK_LINK_MS = 2 * 60_000;
 /** Bank accounts a rider can have direct debits on at once. */
 export const MAX_DEBIT_ACCOUNTS = 3;
 
@@ -105,9 +107,17 @@ export async function startDirectDebit(userId: string, opts: { fromApp?: boolean
   if (working.length >= MAX_DEBIT_ACCOUNTS) {
     throw new DirectDebitError(`You can have automatic payments on up to ${MAX_DEBIT_ACCOUNTS} bank accounts.`, 409);
   }
+  // Paystack keeps saying "pending" after its page fails to link an account, and the same link can
+  // show the same error again. So a rider who comes back gets a new link, unless the earlier
+  // attempt turns out to have been approved.
+  const replaced: string[] = [];
   for (const m of mandates) {
     const view = mandateView(m);
-    if (view?.url) return { url: view.url, mandate: view };
+    if (!view?.url) continue;
+    if (m.provider !== 'paystack' || Date.now() - m.createdAt.getTime() < REUSE_PAYSTACK_LINK_MS) return { url: view.url, mandate: view };
+    const now = await refreshMandate(m).catch(() => m);
+    if (isWorkingMandate(now)) throw new DirectDebitError('Your bank account is already linked. There is nothing more to do: we will notify you when it is on.', 409);
+    replaced.push(m.id);
   }
 
   const loan = await prisma.loan.findFirst({
@@ -137,8 +147,10 @@ export async function startDirectDebit(userId: string, opts: { fromApp?: boolean
       const saved = await prisma.debitMandate.create({
         data: { userId, loanId: loan.id, provider: 'paystack', reference: auth.reference, monoUrl: auth.redirect_url, amountLimit, startDate, endDate },
       });
+      // The old links are no longer offered. Their rows stay open, so a late approval is still recorded.
+      if (replaced.length) await prisma.debitMandate.updateMany({ where: { id: { in: replaced } }, data: { monoUrl: null } }).catch(() => null);
       await prisma.auditLog.create({
-        data: { userId, action: 'mandate_started', resource: 'loan', resourceId: loan.id, details: `Direct debit started with Paystack${extra}.` },
+        data: { userId, action: 'mandate_started', resource: 'loan', resourceId: loan.id, details: `Direct debit started with Paystack${extra}${replaced.length ? ' (a new link after an unfinished attempt)' : ''}.` },
       }).catch(() => null);
       logger.info({ mandateId: saved.id, userId, provider: 'paystack' }, 'Direct debit started');
       return { url: auth.redirect_url, mandate: mandateView(saved) };

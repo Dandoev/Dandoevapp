@@ -14,7 +14,7 @@ import { setSessionCookies } from '@/lib/web-session';
 
 /**
  * POST /api/auth/signup/verify
- *   { channel, phone | email, code, firstName, lastName, password }
+ *   { channel, phone | email, code, firstName, lastName, middleName?, password }
  *
  * Step 2 of creating an account: checks the code from /send-code, creates the
  * login (already confirmed) and the profile, and returns a session so the app
@@ -77,6 +77,7 @@ export async function POST(req: NextRequest) {
           email,
           firstName: d.firstName,
           lastName: d.lastName,
+          middleName: d.middleName || null,
           phone,
           isPhoneVerified: !!phone,
           // They typed the code we emailed them.

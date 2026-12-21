@@ -7,7 +7,7 @@ import { checkRateLimit, rateLimitResponse } from '@/lib/rate-limiter';
 type Context = ApiContext & { validatedBody: z.infer<typeof nameSchema> };
 
 /**
- * PATCH /api/user/name   { firstName, lastName }
+ * PATCH /api/user/name   { firstName, lastName, middleName? }
  * The rider corrects their own name (e.g. to match their NIN). Refused once their identity
  * is confirmed or a plan is approved: staff correct it then.
  */

@@ -19,7 +19,7 @@ function SignUpPageContent() {
     const redirectTo = safeRedirect(searchParams.get('redirect')) || '/dashboard';
 
     const [step, setStep] = useState<1 | 2>(1);
-    const [form, setForm] = useState({ firstName: '', lastName: '', phone: '', password: '', confirmPassword: '', code: '' });
+    const [form, setForm] = useState({ firstName: '', lastName: '', middleName: '', phone: '', password: '', confirmPassword: '', code: '' });
     const [showPassword, setShowPassword] = useState(false);
     const [loading, setLoading] = useState(false);
     const [error, setError] = useState('');
@@ -37,7 +37,7 @@ function SignUpPageContent() {
         e?.preventDefault();
         if (loading) return;
         setError('');
-        if (form.firstName.trim().length < 2 || form.lastName.trim().length < 2) return setError('Enter your first and last name.');
+        if (form.firstName.trim().length < 2 || form.lastName.trim().length < 2) return setError('Enter your surname and first name.');
         if (form.password.length < 8) return setError('Use at least 8 characters for your password.');
         if (form.password !== form.confirmPassword) return setError('The two passwords don’t match.');
         setLoading(true);
@@ -61,7 +61,7 @@ function SignUpPageContent() {
         try {
             const { ok, data } = await post('/api/auth/signup/verify', {
                 channel: 'phone', phone: form.phone, code: form.code,
-                firstName: form.firstName.trim(), lastName: form.lastName.trim(), password: form.password, web: true,
+                firstName: form.firstName.trim(), lastName: form.lastName.trim(), middleName: form.middleName.trim(), password: form.password, web: true,
             });
             if (!ok) {
                 setError(data.error || 'That code didn’t work. Try again.');
@@ -99,19 +99,25 @@ function SignUpPageContent() {
                                 <form onSubmit={sendCode} className="flex flex-col gap-4">
                                     <div className="grid grid-2" style={{ gap: '1rem' }}>
                                         <div className="form-group">
-                                            <label className="form-label">First name</label>
-                                            <input className="form-input" required autoComplete="given-name" placeholder="John"
-                                                value={form.firstName} onChange={e => updateForm('firstName', e.target.value)} />
-                                        </div>
-                                        <div className="form-group">
-                                            <label className="form-label">Last name</label>
-                                            <input className="form-input" required autoComplete="family-name" placeholder="Doe"
+                                            <label className="form-label" htmlFor="surname">Surname</label>
+                                            <input id="surname" className="form-input" required maxLength={60} autoComplete="family-name"
                                                 value={form.lastName} onChange={e => updateForm('lastName', e.target.value)} />
                                         </div>
+                                        <div className="form-group">
+                                            <label className="form-label" htmlFor="first-name">First name</label>
+                                            <input id="first-name" className="form-input" required maxLength={60} autoComplete="given-name"
+                                                value={form.firstName} onChange={e => updateForm('firstName', e.target.value)} />
+                                        </div>
+                                    </div>
+                                    <div className="form-group">
+                                        <label className="form-label" htmlFor="middle-name">Middle name (optional)</label>
+                                        <input id="middle-name" className="form-input" maxLength={60} autoComplete="additional-name" aria-describedby="middle-name-help"
+                                            value={form.middleName} onChange={e => updateForm('middleName', e.target.value)} />
+                                        <span id="middle-name-help" style={{ fontSize: 'var(--text-xs)', color: 'var(--gray-500)' }}>If your NIN has a middle name, please add it.</span>
                                     </div>
                                     <div role="note" style={{ display: 'flex', gap: 8, alignItems: 'flex-start', fontSize: 'var(--text-sm)', color: 'var(--gray-600)', background: 'var(--gray-50)', borderRadius: 'var(--radius-md)', padding: '0.625rem 0.75rem', marginTop: '-0.25rem' }}>
                                         <span aria-hidden style={{ fontWeight: 700, color: 'var(--primary)' }}>ⓘ</span>
-                                        <span>Use your name exactly as it is on your BVN (bank records): same spelling and order. If it doesn&apos;t match, your identity check will fail and you&apos;ll be asked to fix it.</span>
+                                        <span>Type your names exactly as they are on your NIN slip, with the surname in the surname box. If they don&apos;t match, your identity check will fail and you&apos;ll be asked to fix it.</span>
                                     </div>
                                     <div className="form-group">
                                         <label className="form-label">Phone number</label>

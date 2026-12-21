@@ -3,13 +3,14 @@
 import { useEffect, useState } from 'react';
 import { UserPen, X } from 'lucide-react';
 
-type Current = { firstName: string; lastName: string; ninVerified: boolean; bvnVerified: boolean; ninName: string | null; bvnName: string | null };
+type Current = { firstName: string; lastName: string; middleName: string | null; ninVerified: boolean; bvnVerified: boolean; ninName: string | null; bvnName: string | null };
 
 /** Staff correct a customer's name (e.g. to match their NIN). The reason is kept in the audit log. */
 export default function CorrectNameModal({ userId, onClose, onDone }: { userId: string; onClose: () => void; onDone: () => void }) {
     const [now, setNow] = useState<Current | null>(null);
     const [firstName, setFirstName] = useState('');
     const [lastName, setLastName] = useState('');
+    const [middleName, setMiddleName] = useState('');
     const [reason, setReason] = useState('');
     const [error, setError] = useState<string | null>(null);
     const [busy, setBusy] = useState(false);
@@ -22,6 +23,7 @@ export default function CorrectNameModal({ userId, onClose, onDone }: { userId: 
                 setNow(d.data);
                 setFirstName(d.data.firstName);
                 setLastName(d.data.lastName);
+                setMiddleName(d.data.middleName ?? '');
             })
             .catch((e) => setError(e.message));
     }, [userId]);
@@ -32,7 +34,7 @@ export default function CorrectNameModal({ userId, onClose, onDone }: { userId: 
         setError(null);
         try {
             const r = await fetch(`/api/admin/users/${userId}/name`, {
-                method: 'PATCH', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ firstName, lastName, reason }),
+                method: 'PATCH', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ firstName, lastName, middleName, reason }),
             });
             const d = await r.json().catch(() => ({}));
             if (!r.ok) throw new Error(d.error || 'The name was not changed.');
@@ -44,7 +46,7 @@ export default function CorrectNameModal({ userId, onClose, onDone }: { userId: 
         }
     };
 
-    const changed = !!now && (firstName.trim() !== now.firstName || lastName.trim() !== now.lastName);
+    const changed = !!now && (firstName.trim() !== now.firstName || lastName.trim() !== now.lastName || middleName.trim() !== (now.middleName ?? ''));
     const label = { display: 'flex', flexDirection: 'column', gap: 4, marginBottom: '0.75rem' } as const;
 
     return (
@@ -58,7 +60,7 @@ export default function CorrectNameModal({ userId, onClose, onDone }: { userId: 
                 {now && (
                     <>
                         <div style={{ fontSize: 'var(--text-sm)', color: 'var(--gray-700)', lineHeight: 1.7, marginBottom: '1rem' }}>
-                            <div>Name now: <strong>{now.firstName} {now.lastName}</strong></div>
+                            <div>Name now: <strong>{[now.firstName, now.middleName, now.lastName].filter(Boolean).join(' ')}</strong></div>
                             <div>Name on NIN: <strong>{now.ninName ?? 'Not on file yet'}</strong></div>
                             <div>Name on BVN: <strong>{now.bvnName ?? 'Not on file yet'}</strong></div>
                         </div>
@@ -67,8 +69,9 @@ export default function CorrectNameModal({ userId, onClose, onDone }: { userId: 
                                 This customer&apos;s identity is already confirmed in the current name. Only fix a spelling mistake here, not a change to another person.
                             </div>
                         )}
+                        <label style={label}><span className="form-label">Surname</span><input className="form-input" value={lastName} maxLength={60} onChange={(e) => setLastName(e.target.value)} /></label>
                         <label style={label}><span className="form-label">First name</span><input className="form-input" value={firstName} maxLength={60} onChange={(e) => setFirstName(e.target.value)} /></label>
-                        <label style={label}><span className="form-label">Last name (surname)</span><input className="form-input" value={lastName} maxLength={60} onChange={(e) => setLastName(e.target.value)} /></label>
+                        <label style={label}><span className="form-label">Middle name (if it&apos;s on their NIN)</span><input className="form-input" value={middleName} maxLength={60} onChange={(e) => setMiddleName(e.target.value)} /></label>
                         <label style={label}><span className="form-label">Why? (kept in the audit log)</span><input className="form-input" value={reason} maxLength={300} onChange={(e) => setReason(e.target.value)} placeholder="e.g. Surname misspelt; checked against the NIN slip" /></label>
                         <p style={{ fontSize: 'var(--text-xs)', color: 'var(--gray-500)', marginBottom: '1rem' }}>The customer gets a notification. If their NIN check failed because of the name, they can try it again.</p>
                     </>

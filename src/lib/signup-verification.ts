@@ -4,6 +4,7 @@
 // Codes live in Redis (see phone-verification.ts), keyed by the phone / email.
 // ============================================================
 import { z } from 'zod';
+import { firstName, lastName, middleName } from './person-name';
 import { normalizeNigerianPhone } from './phone-verification';
 
 /** Accounts made with a phone number only get this placeholder email for the login. No mail is ever sent to it. */
@@ -25,6 +26,7 @@ export const resetCodeKey = (phone: string) => `reset:phone:${phone}`;
 /** The Redis key owner for a sign-up code. */
 export const signupCodeKey = (channel: SignupChannel, target: string) => `signup:${channel}:${target}`;
 
+// Names: Surname, First name and an optional Middle name, as on the NIN slip.
 const email = z.string().trim().toLowerCase().email('Enter a valid email address').max(255);
 
 export const sendCodeSchema = z.discriminatedUnion('channel', [
@@ -32,15 +34,14 @@ export const sendCodeSchema = z.discriminatedUnion('channel', [
   z.object({ channel: z.literal('email'), email }),
 ]);
 
-const name = (what: string) => z.string().trim().min(2, `Enter your ${what}`).max(100);
-
 export const completeSignupSchema = z.object({
   channel: z.enum(['phone', 'email']),
   phone: z.string().max(20).optional(),
   email: email.optional(),
   code: z.string().regex(/^\d{6}$/, 'Enter the 6-digit code'),
-  firstName: name('first name'),
-  lastName: name('last name'),
+  firstName,
+  lastName, // surname
+  middleName,
   password: z.string().min(8, 'Use at least 8 characters').max(128),
 });
 

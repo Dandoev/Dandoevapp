@@ -26,7 +26,7 @@ export const GET = withRoles(['super_admin', 'finance_admin', 'compliance_office
       bike: { select: { id: true, name: true, brand: true, price: true, images: true } },
       user: {
         select: {
-          id: true, firstName: true, lastName: true, email: true, phone: true, isPhoneVerified: true, dateOfBirth: true,
+          id: true, firstName: true, lastName: true, middleName: true, email: true, phone: true, isPhoneVerified: true, dateOfBirth: true,
           address: true, city: true, state: true, createdAt: true, bvnVerified: true, ninVerified: true, bankName: true, bankAccountName: true, monoAccountId: true,
         },
       },
@@ -67,7 +67,7 @@ export const GET = withRoles(['super_admin', 'finance_admin', 'compliance_office
       blockers,
       bike: loan.bike ? { ...loan.bike, price: Number(loan.bike.price), image: loan.bike.images?.[0] ?? null } : null,
       applicant: {
-        id: u.id, name: `${u.firstName} ${u.lastName}`.trim(), email: isPlaceholderEmail(u.email) ? null : u.email, phone: u.phone,
+        id: u.id, name: [u.firstName, u.middleName, u.lastName].filter(Boolean).join(' '), email: isPlaceholderEmail(u.email) ? null : u.email, phone: u.phone,
         phoneVerified: u.isPhoneVerified, dateOfBirth: u.dateOfBirth, address: [u.address, u.city, u.state].filter(Boolean).join(', ') || null,
         joined: u.createdAt, bvnVerified: u.bvnVerified, ninVerified: u.ninVerified,
         bank: u.bankName ? `${u.bankName}${u.bankAccountName ? ` · ${u.bankAccountName}` : ''}` : null,

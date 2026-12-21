@@ -37,6 +37,7 @@ export default function EditProfileScreen() {
   const [me, setMe] = useState<Me | null>(null);
   const [firstName, setFirstName] = useState('');
   const [lastName, setLastName] = useState('');
+  const [middleName, setMiddleName] = useState('');
   const [dob, setDob] = useState('');
   const [address, setAddress] = useState('');
   const [city, setCity] = useState('');
@@ -51,6 +52,7 @@ export default function EditProfileScreen() {
         setMe(user);
         setFirstName(user.firstName ?? '');
         setLastName(user.lastName ?? '');
+        setMiddleName(user.middleName ?? '');
         setDob(isoToDob(user.dateOfBirth));
         setAddress(user.address ?? '');
         setCity(user.city ?? '');
@@ -61,7 +63,7 @@ export default function EditProfileScreen() {
 
   const dobLocked = !!me?.bvnVerified && !!me?.dateOfBirth;
   const canEditName = !kyc && me?.nameLock === null;
-  const nameChanged = canEditName && (firstName.trim() !== me?.firstName || lastName.trim() !== me?.lastName);
+  const nameChanged = canEditName && (firstName.trim() !== me?.firstName || lastName.trim() !== me?.lastName || middleName.trim() !== (me?.middleName ?? ''));
   const missing = missingDetails(me);
   // Level 1: ask only for what's missing. Profile → Personal details: show everything to change.
   const askDob = !kyc || !me?.dateOfBirth;
@@ -75,7 +77,7 @@ export default function EditProfileScreen() {
     const e: Record<string, string> = {};
     const m = /^(\d{2})\/(\d{2})\/(\d{4})$/.exec(dob);
     if (nameChanged && firstName.trim().length < 2) e.firstName = 'Enter your first name';
-    if (nameChanged && lastName.trim().length < 2) e.lastName = 'Enter your last name';
+    if (nameChanged && lastName.trim().length < 2) e.lastName = 'Enter your surname';
     if (askDob && !dobLocked && !m) e.dob = 'Type it like this: 25/12/1995';
     if (askAddress) {
       if (address.trim().length < 8) e.address = 'Type your full address: house number, street and area';
@@ -87,7 +89,7 @@ export default function EditProfileScreen() {
     setBusy(true);
     try {
       if (nameChanged) {
-        const name = { firstName: firstName.trim(), lastName: lastName.trim() };
+        const name = { firstName: firstName.trim(), lastName: lastName.trim(), middleName: middleName.trim() };
         await api('/api/user/name', { method: 'PATCH', body: name });
         if (me) setMe({ ...me, ...name }); // saved: don't send it again if the rest fails
       }
@@ -141,12 +143,13 @@ export default function EditProfileScreen() {
             <>
               {canEditName ? (
                 <>
+                  <Field label="Surname" value={lastName} onChangeText={setLastName} autoComplete="family-name" maxLength={60} error={errors.lastName} />
                   <Field label="First name" value={firstName} onChangeText={setFirstName} autoComplete="given-name" maxLength={60} error={errors.firstName} />
-                  <Field label="Last name (surname)" value={lastName} onChangeText={setLastName} autoComplete="family-name" maxLength={60} error={errors.lastName}
-                    helper="Type your names as they are on your NIN. You can't change them after your identity is confirmed." />
+                  <Field label="Middle name (optional)" value={middleName} onChangeText={setMiddleName} autoComplete="name-middle" maxLength={60}
+                    helper="If your NIN has a middle name, please add it. Type your names as they are on your NIN. You can't change them after your identity is confirmed." />
                 </>
               ) : (
-                <Field label="Name" value={`${me.firstName ?? ''} ${me.lastName ?? ''}`.trim()} editable={false}
+                <Field label="Name" value={[me.firstName, me.middleName, me.lastName].filter(Boolean).join(' ')} editable={false}
                   helper={me.nameLock === 'verified' ? 'Your identity is confirmed. Contact us if your name needs correcting.' : me.nameLock === 'plan' ? 'You have a plan in this name. Contact us if it needs correcting.' : undefined} />
               )}
               <Field label="Phone number" value={me.phone ?? ''} editable={false} />

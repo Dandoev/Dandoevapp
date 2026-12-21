@@ -180,7 +180,8 @@ model User {
   email             String         @unique
   phone             String?        @unique
   firstName         String
-  lastName          String
+  lastName          String         // surname, as on the NIN
+  middleName        String?        // optional, as on the NIN
   passwordHash      String
   role              UserRole       @default(customer)
   customerStatus    CustomerStatus @default(registered)

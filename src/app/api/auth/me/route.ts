@@ -30,6 +30,7 @@ export async function GET(req: NextRequest) {
         email: true,
         firstName: true,
         lastName: true,
+        middleName: true,
         phone: true,
         role: true,
         customerStatus: true,

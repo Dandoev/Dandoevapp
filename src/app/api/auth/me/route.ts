@@ -5,6 +5,7 @@ import { ensureUserProfile } from '@/lib/user-profile';
 import { isPlaceholderEmail } from '@/lib/signup-verification';
 import { backfillProfile } from '@/lib/profile-backfill';
 import { viewableUrl } from '@/lib/storage';
+import { nameLock } from '@/lib/name-change';
 
 export async function GET(req: NextRequest) {
   try {
@@ -58,8 +59,11 @@ export async function GET(req: NextRequest) {
 
     // Phone-only accounts have a placeholder login email: don't show it.
     // The profile photo is private: send a link that works for an hour.
-    const photoUrl = await viewableUrl(user.profileImageUrl, 3600).catch(() => null);
-    return NextResponse.json({ user: { ...user, profileImageUrl: photoUrl, email: isPlaceholderEmail(user.email) ? null : user.email, phoneOnly: isPlaceholderEmail(user.email) } });
+    const [photoUrl, locked] = await Promise.all([
+      viewableUrl(user.profileImageUrl, 3600).catch(() => null),
+      nameLock(user), // whether they can still correct their own name
+    ]);
+    return NextResponse.json({ user: { ...user, profileImageUrl: photoUrl, nameLock: locked, email: isPlaceholderEmail(user.email) ? null : user.email, phoneOnly: isPlaceholderEmail(user.email) } });
   } catch (error: any) {
     return NextResponse.json({ error: 'Authentication internal error' }, { status: 500 });
   }

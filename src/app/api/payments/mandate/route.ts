@@ -2,10 +2,10 @@ import { NextRequest, NextResponse } from 'next/server';
 import { withAuth, type ApiContext } from '@/lib/api-handler';
 import { checkRateLimit, rateLimitResponse } from '@/lib/rate-limiter';
 import { MonoDebitError } from '@/lib/mono-direct-debit';
-import { PaystackDebitError } from '@/lib/paystack-direct-debit';
+import { directDebitBanks, PaystackDebitError } from '@/lib/paystack-direct-debit';
 import { mandateView, refreshOpenMandates } from '@/lib/mandate-service';
 import {
-  DirectDebitError, directDebitAvailable, isWorkingMandate, LIVE_LOAN, MAX_DEBIT_ACCOUNTS, pickMainMandate, startDirectDebit, userMandates,
+  DirectDebitError, directDebitAvailable, directDebitProvider, isWorkingMandate, LIVE_LOAN, MAX_DEBIT_ACCOUNTS, pickMainMandate, startDirectDebit, userMandates,
 } from '@/lib/direct-debit';
 import prisma from '@/lib/prisma';
 import logger from '@/lib/logger';
@@ -28,12 +28,14 @@ async function view(userId: string) {
 
 /** GET /api/payments/mandate — the customer's direct debits. */
 export const GET = withAuth(async (_req: NextRequest, ctx: ApiContext) => {
-  const [enabled, data, loan] = await Promise.all([
+  const [enabled, data, loan, supportedBanks] = await Promise.all([
     directDebitAvailable(),
     view(ctx.user.sub),
     prisma.loan.findFirst({ where: { userId: ctx.user.sub, status: { in: [...LIVE_LOAN] } }, select: { id: true } }),
+    // The banks that work, so riders know before they start (PalmPay and OPay, for example, don't).
+    directDebitProvider().then((p) => (p === 'paystack' ? directDebitBanks() : null)),
   ]);
-  return NextResponse.json({ success: true, data: { enabled, hasLoan: !!loan, ...data } });
+  return NextResponse.json({ success: true, data: { enabled, hasLoan: !!loan, supportedBanks, ...data } });
 });
 
 /**

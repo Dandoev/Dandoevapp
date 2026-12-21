@@ -109,6 +109,8 @@ export type Me = {
   bankAccountName?: string | null;
   bvnVerified?: boolean;
   ninVerified?: boolean;
+  /** null: the rider can still correct their name; otherwise why not. Missing on older servers. */
+  nameLock?: 'verified' | 'plan' | null;
   firstName: string;
   lastName: string;
   phone?: string | null;

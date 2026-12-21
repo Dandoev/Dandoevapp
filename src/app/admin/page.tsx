@@ -45,6 +45,7 @@ import MonoProfile from '@/components/admin/MonoProfile';
 import UserAvatar from '@/components/admin/UserAvatar';
 import { ACCOUNT_ACTION_ROLES, canSee, isStaffRole, ROLE_LABEL, type StaffRole } from '@/lib/admin-access';
 import AccountActionModal from '@/components/admin/AccountActionModal';
+import CorrectNameModal from '@/components/admin/CorrectNameModal';
 import StaffRolesPanel from '@/components/admin/StaffRolesPanel';
 import CompliancePanel from '@/components/admin/CompliancePanel';
 import DeletedAccountsPanel from '@/components/admin/DeletedAccountsPanel';
@@ -113,6 +114,7 @@ export default function AdminDashboard() {
     const [approveLoanId, setApproveLoanId] = useState<string | null>(null);
     // Reset KYC / delete account on a customer (super admin and logistics admin).
     const [accountAction, setAccountAction] = useState<{ userId: string; action: 'reset_kyc' | 'delete' } | null>(null);
+    const [renameUser, setRenameUser] = useState<string | null>(null);
     const [monoUser, setMonoUser] = useState<{ id: string; name: string } | null>(null);
     const [walletUser, setWalletUser] = useState<{ id: string; name: string } | null>(null);
     const [calendarUser, setCalendarUser] = useState<{ id: string; name: string } | null>(null);
@@ -929,7 +931,7 @@ export default function AdminDashboard() {
                 {detailsLoanId && (
                     <ApplicationDetails loanId={detailsLoanId} onClose={() => setDetailsLoanId(null)}
                         showMonoProfile={staff?.role === 'super_admin'}
-                        onAccountAction={staff && (ACCOUNT_ACTION_ROLES as string[]).includes(staff.role) ? (userId, action) => setAccountAction({ userId, action }) : undefined} />
+                        onAccountAction={staff && (ACCOUNT_ACTION_ROLES as string[]).includes(staff.role) ? (userId, action) => (action === 'correct_name' ? setRenameUser(userId) : setAccountAction({ userId, action })) : undefined} />
                 )}
                 {monoUser && (
                     <div role="dialog" aria-modal="true" onClick={() => setMonoUser(null)} style={{ position: 'fixed', inset: 0, background: 'rgba(15,15,30,0.45)', zIndex: 60, display: 'flex', justifyContent: 'flex-end' }}>
@@ -947,6 +949,16 @@ export default function AdminDashboard() {
                 )}
                 {walletUser && <WalletDrawer userId={walletUser.id} name={walletUser.name} onClose={() => setWalletUser(null)} />}
                 {calendarUser && <PaymentCalendarDrawer userId={calendarUser.id} name={calendarUser.name} onClose={() => setCalendarUser(null)} />}
+                {renameUser && (
+                    <CorrectNameModal userId={renameUser} onClose={() => setRenameUser(null)}
+                        onDone={async () => {
+                            setRenameUser(null);
+                            setDetailsLoanId(null);
+                            fetchUserList();
+                            const l = await fetch('/api/loans?scope=all').then(r => r.json()).catch(() => null);
+                            if (Array.isArray(l?.data)) setLoans(l.data);
+                        }} />
+                )}
                 {accountAction && (
                     <AccountActionModal userId={accountAction.userId} action={accountAction.action} onClose={() => setAccountAction(null)}
                         onDone={async () => {
@@ -1428,6 +1440,7 @@ export default function AdminDashboard() {
                                                         {staff.role === 'super_admin' && <button className="btn btn-ghost btn-sm" style={{ fontSize: 'var(--text-xs)' }} onClick={() => setMonoUser({ id: u.id, name: `${u.firstName} ${u.lastName}`.trim() })}>Mono data</button>}
                                                         <button className="btn btn-ghost btn-sm" style={{ fontSize: 'var(--text-xs)' }} onClick={() => setWalletUser({ id: u.id, name: `${u.firstName} ${u.lastName}`.trim() })}>Wallet</button>
                                                         <button className="btn btn-ghost btn-sm" style={{ fontSize: 'var(--text-xs)' }} onClick={() => setCalendarUser({ id: u.id, name: `${u.firstName} ${u.lastName}`.trim() })}>Payments</button>
+                                                        <button className="btn btn-ghost btn-sm" style={{ fontSize: 'var(--text-xs)' }} onClick={() => setRenameUser(u.id)}>Correct name</button>
                                                         <button className="btn btn-ghost btn-sm" style={{ fontSize: 'var(--text-xs)' }} onClick={() => setAccountAction({ userId: u.id, action: 'reset_kyc' })}>Reset KYC</button>
                                                         <button className="btn btn-ghost btn-sm" style={{ fontSize: 'var(--text-xs)', color: 'var(--danger)' }} onClick={() => setAccountAction({ userId: u.id, action: 'delete' })}>Delete</button>
                                                     </div>

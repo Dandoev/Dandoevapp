@@ -7,7 +7,7 @@ import { APP_NAME } from '@/lib/constants';
 import { formatNaira } from '@/lib/utils';
 
 type Mandate = { id?: string; provider?: string; status: string; readyToDebit: boolean; bankName: string | null; accountLast4: string | null; amountLimit: number; endDate: string; url: string | null };
-type State = { enabled: boolean; hasLoan: boolean; mandate: Mandate | null; accounts?: Mandate[]; canAddAccount?: boolean; maxAccounts?: number };
+type State = { enabled: boolean; hasLoan: boolean; mandate: Mandate | null; accounts?: Mandate[]; canAddAccount?: boolean; maxAccounts?: number; supportedBanks?: string[] | null };
 
 /**
  * Direct debit for plan repayments (Paystack, or Mono for older ones). The provider returns the
@@ -71,6 +71,11 @@ export default function DirectDebitPage() {
 
     const m = state?.mandate;
     const onAccounts = (state?.accounts ?? []).filter((a) => a.status === 'ready');
+    const banksNote = state?.supportedBanks?.length ? (
+        <p style={{ color: 'var(--gray-600)', fontSize: 'var(--text-sm)', lineHeight: 1.6, marginBottom: '1rem' }}>
+            <strong>Banks that work:</strong> {state.supportedBanks.join(', ')}. If your bank isn&apos;t listed, you can&apos;t link it yet; you can still pay from your wallet or with a card.
+        </p>
+    ) : null;
     const card = { padding: 'var(--space-6)', borderRadius: 'var(--radius-2xl)' } as const;
 
     return (
@@ -120,6 +125,7 @@ export default function DirectDebitPage() {
                             <p style={{ color: 'var(--gray-700)', fontSize: 'var(--text-sm)', lineHeight: 1.6, marginBottom: '0.75rem' }}>
                                 Paid into another account? Add it too (up to {state.maxAccounts ?? 3}). If one account is short on a due day, we take the payment from the next one.
                             </p>
+                            {banksNote}
                             <button className="btn btn-secondary w-full" disabled={busy} onClick={() => start(true)}>
                                 {busy ? 'Opening your bank page…' : 'Add another bank account'}
                             </button>
@@ -148,6 +154,7 @@ export default function DirectDebitPage() {
                             <p style={{ color: 'var(--gray-700)', fontSize: 'var(--text-sm)', lineHeight: 1.6, marginBottom: '1rem' }}>
                                 Link your bank account so your plan payments are collected automatically on their due dates. You&apos;ll pick your account and send a small confirmation transfer from it (<strong>₦50</strong>, or ₦100 from some banks). It confirms the account is yours; it doesn&apos;t go to {APP_NAME}. Each payment taken from your bank includes a <strong>₦50</strong> service charge. You can add more accounts afterwards.
                             </p>
+                            {banksNote}
                             <button className="btn btn-primary w-full" disabled={busy} onClick={() => start()}>
                                 {busy ? 'Opening your bank page…' : m?.url ? 'Continue set-up' : 'Set up direct debit'}
                             </button>

@@ -60,6 +60,30 @@ export function initializeAuthorization(input: { email: string; callbackUrl: str
   });
 }
 
+// Banks Paystack could debit on 21 Dec 2026: shown if its live list can't be read.
+const KNOWN_DEBIT_BANKS = [
+  'Access Bank', 'Citibank Nigeria', 'Ecobank Nigeria', 'Fidelity Bank', 'First Bank of Nigeria', 'First City Monument Bank', 'Globus Bank',
+  'Keystone Bank', 'Parallex Bank', 'Polaris Bank', 'PremiumTrust Bank', 'Providus Bank', 'Stanbic IBTC Bank', 'Standard Chartered Bank',
+  'Sterling Bank', 'Suntrust Bank', 'Titan Bank', 'Union Bank of Nigeria', 'United Bank For Africa', 'Unity Bank', 'Wema Bank', 'Zenith Bank',
+];
+let debitBanks: { until: number; names: string[] } | null = null;
+
+/** Names of the banks a direct debit can be set up on (Paystack's public list, kept for a day). Never throws. */
+export async function directDebitBanks(): Promise<string[]> {
+  if (debitBanks && Date.now() < debitBanks.until) return debitBanks.names;
+  try {
+    const res = await fetch(`${BASE}/bank?country=nigeria`, { signal: AbortSignal.timeout(5_000) });
+    const json = (await res.json()) as { data?: { name: string; active?: boolean; is_deleted?: boolean; available_for_direct_debit?: boolean }[] };
+    const names = (json.data ?? []).filter((b) => b.available_for_direct_debit && b.active !== false && !b.is_deleted).map((b) => b.name).sort();
+    if (!res.ok || !names.length) throw new Error('No direct debit banks in the list');
+    debitBanks = { until: Date.now() + 24 * 3600_000, names };
+  } catch {
+    // Keep what we have and try again in 10 minutes.
+    debitBanks = { until: Date.now() + 10 * 60_000, names: debitBanks?.names ?? KNOWN_DEBIT_BANKS };
+  }
+  return debitBanks.names;
+}
+
 export interface PaystackAuthorizationStatus {
   /** pending (not approved / not chargeable yet) or failed (start again with a new reference). */
   status?: string;

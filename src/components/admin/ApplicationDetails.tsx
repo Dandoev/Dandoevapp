@@ -58,7 +58,7 @@ export default function ApplicationDetails({ loanId, onClose, onAccountAction, s
     /** Super admin only: everything Mono holds for the applicant. */
     showMonoProfile?: boolean;
     /** Given for staff who may reset KYC / delete the account (super admin, logistics admin). */
-    onAccountAction?: (userId: string, action: 'reset_kyc' | 'delete') => void;
+    onAccountAction?: (userId: string, action: 'reset_kyc' | 'delete' | 'correct_name') => void;
 }) {
     const [data, setData] = useState<Details | null>(null);
     const [error, setError] = useState<string | null>(null);
@@ -107,6 +107,7 @@ export default function ApplicationDetails({ loanId, onClose, onAccountAction, s
                             <Row k="Joined" v={date(data.applicant.joined)} />
                             {onAccountAction && (
                                 <div className="flex" style={{ gap: '0.5rem', marginTop: '0.75rem' }}>
+                                    <button className="btn btn-sm btn-outline" onClick={() => onAccountAction(data.applicant.id, 'correct_name')}>Correct name</button>
                                     <button className="btn btn-sm btn-outline" onClick={() => onAccountAction(data.applicant.id, 'reset_kyc')}>Reset KYC</button>
                                     <button className="btn btn-sm btn-outline" style={{ color: 'var(--danger)', borderColor: 'var(--danger)' }} onClick={() => onAccountAction(data.applicant.id, 'delete')}>Delete account</button>
                                 </div>

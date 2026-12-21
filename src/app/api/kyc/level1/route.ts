@@ -88,7 +88,7 @@ export const POST = withAuth(
         data: { userId, action: 'nin_name_mismatch', resource: 'user', resourceId: userId, details: `NIN ending ${number.slice(-4)}: name on record does not match the account.` },
       });
       return NextResponse.json({
-        error: `The name on this NIN is not the same as your account name (${user.firstName} ${user.lastName}). Use your own NIN, or contact us if your name is spelt differently.`,
+        error: `The name on this NIN is not the same as your account name (${user.firstName} ${user.lastName}). Use your own NIN. If your name is spelt differently, correct it in Profile → Personal details and try again, or contact us.`,
         reason: 'name_mismatch',
       }, { status: 400 });
     }

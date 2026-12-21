@@ -298,9 +298,9 @@ export default function LoanSettingsPanel({ canEdit = true }: { canEdit?: boolea
                         <label style={field}><span className="form-label">Grace period (days)</span>
                             <input className="form-input" type="number" min={0} value={form.gracePeriodDays} onChange={num('gracePeriodDays')} />
                             <span style={hint}>Full days after the due day to pay in full before the late fee. 1 = due Monday, pay by the end of Tuesday, late fee on Wednesday.</span></label>
-                        <label style={field}><span className="form-label">Collection tries</span>
+                        <label style={field}><span className="form-label">Failed-payment messages</span>
                             <input className="form-input" type="number" min={1} max={10} value={form.collectionRetries} onChange={num('collectionRetries')} />
-                            <span style={hint}>Automatic tries (wallet, bank, card) before a payment waits for the late fee. Overdue payments keep being tried.</span></label>
+                            <span style={hint}>Days in a row we tell the customer a payment could not be taken. Everything owed is tried every day (wallet, bank, card) until it is paid.</span></label>
                         <label style={field}><span className="form-label">Missed payments before default</span>
                             <input className="form-input" type="number" min={1} max={20} value={form.missedPaymentsBeforeDefault} onChange={num('missedPaymentsBeforeDefault')} />
                             <span style={hint}>Overdue payments that put a plan in default: guarantors are told and a recovery case opens.</span></label>

@@ -14,6 +14,7 @@ vi.mock('@/lib/prisma', () => ({
   default: {
     repayment: { findMany: async () => reps, update: async () => ({}) },
     paymentTransaction: { findFirst: async () => null, findMany: async () => [], count: async () => 0 },
+    wallet: { findUnique: async () => ({ mainBalance: 1564 }) },
     debitMandate: { findFirst: async () => null, findMany: async () => [] },
   },
 }));

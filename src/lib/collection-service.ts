@@ -137,18 +137,14 @@ export async function runRepaymentCollectionSweep(targetDate: Date = new Date())
     endOfToday.setHours(23, 59, 59, 999);
 
     try {
-        // Find due repayments (upcoming and due today, or failed and needing retry)
-        // Admin → Loan Settings: automatic tries before a payment waits for the overdue step.
+        // Everything due and unpaid is tried in every run, oldest first, so all the money owed is
+        // taken as soon as there is money (nothing waits for the overdue step).
+        // Admin → Loan Settings "tries" only limits how often the customer is told it failed.
         const { collectionRetries } = await getLoanTerms();
         const dueRepayments = await prisma.repayment.findMany({
             where: {
                 dueDate: { lte: endOfToday },
-                OR: [
-                    // New or recently failed: up to the set number of tries.
-                    { status: { in: ['upcoming', 'failed', 'partial'] }, retryCount: { lt: collectionRetries } },
-                    // Overdue: keep trying every run until it's paid (fee included).
-                    { status: 'overdue' },
-                ],
+                status: { in: ['upcoming', 'failed', 'partial', 'overdue'] },
                 // Only plans whose bike the customer has received (repayments start that day).
                 // Not deleted accounts (a force delete writes off what they owed).
                 loanRelation: { disbursedAt: { not: null }, user: { NOT: { email: { endsWith: '@deleted.invalid' } } } },
@@ -157,7 +153,8 @@ export async function runRepaymentCollectionSweep(targetDate: Date = new Date())
                 loanRelation: {
                     include: { user: { include: { wallet: true } } }
                 }
-            }
+            },
+            orderBy: [{ dueDate: 'asc' }, { installmentNumber: 'asc' }],
         });
 
         log.info({ count: dueRepayments.length }, 'Found due repayments for collection');
@@ -166,19 +163,24 @@ export async function runRepaymentCollectionSweep(targetDate: Date = new Date())
         let failCount = 0;
         const failed: string[] = [];
         // Missed payments per customer, to send each one message (not one per payment).
-        const toTell = new Map<string, { count: number; total: number }>();
+        // The total is everything still owed; the message goes out while any payment is within the limit.
+        const toTell = new Map<string, { count: number; total: number; send: boolean }>();
 
         for (const repayment of dueRepayments) {
             const who = repayment.loanRelation.user;
             const name = [who.firstName, who.lastName].filter(Boolean).join(' ') || who.email || 'A customer';
             try {
+                // An earlier payment in this run may have used the wallet: look at what is left now,
+                // so the next one goes to the bank instead of failing on money already spent.
+                who.wallet = await prisma.wallet.findUnique({ where: { userId: who.id } });
                 const result: any = await collectRepaymentById(repayment, { notify: false });
                 if (result.success) successCount++;
                 else {
                     failCount++;
-                    if (result.notify) {
-                        const t = toTell.get(who.id) ?? { count: 0, total: 0 };
-                        toTell.set(who.id, { count: t.count + 1, total: t.total + Number(result.amount) });
+                    if (result.status !== 'processing') {
+                        const t = toTell.get(who.id) ?? { count: 0, total: 0, send: false };
+                        const send = t.send || (result.notify === true && repayment.retryCount < collectionRetries);
+                        toTell.set(who.id, { count: t.count + 1, total: t.total + Number(result.amount), send });
                     }
                     if (result.status !== 'processing') {
                         const tried = [result.card ? 'card declined' : 'no card', result.bankDebit ? 'bank debit failed' : 'no bank debit'].join(', ');
@@ -195,6 +197,7 @@ export async function runRepaymentCollectionSweep(targetDate: Date = new Date())
         log.info({ successCount, failCount }, 'Repayment collection sweep completed');
 
         for (const [userId, t] of toTell) {
+            if (!t.send) continue;
             await enqueueNotification({
                 userId,
                 type: 'payment_failed',

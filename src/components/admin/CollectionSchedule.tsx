@@ -68,7 +68,7 @@ export default function CollectionSchedule({ canEdit }: { canEdit: boolean }) {
             <h3 style={{ fontWeight: 700, marginBottom: '0.25rem' }}>Collection time</h3>
             <p style={{ fontSize: 'var(--text-sm)', color: 'var(--gray-500)', marginBottom: '1rem' }}>
                 Every day at this time (Lagos), riders are charged for payments due that day or earlier: wallet first, then their debit mandate or card.
-                Payments missed then are tried again at the same time the next day, up to the number of tries under &ldquo;Late payments and limits&rdquo;.
+                Every missed payment is tried again each day at this time, oldest first, until it is paid.
                 Savings, overdue fees and tomorrow&apos;s reminders run at the same time.
             </p>
 

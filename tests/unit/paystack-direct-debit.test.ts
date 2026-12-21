@@ -106,6 +106,9 @@ describe('collecting from several bank accounts', () => {
     expect(r).toEqual({ success: true, method: 'direct_debit' });
     expect(h.charges.map((c) => c.authorizationCode)).toEqual(['AUTH_gtb', 'AUTH_opay']);
     expect(h.txns[0].status).toBe('failed');
+    // The ₦50 service charge goes on top of the ₦3,812 due, and is recorded for settlement.
+    expect(h.charges.map((c) => c.amountNaira)).toEqual([3862, 3862]);
+    expect(h.txns[1]).toMatchObject({ amount: 3862, metadata: { serviceCharge: 50 } });
     expect(h.settled).toHaveLength(1);
     expect(h.cardCharged).toBe(0);
   });

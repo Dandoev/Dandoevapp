@@ -3,7 +3,7 @@ import logger from './logger';
 import { lockSavings, debitWalletForRepayment, creditLockedSavings } from './wallet';
 import { chargePaystackAuthorization } from './paystack';
 import { debitMandate, monoPaymentReference, MONO_MIN_DEBIT } from './mono-direct-debit';
-import { chargeAuthorization, debitOutcome, PaystackDebitError, PAYSTACK_DEBIT_PREFIX, verifyDebit } from './paystack-direct-debit';
+import { chargeAuthorization, debitOutcome, DIRECT_DEBIT_SERVICE_CHARGE, PaystackDebitError, PAYSTACK_DEBIT_PREFIX, verifyDebit } from './paystack-direct-debit';
 import { refreshMandate } from './mandate-service';
 import { settleSuccessfulCharge } from './payment-settlement';
 import { savingsPerRepayment } from './loan-engine';
@@ -425,10 +425,12 @@ export async function checkPaystackDebit(
     return 'pending';
 }
 
-/** Debit one Paystack mandate for a repayment. */
+/** Debit one Paystack mandate for a repayment: the amount due plus DandoEV's service charge. */
 async function debitPaystackMandate(mandate: MandateRow, user: any, repayment: any, amount: number, log: Log): Promise<DebitResult> {
     if (!mandate.authorizationCode) return 'failed';
     const reference = monoPaymentReference(PAYSTACK_DEBIT_PREFIX);
+    const serviceCharge = DIRECT_DEBIT_SERVICE_CHARGE;
+    const total = amount + serviceCharge;
     const txn = await prisma.paymentTransaction.create({
         data: {
             userId: user.id,
@@ -436,22 +438,23 @@ async function debitPaystackMandate(mandate: MandateRow, user: any, repayment: a
             repaymentId: repayment.id,
             provider: 'paystack',
             providerRef: reference,
-            amount,
+            amount: total,
             status: 'pending',
-            metadata: { purpose: 'loan_repayment', method: 'direct_debit', mandateId: mandate.id, installment: repayment.installmentNumber },
+            // serviceCharge: settlement books it as DandoEV income; the rest pays the repayment.
+            metadata: { purpose: 'loan_repayment', method: 'direct_debit', mandateId: mandate.id, installment: repayment.installmentNumber, serviceCharge },
         },
     });
     try {
         const debit = await chargeAuthorization({
             authorizationCode: mandate.authorizationCode,
             email: user.email,
-            amountNaira: amount,
+            amountNaira: total,
             reference,
-            metadata: { type: 'loan_repayment', repayment_id: repayment.id, mandate_id: mandate.id },
+            metadata: { type: 'loan_repayment', repayment_id: repayment.id, mandate_id: mandate.id, service_charge: serviceCharge },
         });
         const outcome = debitOutcome(debit.status);
         if (outcome === 'success') {
-            await settleSuccessfulCharge({ reference, status: 'success', amount: Number(debit.amount) || Math.round(amount * 100), channel: 'direct_debit' });
+            await settleSuccessfulCharge({ reference, status: 'success', amount: Number(debit.amount) || Math.round(total * 100), channel: 'direct_debit' });
             return 'success';
         }
         if (outcome === 'pending') {

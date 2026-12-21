@@ -123,6 +123,12 @@ export function chargeAuthorization(input: { authorizationCode: string; email: s
 export const verifyDebit = (reference: string) =>
   call<PaystackDebitResult>('GET', `/transaction/verify/${encodeURIComponent(reference)}`);
 
+/**
+ * DandoEV's service charge on every Paystack direct debit (naira): debited on top of the
+ * payment due. Paystack takes its own fee from what it collects; this stays with DandoEV.
+ */
+export const DIRECT_DEBIT_SERVICE_CHARGE = 50;
+
 /** References of our Paystack direct debits start with this, so they can't be mixed up with card or top-up payments. */
 export const PAYSTACK_DEBIT_PREFIX = 'DDP';
 

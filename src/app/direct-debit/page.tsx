@@ -146,7 +146,7 @@ export default function DirectDebitPage() {
                     {state?.enabled && state.hasLoan && (!m || m.url || ['rejected', 'expired', 'failed', 'cancelled'].includes(m.status)) && (
                         <>
                             <p style={{ color: 'var(--gray-700)', fontSize: 'var(--text-sm)', lineHeight: 1.6, marginBottom: '1rem' }}>
-                                Link your bank account so your plan payments are collected automatically on their due dates. You&apos;ll pick your account and send a small confirmation transfer from it (<strong>₦50</strong>, or ₦100 from some banks). It confirms the account is yours; it doesn&apos;t go to {APP_NAME}. You can add more accounts afterwards.
+                                Link your bank account so your plan payments are collected automatically on their due dates. You&apos;ll pick your account and send a small confirmation transfer from it (<strong>₦50</strong>, or ₦100 from some banks). It confirms the account is yours; it doesn&apos;t go to {APP_NAME}. Each payment taken from your bank includes a <strong>₦50</strong> service charge. You can add more accounts afterwards.
                             </p>
                             <button className="btn btn-primary w-full" disabled={busy} onClick={() => start()}>
                                 {busy ? 'Opening your bank page…' : m?.url ? 'Continue set-up' : 'Set up direct debit'}

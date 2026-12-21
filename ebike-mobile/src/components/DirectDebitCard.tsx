@@ -101,7 +101,7 @@ export default function DirectDebitCard() {
           </T>
           {!pending ? (
             <T v="caption" color={c.ink3} style={{ marginTop: 6 }}>
-              You&apos;ll confirm with a small transfer (₦50, or ₦100 from some banks) from the account. Once it&apos;s on, you can add your other bank accounts too.
+              You&apos;ll confirm with a small transfer (₦50, or ₦100 from some banks) from the account. Each payment taken from your bank includes a ₦50 service charge. Once it&apos;s on, you can add your other bank accounts too.
             </T>
           ) : null}
         </View>

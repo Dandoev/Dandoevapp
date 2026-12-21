@@ -94,16 +94,22 @@ export async function settleSuccessfulCharge(charge: PaystackCharge): Promise<Se
     }
 
     if (transaction.repaymentId) {
-      await applyRepayment(tx, transaction.repaymentId, transaction.userId, amount, charge.reference);
+      // A direct debit carries DandoEV's service charge on top: it is income, not repayment.
+      const serviceCharge = Math.max(0, Math.min(Number(meta.serviceCharge) || 0, amount));
+      const toRepayment = Math.round((amount - serviceCharge) * 100) / 100;
+      await applyRepayment(tx, transaction.repaymentId, transaction.userId, toRepayment, charge.reference);
+      if (serviceCharge > 0) await bookTransactionCharge(tx, serviceCharge, transaction.id, 'Service charge: direct debit');
       const savings = await savingsForRepayment(tx, transaction.repaymentId);
       if (savings > 0) await creditLockedSavings(tx, transaction.userId, savings, transaction.id, 'Compulsory Savings allocation from Repayment');
       await saveNotice(tx, {
         userId: transaction.userId,
         type: 'payment_received',
         title: 'Payment received',
-        message: `${naira(amount)} was paid towards your plan. Thank you.`,
+        message: serviceCharge > 0
+          ? `${naira(toRepayment)} was paid towards your plan from your bank (plus the ${naira(serviceCharge)} direct-debit charge). Thank you.`
+          : `${naira(amount)} was paid towards your plan. Thank you.`,
       }, outbox);
-      log.info({ repaymentId: transaction.repaymentId }, 'Repayment paid');
+      log.info({ repaymentId: transaction.repaymentId, serviceCharge }, 'Repayment paid');
       return { applied: true, kind: 'repayment' } as SettleResult;
     }
 

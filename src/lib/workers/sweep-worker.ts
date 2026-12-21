@@ -1,3 +1,4 @@
+import { remindRidersWithoutDirectDebit } from '../direct-debit';
 import { runDailySavingsSweep, runRepaymentCollectionSweep } from '../collection-service';
 import { runOverdueSweep } from '../overdue-service';
 import { runRepaymentReminders } from '../reminder-service';
@@ -15,6 +16,8 @@ export type DailyOpsResult = {
     /** Customers whose locked savings were released (plan finished). */
     savingsReleased?: number;
     savingsGoals?: { collected: number; missed: number; released: number };
+    /** Riders with a bike but no direct debit, sent the weekly set-up link. */
+    directDebitReminders?: number;
 };
 
 /**
@@ -52,8 +55,11 @@ export async function performDailyOps(now: Date = new Date()): Promise<DailyOpsR
         // 7. Savings plans customers started themselves: today's savings, and plans that end today.
         const savingsGoals = await runSavingsGoals(now).catch((e) => { log.error({ error: (e as Error).message }, 'Savings plans failed'); return null; });
 
-        log.info({ credits, savingsReleased, savingsGoals }, 'Daily operations sweep completed successfully');
-        return { savings, collection, overdue: Number(overdue) || 0, reminders: Number(reminders) || 0, credits, savingsReleased, ...(savingsGoals ? { savingsGoals } : {}) };
+        // 8. Riders with their bike but no direct debit: the set-up link, once a week.
+        const directDebitReminders = await remindRidersWithoutDirectDebit().catch((e) => { log.error({ error: (e as Error).message }, 'Direct-debit reminders failed'); return 0; });
+
+        log.info({ credits, savingsReleased, savingsGoals, directDebitReminders }, 'Daily operations sweep completed successfully');
+        return { savings, collection, overdue: Number(overdue) || 0, reminders: Number(reminders) || 0, credits, savingsReleased, ...(savingsGoals ? { savingsGoals } : {}), directDebitReminders };
     } catch (error) {
         log.error({ error: (error as Error).message }, 'Daily operations sweep failed');
         throw error;

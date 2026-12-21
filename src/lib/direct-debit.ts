@@ -289,3 +289,34 @@ export async function assertDirectDebitForHandover(userId: string, audience: 'st
   await sendDirectDebitRequest(userId, 'handover').catch((e) => logger.warn({ error: (e as Error).message, userId }, 'Could not resend the direct-debit link'));
   throw new DirectDebitError(audience === 'rider' ? RIDER_NEEDS_DIRECT_DEBIT : HANDOVER_NEEDS_DIRECT_DEBIT, 412);
 }
+
+/** Riders with a plan running and no direct debit are reminded at most this often. */
+const REMINDER_EVERY_HOURS = 7 * 24 - 12; // weekly (a little slack so the daily run's time can move)
+
+/**
+ * Daily run: riders who already have their bike (plan active or in default) but no direct debit
+ * approved or on are sent the set-up link once a week until they set it up. Skipped when direct
+ * debit isn't offered, or Admin → Loan Settings doesn't require it. Returns how many were sent.
+ */
+export async function remindRidersWithoutDirectDebit(): Promise<number> {
+  if (!(await directDebitRequired()) || !(await directDebitAvailable())) return 0;
+  const loans = await prisma.loan.findMany({
+    where: {
+      status: { in: ['active', 'defaulted'] },
+      user: { debitMandates: { none: { status: { in: ['approved', 'ready'] }, endDate: { gte: new Date() } } } },
+    },
+    select: { userId: true },
+    distinct: ['userId'],
+    take: 500,
+  });
+  let sent = 0;
+  for (const { userId } of loans) {
+    try {
+      if (await sendDirectDebitRequest(userId, 'reminder', REMINDER_EVERY_HOURS)) sent++;
+    } catch (error) {
+      logger.warn({ error: (error as Error).message, userId }, 'Direct-debit reminder failed');
+    }
+  }
+  if (sent) logger.info({ sent }, 'Weekly direct-debit reminders sent');
+  return sent;
+}

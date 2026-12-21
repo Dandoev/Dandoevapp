@@ -11,7 +11,10 @@ export const COLUMNS: Record<Kind, Col[]> = {
     { key: 'paidOn', label: 'Date paid' }, { key: 'rider', label: 'Rider' }, { key: 'phone', label: 'Phone' },
     { key: 'plan', label: 'Plan ref' }, { key: 'bike', label: 'Bike' }, { key: 'instalment', label: 'Instalment' },
     { key: 'dueOn', label: 'Due date' }, { key: 'due', label: 'Amount due', money: true }, { key: 'lateFee', label: 'Late fee', money: true },
-    { key: 'paid', label: 'Amount paid', money: true }, { key: 'status', label: 'Status' }, { key: 'reference', label: 'Reference' },
+    { key: 'paid', label: 'Amount paid', money: true }, { key: 'status', label: 'Status' },
+    { key: 'paidBy', label: 'Paid by' }, { key: 'charged', label: 'Charged on Paystack/Mono', money: true },
+    { key: 'ourFee', label: 'DandoEV charge', money: true }, { key: 'gatewayFee', label: 'Paystack fee', money: true },
+    { key: 'providerRef', label: 'Paystack / Mono ref' }, { key: 'reference', label: 'Reference' },
   ],
   outright: [
     { key: 'date', label: 'Date' }, { key: 'order', label: 'Order ref' }, { key: 'rider', label: 'Rider' }, { key: 'phone', label: 'Phone' },
@@ -49,14 +52,50 @@ export async function rowsFor(kind: Kind, p: URLSearchParams): Promise<{ rows: R
       orderBy: [{ paidDate: 'desc' }, { dueDate: 'desc' }],
       take: 5000,
       select: {
-        installmentNumber: true, amount: true, amountPaid: true, lateFee: true, dueDate: true, paidDate: true, status: true, paymentReference: true,
-        loanRelation: { select: { id: true, numberOfInstallments: true, bike: { select: { name: true } }, user: { select: { firstName: true, lastName: true, phone: true } } } },
+        id: true, installmentNumber: true, amount: true, amountPaid: true, lateFee: true, dueDate: true, paidDate: true, status: true, paymentReference: true,
+        loanRelation: { select: { id: true, userId: true, numberOfInstallments: true, bike: { select: { name: true } }, user: { select: { firstName: true, lastName: true, phone: true } } } },
       },
     });
+    // How each instalment was actually paid: a bank/card payment made for it (Pay now tops up the wallet with
+    // metadata.payFor = the repayment, then the wallet pays it), or a direct debit / card charge linked to it.
+    const ids = new Set(reps.map((r) => r.id));
+    const riders = [...new Set(reps.map((r) => r.loanRelation.userId))];
+    const txs = riders.length
+      ? await prisma.paymentTransaction.findMany({
+          where: { status: 'success', userId: { in: riders } },
+          select: { repaymentId: true, provider: true, providerRef: true, amount: true, metadata: true },
+        })
+      : [];
+    const paidWith = new Map<string, typeof txs>();
+    for (const t of txs) {
+      const m = (t.metadata ?? {}) as Record<string, unknown>;
+      const key = t.repaymentId ?? (typeof m.payFor === 'string' ? m.payFor : null);
+      if (key && ids.has(key)) paidWith.set(key, [...(paidWith.get(key) ?? []), t]);
+    }
+    const how = (id: string) => {
+      const list = paidWith.get(id);
+      if (!list?.length) return { paidBy: 'Wallet', charged: null, ourFee: null, gatewayFee: null, providerRef: null };
+      let charged = 0, ourFee = 0, gatewayFee = 0;
+      const by: string[] = [], refs: string[] = [];
+      for (const t of list) {
+        const m = (t.metadata ?? {}) as Record<string, unknown>;
+        // amount = what we asked Paystack/Mono for (instalment + our charge). Paystack's fee is its own; if
+        // Paystack is set to pass charges to the customer, the rider paid it on top of `charged`.
+        charged += Number(t.amount);
+        ourFee += Number(m.fee ?? m.serviceCharge ?? 0) || 0;
+        gatewayFee += Number(m.paystackFee ?? 0) || 0;
+        const method = typeof m.payerMethod === 'string' ? m.payerMethod.replace(/\s*\((Paystack|Mono)\)$/, '') : (t.providerRef?.startsWith('DDP') ? 'Direct debit' : null);
+        const bank = typeof m.payerBank === 'string' ? m.payerBank : null;
+        by.push([t.provider === 'mono' ? 'Mono' : 'Paystack', method, bank].filter(Boolean).join(' · '));
+        if (t.providerRef) refs.push(t.providerRef);
+      }
+      const r2 = (n: number) => Math.round(n * 100) / 100;
+      return { paidBy: [...new Set(by)].join(', '), charged: r2(charged), ourFee: r2(ourFee), gatewayFee: gatewayFee ? r2(gatewayFee) : null, providerRef: refs.join(', ') || null };
+    };
     const rows = reps.map((r): Row => ({
       paidOn: day(r.paidDate), rider: name(r.loanRelation.user), phone: r.loanRelation.user.phone, plan: ref(r.loanRelation.id),
       bike: r.loanRelation.bike?.name ?? null, instalment: `${r.installmentNumber}${r.loanRelation.numberOfInstallments ? ` of ${r.loanRelation.numberOfInstallments}` : ''}`,
-      dueOn: day(r.dueDate), due: Number(r.amount), lateFee: Number(r.lateFee), paid: Number(r.amountPaid), status: r.status, reference: r.paymentReference,
+      dueOn: day(r.dueDate), due: Number(r.amount), lateFee: Number(r.lateFee), paid: Number(r.amountPaid), status: r.status, ...how(r.id), reference: r.paymentReference,
     })).filter(match);
     return { rows, totals: { payments: rows.length, paid: rows.reduce((s, r) => s + Number(r.paid), 0), lateFees: rows.reduce((s, r) => s + Number(r.lateFee), 0) } };
   }

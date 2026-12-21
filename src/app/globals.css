@@ -1171,7 +1171,9 @@ textarea {
   margin-left: 240px;
   padding: 1.5rem 2rem;
   transition: margin-left var(--transition-base);
-  width: 100%;
+  /* No width: 100% here: with the 240px margin it pushed the page past the right edge.
+     min-width: 0 lets wide tables scroll inside their box instead of widening the page. */
+  min-width: 0;
 }
 
 .admin-mobile-toggle {

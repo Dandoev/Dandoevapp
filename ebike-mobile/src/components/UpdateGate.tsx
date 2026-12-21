@@ -1,12 +1,12 @@
 import React, { useEffect, useState } from 'react';
-import { Alert, AppState, Linking, Modal, Platform, View } from 'react-native';
+import { Alert, AppState, Modal, Platform, View } from 'react-native';
 import Constants from 'expo-constants';
-import AsyncStorage from '@react-native-async-storage/async-storage';
 import { apiUrl } from '../lib/config';
+import { openUpdate, storeHasUpdate } from '../lib/store-update';
 import { useTheme } from '../theme';
 import { Button, T } from './ui';
 
-type Info = { update: 'none' | 'optional' | 'required'; latest: number; minimum: number; storeUrl: string | null; message: string | null };
+type Info = { update: 'none' | 'optional' | 'required'; storeUrl: string | null; message: string | null };
 
 /** This build's store number: Android version code, iPhone build number (set by Codemagic). */
 function thisBuild(): number {
@@ -15,14 +15,26 @@ function thisBuild(): number {
   return Number(b) || 0;
 }
 
-const DISMISSED = 'update_dismissed_build';
+/** Admin → Integrations → App updates: the emergency minimum build and the "what's new" line. */
+async function serverInfo(): Promise<Info | null> {
+  const build = thisBuild();
+  if (!build) return null;
+  try {
+    const r = await fetch(apiUrl(`/api/app-version?platform=${Platform.OS}&build=${build}`));
+    return ((await r.json())?.data as Info | undefined) ?? null;
+  } catch {
+    return null;
+  }
+}
+
 const CHECK_EVERY_MS = 6 * 3600_000;
 let lastCheck = 0;
+let asking = false;
 
 /**
- * On open (and when coming back after a while): asks the server whether a newer app is out
- * (Admin → Integrations → App updates). A newer build: "A new version is available" with
- * Update / Later (asked once per new build). Below the minimum: a screen that can't be skipped.
+ * Each time the app opens (and when it comes back after 6 hours): asks Google Play or the App Store
+ * whether a newer version is out, and if so says so with Update now / Later.
+ * Builds below the admin's emergency minimum get a screen that can't be skipped.
  */
 export default function UpdateGate() {
   const c = useTheme();
@@ -30,27 +42,24 @@ export default function UpdateGate() {
 
   useEffect(() => {
     const check = async () => {
-      if (Date.now() - lastCheck < CHECK_EVERY_MS) return;
+      if (Platform.OS !== 'ios' && Platform.OS !== 'android') return;
+      if (asking || Date.now() - lastCheck < CHECK_EVERY_MS) return;
       lastCheck = Date.now();
-      const build = thisBuild();
-      if (!build || (Platform.OS !== 'ios' && Platform.OS !== 'android')) return;
-      try {
-        const r = await fetch(apiUrl(`/api/app-version?platform=${Platform.OS}&build=${build}`));
-        const info = (await r.json())?.data as Info | undefined;
-        if (!info || info.update === 'none') { setRequired(null); return; }
-        if (info.update === 'required') { setRequired(info); return; }
-        if ((await AsyncStorage.getItem(DISMISSED)) === String(info.latest)) return;
-        Alert.alert(
-          'A new version is available',
-          `${info.message ? `${info.message}\n\n` : ''}Update DandoEV to get the latest features and fixes.`,
-          [
-            { text: 'Later', style: 'cancel', onPress: () => { AsyncStorage.setItem(DISMISSED, String(info.latest)).catch(() => {}); } },
-            { text: 'Update', onPress: () => { if (info.storeUrl) Linking.openURL(info.storeUrl).catch(() => {}); } },
-          ],
-        );
-      } catch {
-        lastCheck = 0; // offline: try again next time
-      }
+      const [info, newer] = await Promise.all([serverInfo(), storeHasUpdate()]);
+      if (info?.update === 'required') { setRequired(info); return; }
+      if (info) setRequired(null);
+      else if (!newer) lastCheck = 0; // offline: try again next time
+      if (!newer) return;
+      asking = true;
+      Alert.alert(
+        'Please update DandoEV',
+        `${info?.message ? `${info.message}\n\n` : ''}A new version is available. Update now to get the latest features and fixes.`,
+        [
+          { text: 'Later', style: 'cancel', onPress: () => { asking = false; } },
+          { text: 'Update now', onPress: () => { asking = false; openUpdate(info?.storeUrl); } },
+        ],
+        { cancelable: false },
+      );
     };
     check();
     const sub = AppState.addEventListener('change', s => { if (s === 'active') check(); });
@@ -65,7 +74,7 @@ export default function UpdateGate() {
         <T v="body" style={{ marginBottom: 28 }}>
           {`${required.message ? `${required.message}\n\n` : ''}This version of DandoEV is no longer supported. Update it from the ${Platform.OS === 'ios' ? 'App Store' : 'Play Store'} to keep using the app.`}
         </T>
-        <Button title="Update now" onPress={() => { if (required.storeUrl) Linking.openURL(required.storeUrl).catch(() => {}); }} />
+        <Button title="Update now" onPress={() => { openUpdate(required.storeUrl); }} />
       </View>
     </Modal>
   );

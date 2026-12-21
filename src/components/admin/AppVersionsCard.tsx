@@ -6,7 +6,10 @@ type P = { latest: number; minimum: number; storeUrl: string };
 type V = { android: P; ios: P; message: string };
 type Built = Record<string, { build: number; at: string }>;
 
-/** Admin → Integrations: tell app users there's a new version, or make them update. */
+/**
+ * Admin → Integrations. The app itself asks Google Play / the App Store for new versions; this card
+ * only holds the optional "what's new" line and an emergency stop for old builds.
+ */
 export default function AppVersionsCard() {
     const [v, setV] = useState<V | null>(null);
     const [built, setBuilt] = useState<Built>({});
@@ -30,9 +33,7 @@ export default function AppVersionsCard() {
         <div style={{ flex: 1, minWidth: 240 }}>
             <div style={{ fontWeight: 700, marginBottom: 6 }}>{label}</div>
             {built[os] && <div style={{ fontSize: 'var(--text-xs)', color: 'var(--gray-500)', marginBottom: 6 }}>Last build from Codemagic: {built[os].build}</div>}
-            <label className="form-label">Latest build (others are told to update)</label>
-            <input className="form-input" type="number" min={0} value={v[os].latest} onChange={e => set(os, 'latest', e.target.value)} style={{ marginBottom: 8 }} />
-            <label className="form-label">Minimum build (older ones must update to continue)</label>
+            <label className="form-label">Stop builds older than (0 = off)</label>
             <input className="form-input" type="number" min={0} value={v[os].minimum} onChange={e => set(os, 'minimum', e.target.value)} style={{ marginBottom: 8 }} />
             <label className="form-label">Store link</label>
             <input className="form-input" value={v[os].storeUrl} onChange={e => set(os, 'storeUrl', e.target.value)} placeholder={os === 'ios' ? 'https://apps.apple.com/…' : 'https://play.google.com/store/apps/details?id=…'} />
@@ -43,14 +44,20 @@ export default function AppVersionsCard() {
         <div className="card card-elevated" style={{ padding: '1.25rem', marginBottom: '1rem' }}>
             <h3 style={{ fontWeight: 700, marginBottom: 4 }}>App updates</h3>
             <p style={{ fontSize: 'var(--text-sm)', color: 'var(--gray-500)', marginBottom: '0.75rem' }}>
-                When a new build is live in the store, enter its number as <strong>Latest</strong>: phones on an older build see &quot;A new version is available&quot; with Update and Later. Raise <strong>Minimum</strong> only when old builds must stop (they see &quot;Please update to continue&quot;). 0 = off. Works from the build that includes this check onwards.
+                Nothing to do here for a new version: when the app opens it asks Google Play or the App Store, and tells the customer to update.
             </p>
-            <div style={{ display: 'flex', gap: '1.5rem', flexWrap: 'wrap', marginBottom: '0.75rem' }}>
-                {box('android', 'Android')}
-                {box('ios', 'iPhone')}
-            </div>
             <label className="form-label">What&apos;s new (optional, shown in the message)</label>
             <input className="form-input" value={v.message} maxLength={300} onChange={e => setV({ ...v, message: e.target.value })} placeholder="e.g. Pay automatically from your bank, and faster sign-up." style={{ marginBottom: '0.75rem' }} />
+            <details style={{ marginBottom: '0.75rem' }}>
+                <summary style={{ cursor: 'pointer', fontWeight: 600 }}>Emergency: stop old versions</summary>
+                <p style={{ fontSize: 'var(--text-sm)', color: 'var(--gray-500)', margin: '6px 0 0.75rem' }}>
+                    Only for a serious problem in an old version. Phones on an older build can&apos;t use the app until they update, so make sure the new build is live in the store first.
+                </p>
+                <div style={{ display: 'flex', gap: '1.5rem', flexWrap: 'wrap' }}>
+                    {box('android', 'Android')}
+                    {box('ios', 'iPhone')}
+                </div>
+            </details>
             <button className="btn btn-primary btn-sm" disabled={busy} onClick={save}>{busy ? 'Saving…' : 'Save'}</button>
             {note && <span style={{ marginLeft: 10, fontSize: 'var(--text-sm)', color: 'var(--gray-600)' }}>{note}</span>}
         </div>

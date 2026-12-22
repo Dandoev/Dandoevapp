@@ -11,6 +11,7 @@
 //   GET  /trips
 //   GET  /alerts          POST /alerts/read
 //   POST /hazards         { type, lat, lng, note, hasPhoto }
+//   GET|POST|DELETE /account/deletion-request   (same queue as the DandoEv app: Admin → Account Deletions)
 //
 // Riders get read-only views and swaps. No endpoint here can lock, unlock or
 // configure a bike (BRD BIKE-02), or reveal battery serials or custody (BAT-07).
@@ -23,6 +24,7 @@ import { RiderAuthError, riderFromToken, signOutRider, startRiderSignIn, verifyR
 import { createHazard, markAlertsRead, riderAlerts, riderBike, riderStation, riderStations, riderTrips } from '@/lib/ops/rider-views';
 import { startSwap, swapView, SwapError } from '@/lib/ops/swap-engine';
 import { getOpsSettings } from '@/lib/ops/settings';
+import { cancelDeletion, deletionStatus, requestDeletion } from '@/lib/account-deletion-requests';
 
 type Ctx = { params: Promise<{ path: string[] }> };
 
@@ -61,6 +63,9 @@ export async function GET(req: NextRequest, ctx: Ctx) {
         return json(await riderTrips(rider.userId, rider.bikeUnitId));
       case 'alerts':
         return json(await riderAlerts(rider.userId));
+      case 'account':
+        if (path[1] === 'deletion-request') return json(await deletionStatus(rider.userId));
+        break;
     }
     return fail(404, 'Not found');
   } catch (e) {
@@ -115,6 +120,11 @@ export async function POST(req: NextRequest, ctx: Ctx) {
       await markAlertsRead(rider.userId);
       return json({ ok: true });
     }
+    if (path[0] === 'account' && path[1] === 'deletion-request') {
+      const r = await requestDeletion(rider.userId, b.reason, 'rider_app', { ip, userAgent: req.headers.get('user-agent') });
+      if (!r) return fail(404, 'Account not found. Please call DandoEv support.');
+      return json({ message: r.message, request: r.request, reviewDays: r.reviewDays }, r.created ? 201 : 200);
+    }
     if (path[0] === 'hazards') {
       const s = await getOpsSettings();
       const rl = await checkRateLimit(`rider-hazard:${rider.userId}`, { maxRequests: s.road.reportsPerHour, windowSeconds: 3600 });
@@ -133,3 +143,19 @@ export async function POST(req: NextRequest, ctx: Ctx) {
   }
 }
 
+
+export async function DELETE(req: NextRequest, ctx: Ctx) {
+  const path = (await ctx.params).path;
+  const rider = await riderFromToken(req.headers.get('authorization'));
+  if (!rider) return fail(401, 'Please sign in again.', 'unauthorised');
+  try {
+    if (path[0] === 'account' && path[1] === 'deletion-request') {
+      if (!(await cancelDeletion(rider.userId, 'rider_app', { ip: getClientIp(req) }))) return fail(404, 'You have no pending deletion request.');
+      return json({ message: 'Your deletion request has been cancelled.' });
+    }
+    return fail(404, 'Not found');
+  } catch (e) {
+    logger.error({ error: (e as Error).message, path }, 'Rider API DELETE failed');
+    return fail(500, 'Something went wrong. Please try again.');
+  }
+}

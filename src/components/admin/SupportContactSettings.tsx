@@ -4,7 +4,7 @@ import { useEffect, useState } from 'react';
 
 type Contact = { phone: string; whatsapp: string; email: string; hours: string };
 
-/** Admin → Loan Settings: how customers reach support (shown under Contact support in the app's Profile). */
+/** Admin → Loan Settings: how customers reach support (customer app Profile → Contact support, and the DandoEv Rider app's sign-in, account and swap-help screens). */
 export default function SupportContactSettings({ canEdit }: { canEdit: boolean }) {
     const [saved, setSaved] = useState<Contact | null>(null);
     const [form, setForm] = useState<Contact | null>(null);
@@ -31,7 +31,7 @@ export default function SupportContactSettings({ canEdit }: { canEdit: boolean }
         });
         const body = await res.json().catch(() => ({}));
         setBusy(false);
-        if (res.ok) { setSaved(body.data); setForm(body.data); setMessage({ ok: true, text: 'Saved. Riders see these under Profile → Contact support.' }); }
+        if (res.ok) { setSaved(body.data); setForm(body.data); setMessage({ ok: true, text: 'Saved. Shows in the DandoEv app and the Rider app.' }); }
         else setMessage({ ok: false, text: body.error || 'Could not save.' });
     };
 
@@ -46,7 +46,7 @@ export default function SupportContactSettings({ canEdit }: { canEdit: boolean }
         <div className="card card-elevated" style={{ padding: '1.5rem', marginBottom: '1rem' }}>
             <h3 style={{ fontWeight: 700, marginBottom: '0.25rem' }}>Customer support contact</h3>
             <p style={{ fontSize: 'var(--text-sm)', color: 'var(--gray-500)', marginBottom: '1rem' }}>
-                Riders reach you with these from Profile → Contact support in the app. Leave a box empty to hide that option.
+                Customers reach you with these from Profile → Contact support in the DandoEv app. The phone number is also the support line in the Rider app (sign-in, account and swap help). Leave a box empty to hide that option.
             </p>
             <div style={{ display: 'flex', flexWrap: 'wrap', gap: '1rem' }}>
                 {field('phone', 'Phone (calls)', '0803 000 0000', 'tel')}

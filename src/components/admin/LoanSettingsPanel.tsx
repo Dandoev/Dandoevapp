@@ -206,6 +206,10 @@ export default function LoanSettingsPanel({ canEdit = true }: { canEdit?: boolea
                         <input type="checkbox" checked={form.requireDirectDebit !== false} onChange={e => set('requireDirectDebit', e.target.checked)} />
                         Required before handover: a plan bike can’t be handed over until the rider has approved it
                     </label>
+                    <label style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 'var(--text-sm)', fontWeight: 600, marginTop: 8 }}>
+                        <input type="checkbox" checked={form.savingsDebitCharge === true} onChange={e => set('savingsDebitCharge', e.target.checked)} />
+                        Add the direct-debit service charge to savings plans paid from the bank (off: savings debits cost the customer nothing extra)
+                    </label>
                 </div>
 
                 <div className="card card-elevated" style={{ padding: '1.5rem', marginBottom: '1rem' }}>

@@ -39,8 +39,9 @@ export const GET = withAuth(async (_req: NextRequest, ctx: ApiContext) => {
 });
 
 /**
- * POST /api/payments/mandate { returnTo?: 'app', addAccount?: true }
+ * POST /api/payments/mandate { returnTo?: 'app', addAccount?: true, purpose?: 'savings' }
  * Start a direct debit for the customer's current plan (or on another bank account).
+ * purpose 'savings': for a savings plan paid from the bank, so no bike plan is needed.
  * Returns the provider's page where they choose their account and authorise it (small transfer).
  */
 export const POST = withAuth(async (req: NextRequest, ctx: ApiContext) => {
@@ -49,13 +50,14 @@ export const POST = withAuth(async (req: NextRequest, ctx: ApiContext) => {
   // returnTo 'app': the provider sends the customer back into the mobile app.
   const fromApp = body.returnTo === 'app';
   const addAccount = body.addAccount === true;
+  const forSavings = body.purpose === 'savings';
   const log = logger.child({ requestId: ctx.requestId, route: 'payments/mandate', userId });
 
   const limited = await checkRateLimit(`mandate:${userId}`, { maxRequests: 8, windowSeconds: 86_400 });
   if (!limited.allowed) return rateLimitResponse(limited);
 
   try {
-    const data = await startDirectDebit(userId, { fromApp, addAccount });
+    const data = await startDirectDebit(userId, { fromApp, addAccount, forSavings });
     return NextResponse.json({ success: true, data });
   } catch (err) {
     if (err instanceof DirectDebitError) return NextResponse.json({ error: err.message }, { status: err.status });

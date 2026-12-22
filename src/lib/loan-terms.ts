@@ -89,6 +89,8 @@ export interface LoanTerms {
   outrightProcessingFee?: boolean;
   /** A plan bike is handed over only after the rider approves a direct debit (default on). Admin → Loan Settings. */
   requireDirectDebit?: boolean;
+  /** Savings plans paid from the bank: add the direct-debit service charge to each debit (default off). Admin → Loan Settings. */
+  savingsDebitCharge?: boolean;
   savingsPerDay: number;
   tenureOptions: number[]; // months
   defaultTenure: number;

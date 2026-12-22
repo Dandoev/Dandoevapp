@@ -28,7 +28,7 @@ async function savingsForRepayment(tx: TxClient, repaymentId: string): Promise<n
 }
 
 export type SettleResult =
-  | { applied: true; kind: 'repayment' | 'order' | 'wallet_topup' | 'transfer' }
+  | { applied: true; kind: 'repayment' | 'order' | 'wallet_topup' | 'transfer' | 'savings' }
   | { applied: false; reason: string };
 
 interface PaystackCharge {
@@ -91,6 +91,41 @@ export async function settleSuccessfulCharge(charge: PaystackCharge): Promise<Se
       await saveNotice(tx, topUpNotice(transaction.userId, toWallet, 'card', fee), outbox);
       log.info({ amount }, 'Wallet topped up');
       return { applied: true, kind: 'wallet_topup' } as SettleResult;
+    }
+
+    if (meta.purpose === 'savings_contribution' && typeof meta.goalId === 'string' && typeof meta.contributionRef === 'string') {
+      // A savings plan paid from the bank by direct debit (lib/savings-goals.ts).
+      const serviceCharge = Math.max(0, Math.min(Number(meta.serviceCharge) || 0, amount));
+      const toSavings = Math.round((amount - serviceCharge) * 100) / 100;
+      const reference = meta.contributionRef;
+      const [contribution, goal] = await Promise.all([
+        tx.savingsContribution.findUnique({ where: { reference } }),
+        tx.savingsGoal.findUnique({ where: { id: meta.goalId }, select: { id: true, status: true } }),
+      ]);
+      // Claim the contribution: still waiting, or marked missed because the bank was slow to answer.
+      const claimed = contribution && goal && ['active', 'stopped'].includes(goal.status)
+        ? await tx.savingsContribution.updateMany({ where: { reference, status: contribution.status === 'missed' ? 'missed' : 'pending' }, data: { status: 'collected', amount: toSavings } })
+        : { count: 0 };
+      if (claimed.count === 1) {
+        await postLedgerEntries(tx, [
+          { account: 'platform_cash:paystack', debit: toSavings, credit: 0, reference: transaction.id, details: 'Savings plan contribution (bank)' },
+          { account: `savings_goal:${goal!.id}`, debit: 0, credit: toSavings, reference: transaction.id, details: 'Savings plan contribution (bank)' },
+        ], crypto.randomUUID());
+        await tx.savingsGoal.update({
+          where: { id: goal!.id },
+          data: { savedAmount: { increment: toSavings }, ...(contribution!.status === 'missed' ? { missedCount: { decrement: 1 } } : {}) },
+        });
+      } else {
+        // Already saved another way (the wallet stood in), or the plan has ended: never lose it.
+        await creditMainWallet(tx, transaction.userId, toSavings, transaction.id, 'Savings debit from your bank: put in the wallet');
+        await saveNotice(tx, {
+          userId: transaction.userId, type: 'wallet_topup', title: 'Money received',
+          message: `${naira(toSavings)} taken from your bank for your savings plan was put in your wallet, because that saving had already been made.`,
+        }, outbox);
+      }
+      if (serviceCharge > 0) await bookTransactionCharge(tx, serviceCharge, transaction.id, 'Service charge: savings direct debit');
+      log.info({ goalId: meta.goalId, toSavings, serviceCharge, intoPlan: claimed.count === 1 }, 'Savings debit settled');
+      return { applied: true, kind: claimed.count === 1 ? 'savings' : 'wallet_topup' } as SettleResult;
     }
 
     if (transaction.repaymentId) {
@@ -280,7 +315,12 @@ async function settleDedicatedTransfer(charge: PaystackCharge, amount: number): 
 
 /** "Money received" — shown in Activity and pushed to the phone when money lands in the wallet. */
 function topUpNotice(userId: string, amount: number, via: string, fee = 0): Notice {
-  return { userId, type: 'wallet_topup', title: 'Money received', message: `${naira(amount)} by ${via} was added to your wallet.${fee > 0 ? ` Transaction charge: ${naira(fee)}.` : ''}` };
+  if (fee <= 0) return { userId, type: 'wallet_topup', title: 'Money received', message: `${naira(amount)} by ${via} was added to your wallet.` };
+  // A bank transfer's charge comes off what arrived; a card's was paid on top. Either way, spell it out.
+  const message = via === 'bank transfer'
+    ? `${naira(amount + fee)} arrived by bank transfer: ${naira(fee)} transaction charge, ${naira(amount)} added to your wallet.`
+    : `${naira(amount)} by ${via} was added to your wallet (you paid a ${naira(fee)} transaction charge on top).`;
+  return { userId, type: 'wallet_topup', title: 'Money received', message };
 }
 
 /** DandoEV's transaction charge: kept from money that came in through Paystack. */

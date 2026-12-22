@@ -29,6 +29,9 @@ const LINK_DAYS = 14;
 const REUSE_PAYSTACK_LINK_MS = 2 * 60_000;
 /** Bank accounts a rider can have direct debits on at once. */
 export const MAX_DEBIT_ACCOUNTS = 3;
+/** Savings only: the most a direct debit may take in all (Mono needs a limit), and how long it runs. */
+const SAVINGS_MANDATE_LIMIT = 5_000_000;
+const SAVINGS_MANDATE_MS = (3 * 365 + 30) * 86_400_000;
 
 export class DirectDebitError extends Error {
   constructor(message: string, public status = 400) { super(message); }
@@ -97,8 +100,9 @@ export async function hasApprovedDirectDebit(userId: string): Promise<boolean> {
  * Start a direct debit for the customer's current plan, or reuse one still waiting for them.
  * Returns the provider's page where they pick their account and authorise it.
  * `addAccount`: they already have one and are adding another bank account.
+ * `forSavings`: for a savings plan paid from the bank; allowed without a bike plan.
  */
-export async function startDirectDebit(userId: string, opts: { fromApp?: boolean; addAccount?: boolean } = {}) {
+export async function startDirectDebit(userId: string, opts: { fromApp?: boolean; addAccount?: boolean; forSavings?: boolean } = {}) {
   const mandates = await userMandates(userId);
   const working = mandates.filter(isWorkingMandate);
   if (working.length > 0 && !opts.addAccount) {
@@ -125,18 +129,26 @@ export async function startDirectDebit(userId: string, opts: { fromApp?: boolean
     orderBy: { createdAt: 'desc' },
     include: { repayments: { orderBy: { dueDate: 'desc' }, take: 1, select: { dueDate: true } } },
   });
-  if (!loan) throw new DirectDebitError('You need a plan before setting up direct debit.', 412);
+  if (!loan && !opts.forSavings) throw new DirectDebitError('You need a plan before setting up direct debit.', 412);
 
   const user = await prisma.user.findUnique({ where: { id: userId } });
   if (!user) throw new DirectDebitError('Account not found', 404);
 
   // Limit: what is left to pay plus room for late fees. Runs until a month after the last payment.
-  const paid = await prisma.repayment.aggregate({ where: { loanId: loan.id }, _sum: { amountPaid: true } });
-  const remaining = Number(loan.totalRepayable ?? loan.loanAmount) - Number(paid._sum.amountPaid ?? 0);
-  const amountLimit = Math.max(Math.ceil(remaining * 1.1), 1000);
+  // For savings, also room (and time) for a long savings plan.
   const startDate = new Date();
-  const lastDue = loan.repayments[0]?.dueDate ?? new Date(Date.now() + loan.tenure * 31 * 86_400_000);
-  const endDate = new Date(lastDue.getTime() + 30 * 86_400_000);
+  let amountLimit = SAVINGS_MANDATE_LIMIT;
+  let endDate = new Date(Date.now() + SAVINGS_MANDATE_MS);
+  if (loan) {
+    const paid = await prisma.repayment.aggregate({ where: { loanId: loan.id }, _sum: { amountPaid: true } });
+    const remaining = Number(loan.totalRepayable ?? loan.loanAmount) - Number(paid._sum.amountPaid ?? 0);
+    const lastDue = loan.repayments[0]?.dueDate ?? new Date(Date.now() + loan.tenure * 31 * 86_400_000);
+    const planEnd = new Date(lastDue.getTime() + 30 * 86_400_000);
+    amountLimit = Math.max(Math.ceil(remaining * 1.1), 1000, opts.forSavings ? SAVINGS_MANDATE_LIMIT : 0);
+    endDate = opts.forSavings && planEnd < endDate ? endDate : planEnd;
+  }
+  const loanId = loan?.id ?? null;
+  const resourceId = loan?.id ?? userId;
   const appUrl = (process.env.NEXT_PUBLIC_APP_URL || '').replace(/\/+$/, '');
   const redirectUrl = opts.fromApp ? `${appUrl}/app-return?to=direct-debit-done` : `${appUrl}/direct-debit?done=1`;
   const extra = working.length > 0 ? ' (an extra bank account)' : '';
@@ -145,12 +157,12 @@ export async function startDirectDebit(userId: string, opts: { fromApp?: boolean
     try {
       const auth = await initializeAuthorization({ email: user.email, callbackUrl: redirectUrl });
       const saved = await prisma.debitMandate.create({
-        data: { userId, loanId: loan.id, provider: 'paystack', reference: auth.reference, monoUrl: auth.redirect_url, amountLimit, startDate, endDate },
+        data: { userId, loanId, provider: 'paystack', reference: auth.reference, monoUrl: auth.redirect_url, amountLimit, startDate, endDate },
       });
       // The old links are no longer offered. Their rows stay open, so a late approval is still recorded.
       if (replaced.length) await prisma.debitMandate.updateMany({ where: { id: { in: replaced } }, data: { monoUrl: null } }).catch(() => null);
       await prisma.auditLog.create({
-        data: { userId, action: 'mandate_started', resource: 'loan', resourceId: loan.id, details: `Direct debit started with Paystack${extra}${replaced.length ? ' (a new link after an unfinished attempt)' : ''}.` },
+        data: { userId, action: 'mandate_started', resource: loan ? 'loan' : 'user', resourceId, details: `Direct debit started with Paystack${extra}${replaced.length ? ' (a new link after an unfinished attempt)' : ''}.` },
       }).catch(() => null);
       logger.info({ mandateId: saved.id, userId, provider: 'paystack' }, 'Direct debit started');
       return { url: auth.redirect_url, mandate: mandateView(saved) };
@@ -160,20 +172,20 @@ export async function startDirectDebit(userId: string, opts: { fromApp?: boolean
       const refused = err instanceof PaystackDebitError && (err.status < 500 || err.status === 503);
       if (!refused || !(await getMonoSecretKey('payments'))) {
         await prisma.debitMandate.create({
-          data: { userId, loanId: loan.id, provider: 'paystack', reference: monoPaymentReference('DDF'), amountLimit, startDate, endDate, status: 'failed', message: String((err as Error).message).slice(0, 300) },
+          data: { userId, loanId, provider: 'paystack', reference: monoPaymentReference('DDF'), amountLimit, startDate, endDate, status: 'failed', message: String((err as Error).message).slice(0, 300) },
         }).catch(() => null);
         throw err;
       }
       logger.warn({ error: (err as Error).message, userId }, 'Paystack refused the direct debit: using Mono');
       await prisma.auditLog.create({
-        data: { userId, action: 'mandate_paystack_refused', resource: 'loan', resourceId: loan.id,
+        data: { userId, action: 'mandate_paystack_refused', resource: loan ? 'loan' : 'user', resourceId,
           details: `Paystack refused to start the direct debit (“${String((err as Error).message).slice(0, 200)}”), so it was set up with Mono. Ask Paystack to switch on Direct Debit for the business.` },
       }).catch(() => null);
     }
   }
 
   const row = await prisma.debitMandate.create({
-    data: { userId, loanId: loan.id, reference: monoPaymentReference('DDM'), amountLimit, startDate, endDate },
+    data: { userId, loanId, reference: monoPaymentReference('DDM'), amountLimit, startDate, endDate },
   });
 
   let bvn: string | null = null;
@@ -185,7 +197,7 @@ export async function startDirectDebit(userId: string, opts: { fromApp?: boolean
       amountLimitNaira: amountLimit,
       startDate,
       endDate,
-      description: 'DandoEV plan repayments',
+      description: loan ? 'DandoEV plan repayments' : 'DandoEV savings',
       redirectUrl,
       customer: { name: `${user.firstName} ${user.lastName}`.trim(), email: user.email, phone: user.phone, address: user.address, bvn },
     });
@@ -194,7 +206,7 @@ export async function startDirectDebit(userId: string, opts: { fromApp?: boolean
     // if Mono refused Sweep, one account only. Staff see it in the audit log.
     await prisma.auditLog.create({
       data: {
-        userId, action: 'mandate_started', resource: 'loan', resourceId: loan.id,
+        userId, action: 'mandate_started', resource: loan ? 'loan' : 'user', resourceId,
         details: mandateType === 'sweep'
           ? `Direct debit started as Mono Sweep${extra}: it covers this customer’s other BVN-linked bank accounts too.`
           : `Direct debit started with Mono on one account only${extra} (Mono did not accept Sweep, or Admin → Integrations is set to emandate).`,

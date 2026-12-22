@@ -3,7 +3,8 @@
 import { useEffect, useState } from 'react';
 import { formatNaira } from '@/lib/utils';
 
-type Settings = { enabled: boolean; multiplier: number; cardPercent: number; cardFlat: number; cardFlatFrom: number; cardCap: number; transferInPercent: number; transferInCap: number; payoutUpTo5k: number; payoutUpTo50k: number; payoutAbove50k: number };
+type Settings = { enabled: boolean; multiplier: number; cardPercent: number; cardFlat: number; cardFlatFrom: number; cardCap: number; transferInPercent: number; transferInCap: number; transferInBands: Band[]; payoutUpTo5k: number; payoutUpTo50k: number; payoutAbove50k: number };
+type Band = { upTo: number | null; charge: number };
 type Example = { label: string; charge: number; paystack: number; dandoev: number };
 
 /** Admin → Money: what customers pay on top-ups and withdrawals (Paystack's fee × a multiplier). */
@@ -34,10 +35,42 @@ export default function TransactionFeesCard() {
         <div className="card card-elevated" style={{ padding: '1.25rem', marginBottom: '1rem' }}>
             <h3 style={{ fontWeight: 700, marginBottom: 4 }}>Transaction charges</h3>
             <p style={{ fontSize: 'var(--text-sm)', color: 'var(--gray-500)', marginBottom: '0.75rem' }}>
-                Customers pay Paystack&apos;s fee × the multiplier on wallet top-ups and withdrawals, so moving money never costs DandoEV. Card top-ups: paid on top. Bank transfers in: taken from what arrives. Withdrawals: taken from the wallet on top.
+                What customers pay to move money, so it never costs DandoEV. Card top-ups: Paystack&apos;s fee × the multiplier, paid on top. Bank transfers in: a fixed charge for each range, added on top of what they want in the wallet. Withdrawals: Paystack&apos;s fee × the multiplier, taken from the wallet on top.
             </p>
             <label style={row}><input type="checkbox" checked={s.enabled} onChange={e => setS({ ...s, enabled: e.target.checked })} /> <strong>Charge customers</strong></label>
-            <div style={row}>Customer pays Paystack&apos;s fee × {num('multiplier')}</div>
+            <div style={row}>Card top-ups and withdrawals: customer pays Paystack&apos;s fee × {num('multiplier')}</div>
+            <div style={{ margin: '0.75rem 0' }}>
+                <div style={{ fontSize: 'var(--text-sm)', fontWeight: 600, marginBottom: 4 }}>Bank transfers in: a fixed charge for each range</div>
+                <p style={{ fontSize: 'var(--text-xs)', color: 'var(--gray-500)', marginBottom: 6 }}>
+                    By the amount the customer wants in their wallet. The app tells them to send that amount + the charge. Keep each charge at least Paystack&apos;s fee at the top of its range (1%, at most ₦300), or DandoEV pays the difference.
+                </p>
+                <table className="table" style={{ maxWidth: 520 }}>
+                    <thead><tr><th>Wallet amount</th><th>Charge</th><th>Paystack takes (top of range)</th><th></th></tr></thead>
+                    <tbody>{s.transferInBands.map((b, i) => {
+                        const from = i === 0 ? 1 : (s.transferInBands[i - 1].upTo ?? 0) + 1;
+                        const last = b.upTo === null;
+                        const setBand = (patch: Partial<Band>) => setS({ ...s, transferInBands: s.transferInBands.map((x, j) => (j === i ? { ...x, ...patch } : x)) });
+                        const top = b.upTo ?? 0;
+                        const paystackTop = last ? s.transferInCap : Math.min(Math.ceil(((top + b.charge) * s.transferInPercent) / 100), s.transferInCap);
+                        return (
+                            <tr key={i}>
+                                <td>{formatNaira(from)} – {last ? 'and above' : <input className="form-input" type="number" value={String(b.upTo)} onChange={e => setBand({ upTo: Number(e.target.value) })} style={{ maxWidth: 110, display: 'inline-block' }} />}</td>
+                                <td>₦<input className="form-input" type="number" value={String(b.charge)} onChange={e => setBand({ charge: Number(e.target.value) })} style={{ maxWidth: 90, display: 'inline-block' }} /></td>
+                                <td style={{ color: b.charge < paystackTop ? 'var(--danger, #c00)' : undefined }}>{formatNaira(paystackTop)}</td>
+                                <td>{!last && s.transferInBands.length > 2 ? <button className="btn btn-ghost btn-sm" onClick={() => setS({ ...s, transferInBands: s.transferInBands.filter((_, j) => j !== i) })}>Remove</button> : null}</td>
+                            </tr>
+                        );
+                    })}</tbody>
+                </table>
+                {s.transferInBands.length < 12 ? (
+                    <button className="btn btn-secondary btn-sm" onClick={() => {
+                        const bands = s.transferInBands;
+                        const prevTop = bands.length > 1 ? bands[bands.length - 2].upTo ?? 0 : 0;
+                        const lastCharge = bands[bands.length - 1].charge;
+                        setS({ ...s, transferInBands: [...bands.slice(0, -1), { upTo: prevTop ? prevTop * 2 : 1000, charge: lastCharge }, bands[bands.length - 1]] });
+                    }}>Add a range</button>
+                ) : null}
+            </div>
             <details style={{ margin: '0.5rem 0 0.75rem' }}>
                 <summary style={{ cursor: 'pointer', fontSize: 'var(--text-sm)', fontWeight: 600 }}>Paystack&apos;s price list (change only if Paystack changes it)</summary>
                 <div style={{ padding: '0.5rem 0 0 0.5rem' }}>

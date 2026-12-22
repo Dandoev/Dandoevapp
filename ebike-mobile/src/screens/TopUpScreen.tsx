@@ -7,7 +7,7 @@ import { Button, Card, Note, Pad, Pill, Row, Screen, Skeleton, StatusHeader, STR
 import { font, useTheme } from '../theme';
 import { useNav, useParams } from '../navigation';
 import { api, ApiError } from '../lib/api';
-import { useFee } from '../lib/useFee';
+import { useFee, useTransferIn } from '../lib/useFee';
 import { openPaystackCheckout } from '../lib/paystackCheckout';
 import { useAccount } from '../lib/account';
 import { dayMonthYear, naira, time } from '../lib/format';
@@ -36,7 +36,7 @@ export default function TopUpScreen() {
   const [method, setMethod] = useDraft<Method>('topup.method', 'transfer');
   const [stage, setStage] = useDraft<Stage>('topup.stage', 'form');
   const [busy, setBusy] = useState(false);
-  const [copied, setCopied] = useState(false);
+  const [copied, setCopied] = useState<'account' | 'amount' | null>(null);
   const [checkout, setCheckout] = useDraft<{ url: string; reference: string } | null>('topup.checkout', null);
 
   // Safety net: credit any top-up Paystack has received that we missed, then refresh the balance.
@@ -68,21 +68,22 @@ export default function TopUpScreen() {
   }, [instalment]);
 
   const transfer = funding && funding !== 'loading' && 'accountNumber' in funding ? funding : null;
-  // Transaction charges: card ones are paid on top; bank-transfer ones come off what arrives.
+  // Transaction charges are paid on top: the amount typed is what lands in the wallet.
+  // Card: Paystack takes amount + charge. Transfer: the customer is told to send amount + charge.
   const cardFee = useFee('card', amount);
-  const transferFee = useFee('transfer_in', amount || 5000);
+  const transferQuote = useTransferIn(amount);
 
   // Nothing chosen yet and an instalment is due: start on that amount, so "Pay by card" is ready.
   useEffect(() => {
     if (!amountText && instalment && instalment >= MIN_TOPUP) setAmountText(String(Math.ceil(instalment)));
   }, [instalment]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const copy = async () => {
-    if (!transfer) return;
-    await Clipboard.setStringAsync(transfer.accountNumber);
-    setCopied(true);
-    setTimeout(() => setCopied(false), 2000);
+  const copyText = async (text: string, what: 'account' | 'amount') => {
+    await Clipboard.setStringAsync(text);
+    setCopied(what);
+    setTimeout(() => setCopied(null), 2000);
   };
+  const copy = () => { if (transfer) copyText(transfer.accountNumber, 'account'); };
 
   const payByCard = async () => {
     if (amount < MIN_TOPUP) {
@@ -158,7 +159,7 @@ export default function TopUpScreen() {
   const footer = stage === 'waiting'
     ? <><Button title="I've paid" onPress={() => verify()} loading={busy} /><Button variant="text" icon={ExternalLink} title="Open checkout again" onPress={() => checkout && openPaystackCheckout(checkout.url).then(() => verify(true))} /></>
     : method === 'transfer' && transfer
-      ? <Button title="I've sent the money" onPress={() => { clearDrafts('topup'); setStage('sent'); }} />
+      ? <Button title={transferQuote && amount >= MIN_TOPUP ? `I've sent ${naira(transferQuote.send)}` : "I've sent the money"} onPress={() => { clearDrafts('topup'); setStage('sent'); }} />
       : <Button title={amount >= MIN_TOPUP ? `Pay ${naira(amount + (cardFee ?? 0))} by card` : 'Pay by card'} onPress={payByCard} loading={busy} />;
 
   return (
@@ -195,7 +196,41 @@ export default function TopUpScreen() {
 
           {funding === 'loading' ? <Skeleton w="100%" h={108} r={18} /> : transfer ? (
             <MethodCard selected={method === 'transfer'} onPress={() => setMethod('transfer')} icon={Building2} title="Bank transfer"
-              subtitle={transferFee ? `Arrives in minutes · charge ${naira(transferFee)} on ${naira(amount || 5000)}, taken from what you send` : 'Arrives in minutes'}>
+              subtitle={transferQuote?.charge ? `Arrives in minutes · ${naira(transferQuote.charge)} transaction charge, paid on top` : 'Arrives in minutes'}>
+              {method === 'transfer' && amount >= MIN_TOPUP && transferQuote ? (
+                <View style={{ marginTop: 14, padding: 14, borderRadius: 14, backgroundColor: c.tint }}>
+                  <T v="caption" style={{ fontSize: 12 }}>{`To get ${naira(amount)} in your wallet, send`}</T>
+                  <View style={{ flexDirection: 'row', alignItems: 'center', marginTop: 2 }}>
+                    <Text selectable style={{ flex: 1, fontFamily: font.semibold, fontSize: 22, color: c.ink, fontVariant: ['tabular-nums'] }}>{naira(transferQuote.send)}</Text>
+                    <Pressable onPress={() => copyText(String(transferQuote.send), 'amount')} hitSlop={8} accessibilityRole="button" accessibilityLabel="Copy the amount to send"
+                      style={{ flexDirection: 'row', alignItems: 'center', gap: 6, paddingHorizontal: 12, height: 36, borderRadius: 10, backgroundColor: c.surface, borderWidth: 1, borderColor: c.line }}>
+                      {copied === 'amount' ? <Check size={16} color={c.pos} strokeWidth={2} /> : <Copy size={16} color={c.ink} strokeWidth={STROKE} />}
+                      <Text style={{ fontFamily: font.semibold, fontSize: 13, color: copied === 'amount' ? c.pos : c.ink }}>{copied === 'amount' ? 'Copied' : 'Copy'}</Text>
+                    </Pressable>
+                  </View>
+                  <T v="caption" style={{ fontSize: 12, marginTop: 4 }}>
+                    {transferQuote.charge
+                      ? `${naira(amount)} + ${naira(transferQuote.charge)} transaction charge. Send a different amount and the charge comes off what arrives.`
+                      : 'No transaction charge.'}
+                  </T>
+                  {transferQuote.ranges.some(r => r.charge > 0) ? (
+                    <View style={{ marginTop: 10, borderTopWidth: 1, borderTopColor: c.line2, paddingTop: 8 }}>
+                      <T v="caption" style={{ fontSize: 12, fontFamily: font.semibold, marginBottom: 2 }}>Transfer charges</T>
+                      {transferQuote.ranges.map(r => {
+                        const mine = amount >= r.from && (r.upTo === null || amount <= r.upTo);
+                        return (
+                          <View key={r.from} style={{ flexDirection: 'row', justifyContent: 'space-between', paddingVertical: 1 }}>
+                            <T v="caption" style={{ fontSize: 12, fontFamily: mine ? font.semibold : undefined }} color={mine ? c.ink : undefined}>
+                              {r.upTo === null ? `${naira(r.from)} and above` : `${naira(r.from)} – ${naira(r.upTo)}`}
+                            </T>
+                            <T v="caption" style={{ fontSize: 12, fontFamily: mine ? font.semibold : undefined }} color={mine ? c.ink : undefined}>{naira(r.charge)}</T>
+                          </View>
+                        );
+                      })}
+                    </View>
+                  ) : null}
+                </View>
+              ) : null}
               {method === 'transfer' ? (
                 <View style={{ marginTop: 14, padding: 14, borderRadius: 14, backgroundColor: c.paper, flexDirection: 'row', alignItems: 'center' }}>
                   <View style={{ flex: 1 }}>
@@ -207,8 +242,8 @@ export default function TopUpScreen() {
                   </View>
                   <Pressable onPress={copy} hitSlop={8} accessibilityRole="button" accessibilityLabel="Copy account number"
                     style={{ flexDirection: 'row', alignItems: 'center', gap: 6, paddingHorizontal: 12, height: 36, borderRadius: 10, backgroundColor: c.surface, borderWidth: 1, borderColor: c.line }}>
-                    {copied ? <Check size={16} color={c.pos} strokeWidth={2} /> : <Copy size={16} color={c.ink} strokeWidth={STROKE} />}
-                    <Text style={{ fontFamily: font.semibold, fontSize: 13, color: copied ? c.pos : c.ink }}>{copied ? 'Copied' : 'Copy'}</Text>
+                    {copied === 'account' ? <Check size={16} color={c.pos} strokeWidth={2} /> : <Copy size={16} color={c.ink} strokeWidth={STROKE} />}
+                    <Text style={{ fontFamily: font.semibold, fontSize: 13, color: copied === 'account' ? c.pos : c.ink }}>{copied === 'account' ? 'Copied' : 'Copy'}</Text>
                   </Pressable>
                 </View>
               ) : null}

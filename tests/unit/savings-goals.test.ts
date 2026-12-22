@@ -10,6 +10,12 @@ const { db, client, clock } = vi.hoisted(() => {
     contributions: [] as any[],
     ledger: [] as any[],
     notices: [] as any[],
+    mandates: [] as any[],
+    txns: [] as any[],
+    debits: [] as any[],
+    /** What the next bank debit answers: success | pending | failed. */
+    bankAnswer: 'success' as string,
+    bikePlan: null as any,
   };
   const matches = (g: any, where: any) => Object.entries(where).every(([k, v]: [string, any]) => {
     if (v && typeof v === 'object' && !(v instanceof Date)) {
@@ -40,7 +46,26 @@ const { db, client, clock } = vi.hoisted(() => {
         return g;
       },
     },
-    savingsContribution: { create: async ({ data }: any) => { db.contributions.push({ createdAt: new Date(clock.now), ...data }); return data; } },
+    savingsContribution: {
+      create: async ({ data }: any) => { db.contributions.push({ createdAt: new Date(clock.now), ...data }); return data; },
+      updateMany: async ({ where, data }: any) => {
+        const hit = db.contributions.filter((c) => matches(c, where));
+        hit.forEach((c) => Object.assign(c, data));
+        return { count: hit.length };
+      },
+      findMany: async ({ where }: any) => db.contributions
+        .filter((c) => c.status === where.status && c.createdAt <= where.createdAt.lte)
+        .map((c) => ({ ...c, goal: { ...db.goals.find((g) => g.id === c.goalId) } })),
+    },
+    user: { findUnique: async ({ where }: any) => ({ id: where.id, email: 'u1@example.com' }) },
+    debitMandate: { findMany: async () => db.mandates.filter((m) => m.status === 'ready') },
+    loan: { findFirst: async () => (db.bikePlan ? { id: 'loan1' } : null) },
+    systemConfig: { findUnique: async ({ where }: any) => (where.key.startsWith('loan_savings_plan:') && db.bikePlan ? { value: JSON.stringify(db.bikePlan) } : null) },
+    paymentTransaction: {
+      create: async ({ data }: any) => { const t = { id: `t${db.txns.length + 1}`, createdAt: new Date(clock.now), ...data }; db.txns.push(t); return t; },
+      update: async ({ where, data }: any) => { const t = db.txns.find((x) => x.id === where.id); Object.assign(t, data); return t; },
+      findMany: async ({ where }: any) => db.txns.filter((t) => t.metadata?.contributionRef === where.metadata.equals),
+    },
     wallet: {
       updateMany: async ({ where, data }: any) => {
         if (db.wallet.mainBalance < where.mainBalance.gte) return { count: 0 };
@@ -65,15 +90,46 @@ vi.mock('@/lib/wallet', () => ({
 vi.mock('@/lib/loan-settings', () => ({
   getLoanTerms: async () => ({ savingsPlans: { daily: { interestRatePercent: 1.5, defaultAmount: 1000 }, weekly: { interestRatePercent: 1.2, defaultAmount: 5000 }, monthly: { interestRatePercent: 1, defaultAmount: 20000 }, custom: { interestRatePercent: 1.5, defaultAmount: 500 } } }),
 }));
+vi.mock('@/lib/direct-debit', () => ({
+  userMandates: async () => db.mandates,
+  isWorkingMandate: (m: any) => ['approved', 'ready'].includes(m.status),
+}));
+vi.mock('@/lib/paystack-direct-debit', () => ({
+  DIRECT_DEBIT_SERVICE_CHARGE: 50,
+  PAYSTACK_DEBIT_PREFIX: 'DDP',
+  PaystackDebitError: class extends Error { status = 400; },
+  debitOutcome: (s: string) => (s === 'success' ? 'success' : s === 'pending' ? 'pending' : 'failed'),
+  chargeAuthorization: async (input: any) => { db.debits.push(input); return { status: db.bankAnswer, amount: input.amountNaira * 100 }; },
+}));
+vi.mock('@/lib/mono-direct-debit', () => ({ MONO_MIN_DEBIT: 200, monoPaymentReference: (p: string) => `${p}-${Math.random().toString(36).slice(2)}`, debitMandate: async () => ({ status: 'failed' }) }));
+// Settlement is tested on its own: here the debit's amount just goes into the plan.
+vi.mock('@/lib/payment-settlement', () => ({
+  settleSuccessfulCharge: async ({ reference }: any) => {
+    const t = db.txns.find((x) => x.providerRef === reference);
+    t.status = 'success';
+    const c = db.contributions.find((x) => x.reference === t.metadata.contributionRef);
+    c.status = 'collected';
+    const g = db.goals.find((x) => x.id === t.metadata.goalId);
+    g.savedAmount += Number(t.amount) - t.metadata.serviceCharge;
+    return { applied: true, kind: 'savings' };
+  },
+}));
+vi.mock('@/lib/collection-service', () => ({
+  checkPaystackDebit: async (t: any) => {
+    const state = db.bankAnswer === 'pending' ? 'pending' : 'failed';
+    db.txns.find((x) => x.id === t.id).status = state;
+    return state;
+  },
+}));
 vi.mock('@/lib/queue', () => ({ enqueueNotification: async (n: any) => { db.notices.push(n); return 'job'; } }));
 
-import { interestOn, runSavingsGoals, startGoal, stopGoal } from '@/lib/savings-goals';
+import { interestOn, runSavingsGoals, startGoal, stopGoal, switchGoalToBank } from '@/lib/savings-goals';
 
 const DAY = 86_400_000;
 
 describe('savings plans', () => {
   beforeEach(() => {
-    Object.assign(db, { wallet: { id: 'w1', mainBalance: 0 }, bonus: 0, goals: [], contributions: [], ledger: [], notices: [] });
+    Object.assign(db, { wallet: { id: 'w1', mainBalance: 0 }, bonus: 0, goals: [], contributions: [], ledger: [], notices: [], mandates: [], txns: [], debits: [], bankAnswer: 'success', bikePlan: null });
     clock.now = new Date('2026-12-18T08:00:00Z');
     vi.useFakeTimers();
     vi.setSystemTime(clock.now);
@@ -99,7 +155,7 @@ describe('savings plans', () => {
     expect(db.wallet.mainBalance).toBe(500);
 
     clock.now = new Date(clock.now.getTime() + DAY); vi.setSystemTime(clock.now);
-    expect(await runSavingsGoals(clock.now)).toEqual({ collected: 0, missed: 1, released: 0 });
+    expect(await runSavingsGoals(clock.now)).toEqual({ collected: 0, missed: 1, released: 0, resolved: 0 });
     expect(db.notices.at(-1)?.type).toBe('savings_missed');
 
     db.wallet.mainBalance += 2000;
@@ -150,9 +206,85 @@ describe('savings plans', () => {
     const g = await startGoal('u1', { frequency: 'daily', amount: 1000, releaseDate: new Date(clock.now.getTime() + 35 * DAY).toISOString() });
     await stopGoal('u1', g!.id);
     clock.now = new Date(clock.now.getTime() + DAY); vi.setSystemTime(clock.now);
-    expect(await runSavingsGoals(clock.now)).toEqual({ collected: 0, missed: 0, released: 0 });
+    expect(await runSavingsGoals(clock.now)).toEqual({ collected: 0, missed: 0, released: 0, resolved: 0 });
     expect(db.wallet.mainBalance).toBe(2000);
     expect(db.goals[0].status).toBe('stopped');
+  });
+
+  it('locks the plan in: no second plan, and none beside a bike plan savings plan', async () => {
+    db.wallet.mainBalance = 5000;
+    const release = new Date(clock.now.getTime() + 40 * DAY).toISOString();
+    await startGoal('u1', { frequency: 'daily', amount: 1000, releaseDate: release });
+    await expect(startGoal('u1', { frequency: 'weekly', amount: 2000, releaseDate: release })).rejects.toThrow(/locked/);
+
+    Object.assign(db, { goals: [], bikePlan: { type: 'daily', intervalLabel: 'Every day', amountPerContribution: 500 } });
+    await expect(startGoal('u1', { frequency: 'daily', amount: 1000, releaseDate: release })).rejects.toThrow(/bike plan/);
+  });
+
+  describe('paid from the bank', () => {
+    const release = () => new Date(clock.now.getTime() + 40 * DAY).toISOString();
+    const ready = { id: 'm1', provider: 'paystack', status: 'ready', readyToDebit: true, authorizationCode: 'AUTH_1' };
+
+    it('an existing plan on the wallet can move to the bank (and only that way)', async () => {
+      db.wallet.mainBalance = 5000;
+      const g = await startGoal('u1', { frequency: 'daily', amount: 1000, releaseDate: release() });
+      await expect(switchGoalToBank('u1', g!.id)).rejects.toThrow(/Link your bank/);
+      db.mandates = [ready];
+      expect((await switchGoalToBank('u1', g!.id))?.source).toBe('bank');
+      await expect(switchGoalToBank('u1', g!.id)).rejects.toThrow(/not running from your wallet/);
+
+      clock.now = new Date(clock.now.getTime() + DAY); vi.setSystemTime(clock.now);
+      await runSavingsGoals(clock.now);
+      expect(db.debits).toHaveLength(1); // the next saving came from the bank
+      expect(db.wallet.mainBalance).toBe(4000);
+    });
+
+    it('needs a linked bank account', async () => {
+      await expect(startGoal('u1', { frequency: 'daily', amount: 1000, releaseDate: release(), source: 'bank' })).rejects.toThrow(/Link your bank/);
+    });
+
+    it('debits the bank, not the wallet, with no service charge unless the admin turns it on', async () => {
+      db.mandates = [ready];
+      db.wallet.mainBalance = 5000;
+      const g = await startGoal('u1', { frequency: 'daily', amount: 1000, releaseDate: release(), source: 'bank' });
+      expect(g?.source).toBe('bank');
+      expect(db.debits).toEqual([expect.objectContaining({ authorizationCode: 'AUTH_1', amountNaira: 1000 })]);
+      expect(g?.savedAmount).toBe(1000);
+      expect(db.wallet.mainBalance).toBe(5000);
+      expect(db.contributions[0].status).toBe('collected');
+    });
+
+    it('the wallet stands in when the bank debit fails; missed if both are short', async () => {
+      db.mandates = [ready];
+      db.bankAnswer = 'failed';
+      db.wallet.mainBalance = 1000;
+      const g = await startGoal('u1', { frequency: 'daily', amount: 1000, releaseDate: release(), source: 'bank' });
+      expect(g?.savedAmount).toBe(1000);
+      expect(db.wallet.mainBalance).toBe(0);
+
+      clock.now = new Date(clock.now.getTime() + DAY); vi.setSystemTime(clock.now);
+      expect((await runSavingsGoals(clock.now)).missed).toBe(1);
+      expect(db.notices.at(-1)?.message).toMatch(/bank or your wallet/);
+    });
+
+    it('a debit still processing waits; once it fails, the wallet pays it', async () => {
+      db.mandates = [ready];
+      db.bankAnswer = 'pending';
+      db.wallet.mainBalance = 1000;
+      await startGoal('u1', { frequency: 'daily', amount: 1000, releaseDate: release(), source: 'bank' });
+      expect(db.contributions[0].status).toBe('pending');
+      expect(db.wallet.mainBalance).toBe(1000);
+
+      clock.now = new Date(clock.now.getTime() + 60 * 60_000); vi.setSystemTime(clock.now);
+      expect((await runSavingsGoals(clock.now)).resolved).toBe(0); // the bank is still working on it
+
+      db.bankAnswer = 'failed';
+      clock.now = new Date(clock.now.getTime() + 60 * 60_000); vi.setSystemTime(clock.now);
+      expect((await runSavingsGoals(clock.now)).resolved).toBe(1);
+      expect(db.contributions[0].status).toBe('collected');
+      expect(db.wallet.mainBalance).toBe(0);
+      expect(db.goals[0].savedAmount).toBe(1000);
+    });
   });
 
   it('interest is contribution × monthly rate × days saved ÷ 30', () => {

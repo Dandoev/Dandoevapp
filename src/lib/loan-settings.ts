@@ -28,6 +28,13 @@ async function getRequireDirectDebit(): Promise<boolean> {
   const row = await prisma.systemConfig.findUnique({ where: { key: REQUIRE_DIRECT_DEBIT_KEY } }).catch(() => null);
   return row?.value !== 'false';
 }
+/** Same key as lib/savings-goals.ts: charge the direct-debit service charge on savings debits (default off). */
+const SAVINGS_DEBIT_CHARGE_KEY = 'savings_direct_debit_charge';
+
+async function getSavingsDebitCharge(): Promise<boolean> {
+  const row = await prisma.systemConfig.findUnique({ where: { key: SAVINGS_DEBIT_CHARGE_KEY } }).catch(() => null);
+  return row?.value === 'true';
+}
 const OUTRIGHT_CHARGES_KEY = 'outright_charges';
 const PAYMENT_FREQUENCIES_KEY = 'payment_frequencies';
 const DAILY_REST_DAY_KEY = 'daily_rest_day';
@@ -151,7 +158,7 @@ async function getSavingsPlansFromConfig(): Promise<SavingsPlanSettings> {
 export async function getLoanTerms(): Promise<LoanTerms & { updatedAt: string | null }> {
   if (cache && Date.now() - cache.at < CACHE_MS) return { ...cache.terms, updatedAt: null };
   try {
-    const [row, savingsPlans, insurancePercent, outright, paymentFrequencies, dailyRestDay, insuranceCover, lateFeeDaily, requireDirectDebit] = await Promise.all([
+    const [row, savingsPlans, insurancePercent, outright, paymentFrequencies, dailyRestDay, insuranceCover, lateFeeDaily, requireDirectDebit, savingsDebitCharge] = await Promise.all([
       prisma.loanSettings.findUnique({ where: { id: 'default' } }),
       getSavingsPlansFromConfig(),
       getInsurancePercent(),
@@ -161,9 +168,10 @@ export async function getLoanTerms(): Promise<LoanTerms & { updatedAt: string | 
       getInsuranceCover(),
       getLateFeeDaily(),
       getRequireDirectDebit(),
+      getSavingsDebitCharge(),
     ]);
     const base = row ? fromRow(row) : DEFAULT_LOAN_TERMS;
-    const terms: LoanTerms = { ...base, lateFeeDailyPercent: lateFeeDaily.percent, insurancePercent, insuranceCover, requireDirectDebit, savingsPlans, ...outright, paymentFrequencies, dailyRestDay };
+    const terms: LoanTerms = { ...base, lateFeeDailyPercent: lateFeeDaily.percent, insurancePercent, insuranceCover, requireDirectDebit, savingsDebitCharge, savingsPlans, ...outright, paymentFrequencies, dailyRestDay };
     cache = { at: Date.now(), terms };
     return { ...terms, updatedAt: row?.updatedAt.toISOString() ?? null };
   } catch {
@@ -183,6 +191,7 @@ export const loanTermsSchema = z
     insurancePercent: z.number().min(0).max(50).optional(),
     insuranceCover: z.array(z.string().trim().min(1).max(200)).max(12).optional(),
     requireDirectDebit: z.boolean().optional(),
+    savingsDebitCharge: z.boolean().optional(),
     lateFeeDailyPercent: z.number().min(0).max(10).optional(),
     outrightInsurance: z.boolean().optional(),
     outrightProcessingFee: z.boolean().optional(),
@@ -219,7 +228,7 @@ export const loanTermsSchema = z
   .refine((t) => t.minLoanAmount <= t.maxLoanAmount, { message: 'The minimum loan must not be more than the maximum.', path: ['minLoanAmount'] });
 
 export async function saveLoanTerms(input: z.infer<typeof loanTermsSchema>, adminId: string): Promise<LoanTerms> {
-  const { savingsPlans, insurancePercent, insuranceCover, requireDirectDebit, lateFeeDailyPercent, outrightInsurance, outrightProcessingFee, paymentFrequencies, dailyRestDay, ...rest } = input;
+  const { savingsPlans, insurancePercent, insuranceCover, requireDirectDebit, savingsDebitCharge, lateFeeDailyPercent, outrightInsurance, outrightProcessingFee, paymentFrequencies, dailyRestDay, ...rest } = input;
   const data = {
     ...rest,
     // A weekday only applies to weekly and fortnightly plans.
@@ -253,6 +262,10 @@ export async function saveLoanTerms(input: z.infer<typeof loanTermsSchema>, admi
     const value = requireDirectDebit ? 'true' : 'false';
     await prisma.systemConfig.upsert({ where: { key: REQUIRE_DIRECT_DEBIT_KEY }, create: { key: REQUIRE_DIRECT_DEBIT_KEY, value }, update: { value } });
   }
+  if (savingsDebitCharge != null) {
+    const value = savingsDebitCharge ? 'true' : 'false';
+    await prisma.systemConfig.upsert({ where: { key: SAVINGS_DEBIT_CHARGE_KEY }, create: { key: SAVINGS_DEBIT_CHARGE_KEY, value }, update: { value } });
+  }
   if (insuranceCover) {
     const value = JSON.stringify(insuranceCover);
     await prisma.systemConfig.upsert({ where: { key: INSURANCE_COVER_KEY }, create: { key: INSURANCE_COVER_KEY, value }, update: { value } });
@@ -275,7 +288,7 @@ export async function saveLoanTerms(input: z.infer<typeof loanTermsSchema>, admi
   }
   const latestPlans = savingsPlans ?? (await getSavingsPlansFromConfig());
   cache = null;
-  return { ...fromRow(row), insurancePercent: insurancePercent ?? (await getInsurancePercent()), insuranceCover: insuranceCover ?? (await getInsuranceCover()), requireDirectDebit: requireDirectDebit ?? (await getRequireDirectDebit()), lateFeeDailyPercent: (await getLateFeeDaily()).percent, savingsPlans: latestPlans, ...(await getOutrightCharges()), paymentFrequencies: await getPaymentFrequencies(), dailyRestDay: await getDailyRestDay() };
+  return { ...fromRow(row), insurancePercent: insurancePercent ?? (await getInsurancePercent()), insuranceCover: insuranceCover ?? (await getInsuranceCover()), requireDirectDebit: requireDirectDebit ?? (await getRequireDirectDebit()), savingsDebitCharge: savingsDebitCharge ?? (await getSavingsDebitCharge()), lateFeeDailyPercent: (await getLateFeeDaily()).percent, savingsPlans: latestPlans, ...(await getOutrightCharges()), paymentFrequencies: await getPaymentFrequencies(), dailyRestDay: await getDailyRestDay() };
 }
 
 /** The terms copied onto a new loan. The insurance is saved as the ₦ amount for this bike's price. */

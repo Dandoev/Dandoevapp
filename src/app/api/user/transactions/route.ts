@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { withAuth, type ApiContext } from '@/lib/api-handler';
 import prisma from '@/lib/prisma';
 import logger from '@/lib/logger';
+import { naira } from '@/lib/customer-notice';
 
 export type TransactionKind = 'repayment' | 'savings' | 'topup' | 'late_fee' | 'withdrawal' | 'order' | 'refund' | 'other';
 
@@ -66,7 +67,17 @@ export const GET = withAuth(async (req: NextRequest, ctx: ApiContext) => {
       const bike = p.loan?.bike.name ?? p.order?.bike.name ?? null;
 
       if (meta.purpose === 'wallet_topup') {
-        items.push({ id: p.id, kind: 'topup', title: 'Wallet top‑up', subtitle: meta.channel === 'bank_transfer' ? 'Bank transfer' : 'Card', amount, status, date: p.createdAt.toISOString() });
+        // Show what reached the wallet, with the charge spelled out (bank transfer: it came off
+        // what arrived; card: it was paid on top), so the amount matches the balance.
+        const fee = Math.max(0, Number(meta.fee) || 0);
+        const toWallet = typeof meta.walletAmount === 'number' ? meta.walletAmount : Math.max(0, amount - fee);
+        const via = meta.channel === 'bank_transfer' ? 'Bank transfer' : 'Card';
+        const subtitle = fee > 0 && status === 'success'
+          ? meta.channel === 'bank_transfer'
+            ? `${via} · ${naira(amount)} sent, ${naira(fee)} charge`
+            : `${via} · ${naira(amount)} paid, incl. ${naira(fee)} charge`
+          : via;
+        items.push({ id: p.id, kind: 'topup', title: 'Wallet top‑up', subtitle, amount: status === 'success' ? toWallet : amount - fee, status, date: p.createdAt.toISOString() });
       } else if (p.repaymentId) {
         const n = instalment.get(p.repaymentId);
         items.push({ id: p.id, kind: 'repayment', title: 'Repayment', subtitle: [bike, n].filter(Boolean).join(' · ') || null, amount: -amount, status, date: p.createdAt.toISOString() });

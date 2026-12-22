@@ -9,5 +9,13 @@ export async function register() {
     } catch (e) {
       console.error('Failed to start background workers in instrumentation:', e);
     }
+    try {
+      // Rider operations: bike + cabinet TCP gateway (one API instance only), or just the swap sweep.
+      const gw = await import('./lib/ops/gateway');
+      if (process.env.IOT_GATEWAY_ENABLED === 'true') gw.startGateway();
+      else gw.startSweepOnly();
+    } catch (e) {
+      console.error('Failed to start the device gateway:', e);
+    }
   }
 }

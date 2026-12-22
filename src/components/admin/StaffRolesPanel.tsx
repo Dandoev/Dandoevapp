@@ -13,6 +13,8 @@ const SECTION_NAMES: Record<string, string> = {
     fleet: 'Fleet map', bikes: 'Bikes', sales: 'Sales & receipts', payments: 'Payments & records', money: 'Money in & out', 'bank-accounts': 'Bank accounts (Mono)',
     reconciliation: 'Reconciliation', defaults: 'Defaults', reports: 'Reports', notifications: 'Notifications', activity: 'Audit logs',
     'loan-settings': 'Loan settings', users: 'Users', settings: 'Settings (staff & roles)', integrations: 'Integrations',
+    'ops-overview': 'Operations overview', 'ops-bikes': 'Ops: bikes & devices', 'ops-batteries': 'Ops: batteries', 'ops-stations': 'Ops: swap stations',
+    'ops-hazards': 'Ops: road reports', 'ops-swaps': 'Ops: swaps & payments', 'ops-incidents': 'Ops: incidents', 'ops-geofences': 'Ops: geofences', 'ops-settings': 'Ops: settings',
 };
 const ALL_SECTIONS = Object.keys(SECTION_ACCESS);
 const sectionName = (s: string) => SECTION_NAMES[s] ?? s;

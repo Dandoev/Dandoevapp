@@ -26,7 +26,7 @@ function activityMeaning(action: string, details?: string | null): string | null
     if (action === 'rider_verification_failed') return 'The rider’s delivery-company check failed. See Rider Verification for the reason.';
     return null;
 }
-import { Landmark, LayoutDashboard, ClipboardList, Bike, Wallet, AlertTriangle, TrendingUp, Users, Zap, X, Menu, XCircle, Mail, Scale, MessageSquare, UserCheck, Lock, Calendar, CheckCircle, Clock, BarChart2, PiggyBank, UserX, MapPin, KeyRound, Bell, LogOut, Banknote } from 'lucide-react';
+import { Activity, BatteryCharging, Fuel, TriangleAlert, Repeat, Wrench, SlidersHorizontal, Landmark, LayoutDashboard, ClipboardList, Bike, Wallet, AlertTriangle, TrendingUp, Users, Zap, X, Menu, XCircle, Mail, Scale, MessageSquare, UserCheck, Lock, Calendar, CheckCircle, Clock, BarChart2, PiggyBank, UserX, MapPin, KeyRound, Bell, LogOut, Banknote } from 'lucide-react';
 import BikeModal from '@/components/admin/BikeModal';
 import NotificationsPanel from '@/components/admin/NotificationsPanel';
 import { CreditChecksPanel } from '@/components/admin/CreditCheckPanel';
@@ -54,6 +54,15 @@ import GuarantorReview from '@/components/admin/GuarantorReview';
 import ApplicationDetails from '@/components/admin/ApplicationDetails';
 import ApproveLoanModal from '@/components/admin/ApproveLoanModal';
 import dynamic from 'next/dynamic';
+import OpsOverview from '@/components/admin/ops/OpsOverview';
+import OpsBikes from '@/components/admin/ops/OpsBikes';
+import OpsBatteries from '@/components/admin/ops/OpsBatteries';
+import OpsStations from '@/components/admin/ops/OpsStations';
+import OpsHazards from '@/components/admin/ops/OpsHazards';
+import OpsSwaps from '@/components/admin/ops/OpsSwaps';
+import OpsIncidents from '@/components/admin/ops/OpsIncidents';
+import OpsSettings from '@/components/admin/ops/OpsSettings';
+import OpsGeofences from '@/components/admin/ops/OpsGeofences';
 import { PAYMENT_STATE_COLORS, type FleetPoint } from '@/components/admin/FleetMap';
 
 // Leaflet needs the browser, so the map loads client-side only.
@@ -62,7 +71,8 @@ const FleetMap = dynamic(() => import('@/components/admin/FleetMap'), {
     loading: () => <div className="text-center py-10 text-gray-400">Loading map…</div>,
 });
 
-type Tab = 'bank-accounts' | 'overview' | 'applications' | 'bikes' | 'payments' | 'money' | 'defaults' | 'reports' | 'users' | 'settings' | 'reconciliation' | 'compliance' | 'riders' | 'sales' | 'integrations' | 'deletions' | 'fleet' | 'activity' | 'notifications' | 'loan-settings';
+type Tab = 'bank-accounts' | 'overview' | 'applications' | 'bikes' | 'payments' | 'money' | 'defaults' | 'reports' | 'users' | 'settings' | 'reconciliation' | 'compliance' | 'riders' | 'sales' | 'integrations' | 'deletions' | 'fleet' | 'activity' | 'notifications' | 'loan-settings'
+    | 'ops-overview' | 'ops-bikes' | 'ops-batteries' | 'ops-stations' | 'ops-hazards' | 'ops-swaps' | 'ops-incidents' | 'ops-geofences' | 'ops-settings';
 
 /** Applications list filters (loan statuses each one shows). */
 const APP_FILTERS = [
@@ -670,6 +680,15 @@ export default function AdminDashboard() {
         { id: 'fleet', icon: <MapPin size={18} />, label: 'Fleet Map' },
         { id: 'bikes', icon: <Bike size={18} />, label: 'Bikes' },
         { id: 'sales', icon: <ClipboardList size={18} />, label: 'Sales & Receipts' },
+        { id: 'ops-overview', icon: <Activity size={18} />, label: 'Operations' },
+        { id: 'ops-bikes', icon: <Bike size={18} />, label: 'Ops · Bikes & devices' },
+        { id: 'ops-batteries', icon: <BatteryCharging size={18} />, label: 'Ops · Batteries' },
+        { id: 'ops-stations', icon: <Fuel size={18} />, label: 'Ops · Swap stations' },
+        { id: 'ops-swaps', icon: <Repeat size={18} />, label: 'Ops · Swaps & payments' },
+        { id: 'ops-hazards', icon: <TriangleAlert size={18} />, label: 'Ops · Road reports' },
+        { id: 'ops-incidents', icon: <Wrench size={18} />, label: 'Ops · Incidents' },
+        { id: 'ops-geofences', icon: <MapPin size={18} />, label: 'Ops · Geofences' },
+        { id: 'ops-settings', icon: <SlidersHorizontal size={18} />, label: 'Ops · Settings' },
         { id: 'payments', icon: <Wallet size={18} />, label: 'Payments & Records' },
         { id: 'money', icon: <Banknote size={18} />, label: 'Money in & out' },
         { id: 'bank-accounts', icon: <Landmark size={18} />, label: 'Bank accounts (Mono)' },
@@ -778,6 +797,15 @@ export default function AdminDashboard() {
                                 {activeTab === 'settings' && 'Staff and their roles: who sees which part of the dashboard'}
                                 {activeTab === 'integrations' && 'API keys for verification, payments and messaging providers'}
                                 {activeTab === 'loan-settings' && 'Payment frequency, interest, fees and savings for new BNPL plans'}
+                                {activeTab === 'ops-overview' && 'Bikes, batteries and swap stations right now, and what needs a person'}
+                                {activeTab === 'ops-bikes' && 'Live state of every bike’s IoT device: lock, locate, position, trips and alarms'}
+                                {activeTab === 'ops-batteries' && 'Every pack: where it is, its health, cells and custody'}
+                                {activeTab === 'ops-stations' && 'Swap cabinets and their doors'}
+                                {activeTab === 'ops-swaps' && 'Battery swaps, and what riders paid for them'}
+                                {activeTab === 'ops-hazards' && 'Road reports from riders: approve to alert riders nearby'}
+                                {activeTab === 'ops-incidents' && 'Work orders from alarms, quarantines, offline cabinets and stuck swaps'}
+                                {activeTab === 'ops-geofences' && 'Zones for bikes: alerts when a bike leaves or enters. Never locks a bike'}
+                                {activeTab === 'ops-settings' && 'Swap prices, battery limits, bike defaults and road-alert rules'}
                             </p>
                         </div>
                     </div>
@@ -1686,6 +1714,15 @@ export default function AdminDashboard() {
                 )}
 
                 {/* ========== LOAN SETTINGS TAB ========== */}
+                {activeTab === 'ops-overview' && <OpsOverview go={(t) => setActiveTab(t)} />}
+                {activeTab === 'ops-bikes' && <OpsBikes canControl={!!staff && ['super_admin', 'operations_admin'].includes(staff.role)} />}
+                {activeTab === 'ops-batteries' && <OpsBatteries canControl={!!staff && ['super_admin', 'operations_admin'].includes(staff.role)} />}
+                {activeTab === 'ops-stations' && <OpsStations canControl={!!staff && ['super_admin', 'operations_admin'].includes(staff.role)} />}
+                {activeTab === 'ops-swaps' && <OpsSwaps />}
+                {activeTab === 'ops-hazards' && <OpsHazards />}
+                {activeTab === 'ops-incidents' && <OpsIncidents go={(t) => setActiveTab(t)} />}
+                {activeTab === 'ops-geofences' && <OpsGeofences canControl={!!staff && ['super_admin', 'operations_admin'].includes(staff.role)} />}
+                {activeTab === 'ops-settings' && <OpsSettings canPricing={!!staff && ['super_admin', 'finance_admin'].includes(staff.role)} canAll={staff?.role === 'super_admin'} />}
                 {activeTab === 'loan-settings' && (
                     <div className="animate-fade-in">
                         <LoanSettingsPanel />

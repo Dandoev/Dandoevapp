@@ -40,6 +40,16 @@ export const SECTION_ACCESS = {
   'loan-settings': ['super_admin', 'finance_admin'],
   // Customers list: reset KYC / delete account (super admin and logistics admin).
   users: ['super_admin', 'operations_admin'],
+  // Rider operations (bikes, batteries, swap stations, road reports). Control actions are role-checked again by the API.
+  'ops-overview': ALL,
+  'ops-bikes': ['super_admin', 'operations_admin', 'compliance_officer'],
+  'ops-batteries': ['super_admin', 'operations_admin'],
+  'ops-stations': ['super_admin', 'operations_admin', 'finance_admin'],
+  'ops-hazards': ['super_admin', 'operations_admin'],
+  'ops-swaps': ['super_admin', 'operations_admin', 'finance_admin'],
+  'ops-incidents': ['super_admin', 'operations_admin'],
+  'ops-geofences': ['super_admin', 'operations_admin'],
+  'ops-settings': ['super_admin', 'finance_admin'],
   settings: SUPER,
   integrations: SUPER,
 } as const satisfies Record<string, readonly StaffRole[]>;

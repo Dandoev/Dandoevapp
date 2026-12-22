@@ -1,0 +1,153 @@
+// ============================================================
+// What the rider app may see (BRD BIKE-01, BAT-01, BAT-07, SWAP-02, GPS-02, ROAD-03).
+// Shapes match rider-app/lib/core/network/mock_backend.dart exactly. No battery
+// serials, health, custody or other riders' data ever leave these functions.
+// ============================================================
+import prisma from '../prisma';
+import { connectionOf, distanceM, hoursLabel, isOpenNow, MODE_NAMES } from './common';
+import { getOpsSettings, priceFor } from './settings';
+
+type DoorView = 'ready' | 'charging' | 'empty' | 'out';
+
+/** Is the pack in this door one we'd hand to a rider? (BAT-04: unsafe packs are never offered.) */
+async function doorViews(cabinetId: string) {
+  const s = await getOpsSettings();
+  const doors = await prisma.opsCabinetDoor.findMany({ where: { cabinetId }, orderBy: { number: 'asc' } });
+  const serials = doors.map((d) => d.batterySerial).filter((x): x is string => !!x);
+  const packs = await prisma.opsBattery.findMany({ where: { serial: { in: serials } } });
+  const bySerial = new Map(packs.map((p) => [p.serial, p]));
+  return doors.map((d) => {
+    let v: DoorView;
+    if (d.outOfService || d.state === 3) v = 'out';
+    else if (!d.batterySerial || d.state === 2) v = 'empty';
+    else {
+      const p = bySerial.get(d.batterySerial);
+      const ready = !!p && p.status !== 'quarantined' && p.status !== 'repair' && p.status !== 'retired'
+        && (p.soc ?? 0) >= s.battery.readyMinSoc
+        && (p.tempCell == null || p.tempCell <= s.battery.readyMaxTempC)
+        && (p.soh == null || p.soh >= s.battery.readyMinSoh);
+      v = ready ? 'ready' : p?.status === 'quarantined' ? 'out' : 'charging';
+    }
+    return { number: d.number, view: v, serial: d.batterySerial };
+  });
+}
+
+export async function riderBike(userId: string, bikeUnitId: string) {
+  const unit = await prisma.bikeUnit.findUnique({ where: { id: bikeUnitId }, include: { bike: true, opsDevice: true } });
+  if (!unit) throw new Error('Bike not found');
+  const user = await prisma.user.findUnique({ where: { id: userId }, select: { firstName: true } });
+  const d = unit.opsDevice;
+  const lastSeenAt = d?.lastSeenAt ?? null;
+  const connection = connectionOf(lastSeenAt);
+  const charge = d?.chargePercent ?? null;
+  const limits = (d?.speedLimits as { low?: number; medium?: number; high?: number } | null) ?? null;
+  const speedLimit = d?.mode && limits ? ({ 1: limits.low, 2: limits.medium, 3: limits.high } as Record<number, number | undefined>)[d.mode] ?? null : null;
+
+  const nearest = d?.lat != null && d?.lng != null ? await nearestStations(d.lat, d.lng, 1) : [];
+  const n = nearest[0];
+  return {
+    model: unit.bike.name,
+    chassis: unit.chassisNumber,
+    riderFirstName: user?.firstName ?? '',
+    connection,
+    lastSeenAt: (lastSeenAt ?? unit.updatedAt).toISOString(),
+    chargePercent: charge,
+    rangeKm: charge != null && unit.bike.rangeKm ? Math.round((unit.bike.rangeKm * charge) / 100) : null,
+    odometerKm: d?.odometerKm ?? null,
+    mode: d?.mode ?? null,
+    modeName: d?.mode ? MODE_NAMES[d.mode] ?? null : null,
+    speedLimitKmh: speedLimit ?? null,
+    locked: d?.locked ?? false,
+    charging: d?.charging ?? false,
+    position: d?.lat != null ? { lat: d.lat, lng: d.lng, accuracyM: d.hdop != null ? Math.round(d.hdop * 5) : null, at: (d.fixAt ?? lastSeenAt ?? new Date()).toISOString() } : null,
+    nearestStation: n ? { id: n.id, name: n.name, distanceKm: n.distanceKm, ready: n.ready, openUntil: n.open && n.openFrom !== n.openTo ? n.openTo : null } : null,
+  };
+}
+
+async function nearestStations(lat: number | null, lng: number | null, limit = 20) {
+  const cabinets = await prisma.opsCabinet.findMany({ orderBy: { name: 'asc' } });
+  const rows = await Promise.all(cabinets.map(async (c) => {
+    const doors = await doorViews(c.id);
+    const open = !c.maintenance && isOpenNow(c.openFrom, c.openTo) && c.online;
+    return {
+      id: c.id, name: c.name, address: c.address, lat: c.lat, lng: c.lng,
+      distanceKm: lat != null && lng != null ? Math.round(distanceM(lat, lng, c.lat, c.lng) / 100) / 10 : 0,
+      open, openFrom: c.openFrom, openTo: c.openTo, hours: hoursLabel(c.openFrom, c.openTo),
+      ready: open ? doors.filter((x) => x.view === 'ready').length : 0,
+      doors: c.doors,
+      updatedAt: (c.lastSeenAt ?? c.updatedAt).toISOString(),
+      doorStates: doors.map((x) => x.view),
+    };
+  }));
+  return rows.sort((a, b) => a.distanceKm - b.distanceKm).slice(0, limit);
+}
+
+export async function riderStations(bikeUnitId: string) {
+  const d = await prisma.opsDevice.findUnique({ where: { bikeUnitId } });
+  const list = await nearestStations(d?.lat ?? null, d?.lng ?? null);
+  return { stations: list.map(({ openFrom: _f, openTo, ...s }) => ({ ...s, openUntil: s.open && _f !== openTo ? openTo : null })) };
+}
+
+export async function riderStation(bikeUnitId: string, cabinetId: string) {
+  const d = await prisma.opsDevice.findUnique({ where: { bikeUnitId } });
+  const list = await nearestStations(d?.lat ?? null, d?.lng ?? null, 1000);
+  const s = list.find((x) => x.id === cabinetId);
+  if (!s) return null;
+  const settings = await getOpsSettings();
+  const { openFrom: f, openTo, ...rest } = s;
+  return {
+    ...rest,
+    openUntil: s.open && f !== openTo ? openTo : null,
+    yourChargePercent: d?.chargePercent ?? null,
+    yourPrice: priceFor(d?.chargePercent, settings.pricing.bands),
+    prices: settings.pricing.bands,
+  };
+}
+
+export async function riderTrips(userId: string, bikeUnitId: string) {
+  const weekAgo = new Date(Date.now() - 7 * 86400_000);
+  const [trips, week, swaps] = await Promise.all([
+    prisma.opsTrip.findMany({ where: { bikeUnitId, userId }, orderBy: { startedAt: 'desc' }, take: 30 }),
+    prisma.opsTrip.aggregate({ where: { bikeUnitId, userId, startedAt: { gte: weekAgo } }, _sum: { km: true, minutes: true } }),
+    prisma.opsSwap.count({ where: { userId, status: 'complete', startedAt: { gte: weekAgo } } }),
+  ]);
+  return {
+    weekKm: Math.round(week._sum.km ?? 0),
+    weekMinutes: week._sum.minutes ?? 0,
+    weekSwaps: swaps,
+    trips: trips.map((t) => ({
+      from: t.fromLabel ?? 'Start', to: t.toLabel ?? 'End', startedAt: t.startedAt.toISOString(),
+      minutes: t.minutes, km: Math.round(t.km * 10) / 10,
+    })),
+  };
+}
+
+export async function riderAlerts(userId: string) {
+  const alerts = await prisma.opsRiderAlert.findMany({ where: { userId }, orderBy: { createdAt: 'desc' }, take: 50 });
+  // Road alerts disappear once the hazard is resolved or expired (ROAD-03).
+  const hazardIds = alerts.map((a) => a.hazardId).filter((x): x is string => !!x);
+  const live = new Set((await prisma.opsHazard.findMany({
+    where: { id: { in: hazardIds }, status: 'active', OR: [{ expiresAt: null }, { expiresAt: { gt: new Date() } }] },
+    select: { id: true },
+  })).map((h) => h.id));
+  return {
+    alerts: alerts
+      .filter((a) => !a.hazardId || live.has(a.hazardId))
+      .map((a) => ({ id: a.id, kind: a.kind, title: a.title, body: a.body, at: a.createdAt.toISOString(), unread: !a.readAt, action: a.action })),
+  };
+}
+
+export async function markAlertsRead(userId: string) {
+  await prisma.opsRiderAlert.updateMany({ where: { userId, readAt: null }, data: { readAt: new Date() } });
+}
+
+const HAZARD_TYPES = ['crash', 'obstruction', 'road_closed', 'flooding', 'other'] as const;
+
+export async function createHazard(userId: string, body: { type?: string; lat?: number; lng?: number; note?: string | null; hasPhoto?: boolean }) {
+  if (!HAZARD_TYPES.includes(body.type as (typeof HAZARD_TYPES)[number])) throw new Error('Choose what is on the road.');
+  if (typeof body.lat !== 'number' || typeof body.lng !== 'number' || Math.abs(body.lat) > 90 || Math.abs(body.lng) > 180) throw new Error("We couldn't read your location.");
+  const h = await prisma.opsHazard.create({
+    data: { userId, type: body.type!, lat: body.lat, lng: body.lng, note: body.note?.slice(0, 140) || null, hasPhoto: !!body.hasPhoto },
+  });
+  return { id: h.id, status: 'in_review' };
+}

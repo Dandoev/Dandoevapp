@@ -454,6 +454,10 @@ model Guarantor {
   inviteExpiresAt DateTime?
   invitedAt       DateTime?
   respondedAt     DateTime?
+  // What happened on the link before an answer, for staff: first opened, and the last refused submission.
+  inviteOpenedAt      DateTime?
+  inviteFailedAt      DateTime?
+  inviteFailureReason String?
   occupation      String?         // workplace: employer / business name and what they do
   address         String?         // home address
   ninEncrypted    String?         // encrypted at app level
@@ -864,6 +868,7 @@ model BikeUnit {
 
   bike     Bike      @relation(fields: [bikeId], references: [id])
   receipts Receipt[]
+  opsDevice OpsDevice? // GPS/IoT unit fitted to this bike (rider operations)
 
   @@index([bikeId, status])
   @@map("bike_units")
@@ -1257,4 +1262,365 @@ model Invoice {
 
   @@index([userId])
   @@map("invoices")
+}
+
+// ============================================================
+// Rider operations (BRD v1.2): IoT devices, batteries, swap cabinets, swaps,
+// road hazards and the rider app's sessions. Finance data stays in the models above;
+// a rider is the customer on the bike unit's latest issued receipt.
+// ============================================================
+
+/// The GPS/IoT unit on a bike (Omni display protocol). Latest readings are kept here.
+model OpsDevice {
+  id            String    @id @default(uuid())
+  imei          String    @unique
+  bikeUnitId    String?   @unique
+  iccid         String?
+  bleMac        String?
+  firmware      String? // IoT / controller / BMS versions, as reported (G0)
+  online        Boolean   @default(false)
+  connectedAt   DateTime?
+  lastSeenAt    DateTime? // server receive time of the last message
+  locked        Boolean?
+  chargePercent Int?
+  charging      Boolean?
+  speedKmh      Float?
+  mode          Int? // 1 low … 5 super high
+  odometerKm    Float?
+  tripKm        Float?
+  batteryVolts  Float?
+  iotVolts      Float?
+  signal        Int? // 2–32
+  lat           Float?
+  lng           Float?
+  fixAt         DateTime? // device time of the last valid fix
+  satellites    Int?
+  hdop          Float?
+  lastFault     Int?
+  lastAlarm     Int?
+  lastAlarmAt   DateTime?
+  speedLimits   Json? // { low, medium, high } km/h
+  stoppedSince  DateTime? // when speed last dropped to 0 (for safe locking)
+  zones         Json? // geofence ids the bike is inside now, with since-times (debounced)
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+
+  bikeUnit BikeUnit?          @relation(fields: [bikeUnitId], references: [id])
+  commands OpsDeviceCommand[]
+
+  @@map("ops_devices")
+}
+
+/// A command to a bike, with every state it goes through (BRD BIKE-05).
+model OpsDeviceCommand {
+  id          String    @id @default(uuid())
+  deviceId    String
+  kind        String // lock | unlock | position | locate
+  status      String    @default("requested") // requested | sent | acknowledged | waiting_to_stop | confirmed | failed | expired | cancelled
+  reason      String
+  note        String?
+  requestedBy String
+  opKey       Int? // key the device gave for this lock/unlock (R0)
+  result      String?
+  attempts    Int       @default(0)
+  expiresAt   DateTime
+  requestedAt DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+  finishedAt  DateTime?
+
+  device OpsDevice @relation(fields: [deviceId], references: [id])
+
+  @@index([deviceId, status])
+  @@index([status])
+  @@map("ops_device_commands")
+}
+
+/// A signed-in rider app (one active phone per rider and bike).
+model OpsRiderSession {
+  id         String    @id @default(uuid())
+  userId     String
+  bikeUnitId String
+  tokenHash  String    @unique
+  createdAt  DateTime  @default(now())
+  lastUsedAt DateTime  @default(now())
+  revokedAt  DateTime?
+
+  @@index([userId])
+  @@map("ops_rider_sessions")
+}
+
+/// The sign-in code sent to the phone DandoEv holds for the rider.
+model OpsRiderOtp {
+  id         String    @id @default(uuid())
+  userId     String
+  bikeUnitId String
+  codeHash   String
+  attempts   Int       @default(0)
+  expiresAt  DateTime
+  usedAt     DateTime?
+  createdAt  DateTime  @default(now())
+
+  @@index([userId])
+  @@map("ops_rider_otps")
+}
+
+/// A swappable battery pack, tracked by serial (BRD BAT-02). Staff only.
+model OpsBattery {
+  id               String    @id @default(uuid())
+  serial           String    @unique
+  status           String    @default("unknown") // in_bike | ready | charging | in_transit | quarantined | repair | retired | missing | unknown
+  bikeUnitId       String?
+  cabinetId        String?
+  door             Int?
+  soc              Int?
+  soh              Int?
+  cycles           Int?
+  remainingAh      Float?
+  packVolts        Float?
+  currentA         Float?
+  tempCell         Int?
+  tempBoard        Int?
+  tempAmbient      Int?
+  cellVolts        Json? // [4.123, 4.098, …]
+  flags            Json? // active protection flags
+  lastReadingAt    DateTime?
+  quarantineReason String?
+  createdAt        DateTime  @default(now())
+  updatedAt        DateTime  @updatedAt
+
+  @@index([status])
+  @@index([cabinetId])
+  @@map("ops_batteries")
+}
+
+/// Custody and lifecycle history of a pack: where it went, why, and who said so.
+model OpsBatteryEvent {
+  id        String   @id @default(uuid())
+  batteryId String
+  kind      String // installed | returned | issued | quarantined | released | repair | retired | reading | moved
+  fromPlace String?
+  toPlace   String?
+  source    String // cabinet | swap | staff | system
+  details   String?
+  at        DateTime @default(now())
+
+  @@index([batteryId, at])
+  @@map("ops_battery_events")
+}
+
+/// A battery swap cabinet (China Tower TCP protocol, devType 2).
+model OpsCabinet {
+  id          String    @id @default(uuid())
+  code        String    @unique // devId reported by the cabinet
+  name        String
+  address     String
+  lat         Float
+  lng         Float
+  openFrom    String    @default("06:00") // Lagos time; equal to openTo = 24 hours
+  openTo      String    @default("22:00")
+  doors       Int       @default(12)
+  online      Boolean   @default(false)
+  lastSeenAt  DateTime?
+  status      Int? // 0 init | 1 idle | 2 swapping | 3 returning | 4 taking | 5 fault
+  maintenance Boolean   @default(false)
+  simulated   Boolean   @default(false) // test cabinet driven by the built-in simulator
+  imsi        String?
+  hardVersion String?
+  softVersion String?
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+
+  doorList OpsCabinetDoor[]
+  swaps    OpsSwap[]
+
+  @@map("ops_cabinets")
+}
+
+model OpsCabinetDoor {
+  id            String   @id @default(uuid())
+  cabinetId     String
+  number        Int
+  state         Int      @default(2) // 0 charging | 1 full | 2 empty | 3 fault (protocol 1.4.3)
+  batterySerial String?
+  open          Boolean  @default(false)
+  outOfService  Boolean  @default(false)
+  attrs         Json? // last raw signals for this door
+  updatedAt     DateTime @updatedAt
+
+  cabinet OpsCabinet @relation(fields: [cabinetId], references: [id])
+
+  @@unique([cabinetId, number])
+  @@map("ops_cabinet_doors")
+}
+
+/// One battery swap. Moves on only with cabinet evidence; charged once, at the end (BRD SWAP-04).
+model OpsSwap {
+  id             String    @id @default(uuid())
+  number         String    @unique // SWP-YYMMDD-xxxx
+  userId         String
+  bikeUnitId     String
+  cabinetId      String
+  idempotencyKey String    @unique
+  status         String // checking_door | return_door_open | checking_battery | collect_door_open | complete | failed
+  returnDoor     Int
+  collectDoor    Int?
+  returnedSerial String?
+  returnedSoc    Int?
+  issuedSerial   String?
+  issuedSoc      Int?
+  price          Decimal?  @db.Decimal(15, 2)
+  charged        Boolean   @default(false)
+  paymentStatus  String    @default("pending") // pending | paid | failed | not_charged
+  ledgerGroupId  String?
+  failureReason  String?
+  stepAt         DateTime  @default(now()) // when the current step started (timeouts)
+  startedAt      DateTime  @default(now())
+  completedAt    DateTime?
+  updatedAt      DateTime  @updatedAt
+
+  cabinet OpsCabinet @relation(fields: [cabinetId], references: [id])
+
+  @@index([userId, startedAt])
+  @@index([status])
+  @@map("ops_swaps")
+}
+
+/// A road hazard reported by a rider (BRD ROAD-01–04).
+model OpsHazard {
+  id         String    @id @default(uuid())
+  userId     String
+  type       String // crash | obstruction | road_closed | flooding | other
+  lat        Float
+  lng        Float
+  note       String?
+  hasPhoto   Boolean   @default(false)
+  status     String    @default("review") // review | active | resolved | rejected | expired
+  radiusM    Int?
+  expiresAt  DateTime?
+  reach      Int? // riders alerted
+  mergedInto String?
+  reviewedBy String?
+  reviewedAt DateTime?
+  createdAt  DateTime  @default(now())
+
+  @@index([status, createdAt])
+  @@map("ops_hazards")
+}
+
+/// What the rider app shows under Alerts.
+model OpsRiderAlert {
+  id        String    @id @default(uuid())
+  userId    String
+  kind      String // road | security | battery | swap | service
+  title     String
+  body      String
+  action    String? // call_support | open_station:<id>
+  hazardId  String?
+  readAt    DateTime?
+  createdAt DateTime  @default(now())
+
+  @@unique([userId, hazardId])
+  @@index([userId, createdAt])
+  @@map("ops_rider_alerts")
+}
+
+/// A ride, from unlock to lock (or a gap in movement).
+model OpsTrip {
+  id         String    @id @default(uuid())
+  bikeUnitId String
+  userId     String?
+  startedAt  DateTime
+  endedAt    DateTime?
+  km         Float     @default(0)
+  minutes    Int       @default(0)
+  fromLabel  String?
+  toLabel    String?
+  startOdoKm Float?
+
+  @@index([bikeUnitId, startedAt])
+  @@index([userId, startedAt])
+  @@map("ops_trips")
+}
+
+/// Something for staff to look at, and the work order that fixes it.
+model OpsIncident {
+  id        String    @id @default(uuid())
+  severity  String // high | medium | low
+  kind      String // bike_alarm | battery_quarantine | cabinet_offline | door_fault | swap_incomplete | payment_failed | fault_code
+  title     String
+  details   String?
+  assetType String? // bike | battery | cabinet | swap
+  assetId   String?
+  status    String    @default("open") // open | in_progress | closed
+  assignee  String?
+  dueAt     DateTime?
+  createdAt DateTime  @default(now())
+  closedAt  DateTime?
+  closedBy  String?
+
+  @@index([status, severity])
+  @@map("ops_incidents")
+}
+
+/// Operations settings set by admins: swap prices, battery limits, bike defaults, alert rules.
+model OpsSetting {
+  key       String   @id
+  value     Json
+  updatedBy String?
+  updatedAt DateTime @updatedAt
+
+  @@map("ops_settings")
+}
+
+/// A command to a swap cabinet (open a door), sent by the device gateway.
+model OpsCabinetCommand {
+  id          String    @id @default(uuid())
+  cabinetId   String
+  door        Int
+  action      String    @default("open") // open
+  purpose     String    // swap_return | swap_collect | maintenance
+  swapId      String?
+  status      String    @default("pending") // pending | sent | done | failed
+  reason      String?
+  requestedBy String
+  result      String?
+  createdAt   DateTime  @default(now())
+  sentAt      DateTime?
+  finishedAt  DateTime?
+
+  @@index([status])
+  @@index([cabinetId, status])
+  @@map("ops_cabinet_commands")
+}
+
+// Geofences (BRD GPS-03): circles staff draw for bikes. Entering / leaving is logged and
+// alerts staff. A geofence never locks a bike or cuts power.
+model OpsGeofence {
+  id         String   @id @default(uuid())
+  name       String
+  kind       String   @default("keep_in") // keep_in: alert when a bike leaves | keep_out: alert when one enters | watch: log only
+  lat        Float
+  lng        Float
+  radiusM    Int
+  bikeUnitIds Json? // null = all bikes; else [bikeUnitId, …]
+  active     Boolean  @default(true)
+  createdBy  String
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+
+  @@map("ops_geofences")
+}
+
+model OpsGeofenceEvent {
+  id         String   @id @default(uuid())
+  geofenceId String
+  bikeUnitId String
+  kind       String // enter | exit
+  lat        Float
+  lng        Float
+  at         DateTime @default(now())
+
+  @@index([geofenceId, at])
+  @@index([bikeUnitId, at])
+  @@map("ops_geofence_events")
 }

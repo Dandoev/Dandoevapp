@@ -1147,7 +1147,12 @@ export default function AdminDashboard() {
                                             {loan.kycVerified ? '✓ KYC Verified' : '⏳ KYC Pending'}
                                         </span>
                                         <span className={`badge ${loan.guarantorsVerified ? 'badge-success' : 'badge-warning'}`}>
-                                            {loan.guarantorsVerified ? '✓ Guarantors Verified' : '⏳ Guarantors Pending'}
+                                            {loan.guarantorsVerified ? '✓ Guarantors Verified' : (() => {
+                                                const gs: { status: string }[] = loan.guarantors ?? [];
+                                                return gs.length
+                                                    ? `⏳ Guarantors: ${gs.filter(g => g.status === 'accepted').length} of ${gs.length} signed`
+                                                    : '⏳ Guarantors Pending';
+                                            })()}
                                         </span>
                                     </div>
 

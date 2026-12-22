@@ -1,0 +1,29 @@
+import 'package:material_ui/material_ui.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+import 'app.dart';
+import 'core/network/api_client.dart';
+import 'core/storage/drafts.dart';
+import 'core/storage/session_store.dart';
+import 'features/auth/application/auth_controller.dart';
+
+Future<void> main() async {
+  WidgetsFlutterBinding.ensureInitialized();
+  final prefs = await SharedPreferences.getInstance();
+
+  // Push notifications (Firebase) are not wired up yet: see README "Firebase (push)"
+  // for the packages and config files to add.
+
+  late final ProviderContainer container;
+  container = ProviderContainer(overrides: [
+    draftsProvider.overrideWithValue(Drafts(prefs)),
+    // A 401 from the backend (revoked, reassigned bike) signs the rider out.
+    apiClientProvider.overrideWith((ref) => ApiClient(
+          ref.watch(sessionStoreProvider),
+          onUnauthorised: () => container.read(authProvider.notifier).signOut(remote: false),
+        )),
+  ]);
+
+  runApp(UncontrolledProviderScope(container: container, child: const RiderApp()));
+}

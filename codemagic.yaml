@@ -299,3 +299,94 @@ workflows:
         beta_groups:
           - Team (Expo)
           - Team A
+
+  # ================================================================
+  # DandoEv Rider (Flutter, rider-app/)
+  #
+  # One-time setup:
+  #   - "prod" group: MAPS_API_KEY (Google Maps, restricted to the two app IDs),
+  #     optional RIDER_API_URL (defaults to NEXT_PUBLIC_APP_URL), SUPPORT_PHONE,
+  #     RIDER_USE_MOCK ("true" builds run on sample data until /api/rider is live).
+  #   - iOS: a new App Store Connect app for bundle ID com.dandoev.riderapp, its Apple ID
+  #     in RIDER_APP_STORE_APPLE_ID, and its App Store profile under Code signing identities.
+  # ================================================================
+  rider-android-apk:
+    name: Rider app → Android APK (install on device)
+    max_build_duration: 45
+    instance_type: mac_mini_m2
+    working_directory: rider-app
+    environment:
+      groups:
+        - prod
+      flutter: stable
+      java: 17
+    scripts:
+      - name: Settings
+        script: |
+          echo "RIDER_API_URL=${RIDER_API_URL:-${EXPO_PUBLIC_API_URL:-$NEXT_PUBLIC_APP_URL}}" >> "$CM_ENV"
+          echo "RIDER_USE_MOCK=${RIDER_USE_MOCK:-false}" >> "$CM_ENV"
+          [ -n "$MAPS_API_KEY" ] || echo "Note: MAPS_API_KEY is not set, so the map will be blank."
+      - name: Get packages
+        script: flutter pub get
+      - name: Analyze and test
+        script: |
+          flutter analyze
+          flutter test
+      - name: Build the APK
+        # Signed with the debug key (rider-app/android/app/build.gradle.kts), so it installs
+        # straight from the download. Codemagic's BUILD_NUMBER is the versionCode.
+        script: |
+          flutter build apk --release \
+            --build-number="$BUILD_NUMBER" \
+            --dart-define=API_BASE_URL="$RIDER_API_URL" \
+            --dart-define=USE_MOCK="$RIDER_USE_MOCK" \
+            --dart-define=SUPPORT_PHONE="${SUPPORT_PHONE:-}"
+    artifacts:
+      - build/app/outputs/flutter-apk/*.apk
+
+  rider-ios-testflight:
+    name: Rider app → iOS TestFlight
+    max_build_duration: 60
+    instance_type: mac_mini_m2
+    working_directory: rider-app
+    environment:
+      groups:
+        - prod
+      ios_signing:
+        distribution_type: app_store
+        bundle_identifier: com.dandoev.riderapp
+      flutter: stable
+      xcode: latest
+      cocoapods: default
+    scripts:
+      - name: Settings and next build number (TestFlight's latest + 1)
+        script: |
+          [ -n "$RIDER_APP_STORE_APPLE_ID" ] || { echo "Missing RIDER_APP_STORE_APPLE_ID: the Apple ID of the DandoEv Rider app in App Store Connect."; exit 1; }
+          echo "RIDER_API_URL=${RIDER_API_URL:-${EXPO_PUBLIC_API_URL:-$NEXT_PUBLIC_APP_URL}}" >> "$CM_ENV"
+          echo "RIDER_USE_MOCK=${RIDER_USE_MOCK:-false}" >> "$CM_ENV"
+          LATEST=$(app-store-connect get-latest-testflight-build-number "$RIDER_APP_STORE_APPLE_ID" 2>/dev/null || echo 0)
+          case "$LATEST" in ''|*[!0-9]*) LATEST=0 ;; esac
+          echo "BUILD_NUMBER=$((LATEST + 1))" >> "$CM_ENV"
+          echo "This build: $((LATEST + 1))"
+      - name: Get packages
+        script: |
+          flutter pub get
+          cd ios && pod install
+      - name: Set up signing
+        script: xcode-project use-profiles
+      - name: Build the app
+        script: |
+          flutter build ipa --release \
+            --build-number="$BUILD_NUMBER" \
+            --export-options-plist=/Users/builder/export_options.plist \
+            --dart-define=API_BASE_URL="$RIDER_API_URL" \
+            --dart-define=USE_MOCK="$RIDER_USE_MOCK" \
+            --dart-define=SUPPORT_PHONE="${SUPPORT_PHONE:-}"
+    artifacts:
+      - build/ios/ipa/*.ipa
+    publishing:
+      app_store_connect:
+        api_key: $APP_STORE_CONNECT_PRIVATE_KEY
+        key_id: $APP_STORE_CONNECT_KEY_IDENTIFIER
+        issuer_id: $APP_STORE_CONNECT_ISSUER_ID
+        submit_to_testflight: true

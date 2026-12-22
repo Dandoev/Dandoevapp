@@ -1,0 +1,5 @@
+tags:
+  # Store screenshots: only when asked for, with
+  #   flutter test --update-goldens --run-skipped --tags screenshots test/screenshots
+  screenshots:
+    skip: "Screenshots are generated on request (see test/screenshots)."

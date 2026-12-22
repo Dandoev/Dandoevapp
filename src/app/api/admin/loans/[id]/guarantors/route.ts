@@ -21,8 +21,18 @@ export const GET = withRoles(['super_admin', 'finance_admin', 'compliance_office
   });
   if (!loan) return NextResponse.json({ error: 'Loan not found' }, { status: 404 });
   const mandate = await mainMandate(loan.userId);
+  // Opening the link and refused submissions are recorded on the row that holds the link (the KYC row for a copy).
+  const sourceIds = loan.guarantors.map((g) => g.sourceGuarantorId).filter((x): x is string => !!x);
+  const sources = new Map((sourceIds.length
+    ? await prisma.guarantor.findMany({ where: { id: { in: sourceIds } }, select: { id: true, inviteOpenedAt: true, inviteFailedAt: true, inviteFailureReason: true } })
+    : []).map((s) => [s.id, s]));
+  const linkActivity = (g: (typeof loan.guarantors)[number]) => {
+    const src = (g.sourceGuarantorId && sources.get(g.sourceGuarantorId)) || g;
+    return { openedAt: src.inviteOpenedAt, failedAt: src.inviteFailedAt, failureReason: src.inviteFailureReason };
+  };
 
   const guarantors = await Promise.all(loan.guarantors.map(async (g) => ({
+    ...(g.status === 'invited' ? linkActivity(g) : { openedAt: null, failedAt: null, failureReason: null }),
     id: g.id,
     fullName: g.fullName,
     phone: g.phone,

@@ -9,10 +9,13 @@ type G = {
     invitedAt: string | null; respondedAt: string | null; inviteExpired: boolean; inviteLink: string | null; idDocument: string | null;
     address: string | null; ninLast4: string | null; ninVerified: boolean; ninNameOnRecord: string | null; addressProofStatus: string | null;
     addressProof: string | null; workplaceProof: string | null; photo: string | null;
+    openedAt: string | null; failedAt: string | null; failureReason: string | null;
 };
 type Data = { guarantorsVerified: boolean; guarantors: G[]; mandate: { status: string; bankName: string | null; accountLast4: string | null } | null };
 
 const badge: Record<string, string> = { accepted: 'success', declined: 'danger', invited: 'warning', registered: 'info' };
+const statusLabel: Record<string, string> = { accepted: 'Signed ✓', declined: 'Declined', invited: 'Not signed yet', registered: 'Not signed yet' };
+const when = (iso: string) => new Date(iso).toLocaleString('en-NG', { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' });
 
 /** Guarantor answers, their IDs, and the customer's direct-debit status, on an application card. */
 export default function GuarantorReview({ loanId, onChange, defaultOpen = false }: { loanId: string; onChange?: () => void; defaultOpen?: boolean }) {
@@ -60,12 +63,18 @@ export default function GuarantorReview({ loanId, onChange, defaultOpen = false 
                                 <div style={{ color: 'var(--gray-500)', fontSize: 'var(--text-xs)' }}>
                                     {[g.phone, g.email].filter(Boolean).join(' · ')}
                                     {g.address ? ` · ${g.address}` : ''}
-                                    {g.respondedAt ? ` · answered ${new Date(g.respondedAt).toLocaleDateString('en-NG')}` : g.invitedAt ? ` · invited ${new Date(g.invitedAt).toLocaleDateString('en-NG')}` : ' · invite not sent'}
+                                    {g.respondedAt ? ` · ${g.status === 'declined' ? 'declined' : 'signed'} ${when(g.respondedAt)}` : g.invitedAt ? ` · invited ${new Date(g.invitedAt).toLocaleDateString('en-NG')}` : ' · invite not sent'}
                                 </div>
+                                {g.status !== 'accepted' && g.status !== 'declined' && (
+                                    <div style={{ fontSize: 'var(--text-xs)', marginTop: '0.2rem', color: g.failedAt ? 'var(--danger)' : 'var(--gray-600)' }}>
+                                        {g.openedAt ? `Opened the link ${when(g.openedAt)}.` : 'Has not opened the link yet.'}
+                                        {g.failedAt && ` Last try to submit (${when(g.failedAt)}) was refused: “${g.failureReason ?? 'unknown reason'}”`}
+                                    </div>
+                                )}
                             </div>
                             </div>
                             <div className="flex items-center gap-2" style={{ flexWrap: 'wrap' }}>
-                                <span className={`badge badge-${badge[g.status] ?? 'info'}`}>{g.inviteExpired ? 'Link expired' : g.status}</span>
+                                <span className={`badge badge-${badge[g.status] ?? 'info'}`}>{g.inviteExpired ? 'Link expired' : statusLabel[g.status] ?? g.status}</span>
                                 {g.status === 'accepted' && <span className={`badge badge-${g.ninVerified ? 'success' : 'warning'}`} title={g.ninNameOnRecord ?? undefined}>{g.ninVerified ? `NIN ✓ ••${g.ninLast4 ?? ''}` : 'NIN not checked'}</span>}
                                 {g.status === 'invited' && <button className="btn btn-outline btn-sm" disabled={busy} onClick={() => act({ action: 'resend', guarantorId: g.id }, 'Invite sent again.')}>Resend invite</button>}
                                 {g.inviteLink && <button className="btn btn-ghost btn-sm" onClick={() => navigator.clipboard.writeText(g.inviteLink!).then(() => alert('Link copied.'))}>Copy link</button>}
@@ -95,7 +104,7 @@ export default function GuarantorReview({ loanId, onChange, defaultOpen = false 
                         </span>
                         {!data.guarantorsVerified && data.guarantors.some(g => g.status !== 'accepted') && (
                             <span style={{ fontSize: 'var(--text-xs)', color: 'var(--gray-600)', flexBasis: '100%', textAlign: 'right' }}>
-                                Can&apos;t mark verified yet: waiting for {data.guarantors.filter(g => g.status !== 'accepted').map(g => `${g.fullName} (${g.inviteExpired ? 'link expired' : g.status})`).join(', ')}. Use Resend invite, or ask the customer to change that guarantor in the app.
+                                Can&apos;t mark verified yet: waiting for {data.guarantors.filter(g => g.status !== 'accepted').map(g => `${g.fullName} (${g.inviteExpired ? 'link expired' : (statusLabel[g.status] ?? g.status).toLowerCase()})`).join(', ')}. Use Resend invite, or ask the customer to change that guarantor in the app.
                             </span>
                         )}
                         {data.guarantorsVerified

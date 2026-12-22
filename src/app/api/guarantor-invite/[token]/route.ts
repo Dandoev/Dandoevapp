@@ -44,6 +44,10 @@ export async function GET(req: NextRequest, { params }: Params) {
   if (!g) return NextResponse.json({ error: 'This invite link is not valid.' }, { status: 404 });
   const expired = !!g.inviteExpiresAt && g.inviteExpiresAt < new Date() && g.status === 'invited';
   const closed = isClosed(g.loan);
+  // Staff see that the guarantor opened their link.
+  if (g.status === 'invited' && !g.inviteOpenedAt) {
+    await prisma.guarantor.updateMany({ where: { id: g.id, inviteOpenedAt: null }, data: { inviteOpenedAt: new Date() } }).catch(() => null);
+  }
 
   return NextResponse.json({
     success: true,
@@ -81,12 +85,30 @@ export async function GET(req: NextRequest, { params }: Params) {
  *                    idDocument? , consent=true
  *   The NIN and proof of address are checked automatically with Bytid.
  *   decision=decline
+ *   A refused submission is saved on the guarantor (time and the message they saw), for staff.
  */
 export async function POST(req: NextRequest, { params }: Params) {
+  const token = (await params).token;
+  const res = await answer(req, token).catch((err: Error) => {
+    logger.error({ route: 'guarantor-invite', error: err.message }, 'Guarantor answer failed');
+    return NextResponse.json({ error: 'Something went wrong on our side. Please try again in a few minutes.' }, { status: 500 });
+  });
+  if (res.status >= 400 && res.status !== 404 && res.status !== 409) {
+    const reason = await res.clone().json().then((d: { error?: string }) => d.error).catch(() => null)
+      ?? (res.status === 429 ? 'Too many tries: asked to wait.' : `Refused (${res.status})`);
+    await prisma.guarantor.updateMany({
+      where: { inviteToken: token, status: 'invited' },
+      data: { inviteFailedAt: new Date(), inviteFailureReason: String(reason).slice(0, 300) },
+    }).catch(() => null);
+  }
+  return res;
+}
+
+async function answer(req: NextRequest, token: string) {
   const limited = await checkRateLimit(`ginvite-post:${ip(req)}`, { maxRequests: 10, windowSeconds: 3600 });
   if (!limited.allowed) return rateLimitResponse(limited);
 
-  const g = await findInvite((await params).token);
+  const g = await findInvite(token);
   if (!g) return NextResponse.json({ error: 'This invite link is not valid.' }, { status: 404 });
   if (g.status !== 'invited') return NextResponse.json({ error: 'You have already responded to this request.' }, { status: 409 });
   if (g.inviteExpiresAt && g.inviteExpiresAt < new Date()) return NextResponse.json({ error: 'This link has expired. Ask the customer to send a new one.' }, { status: 410 });

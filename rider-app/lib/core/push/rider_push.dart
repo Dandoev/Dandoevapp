@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:firebase_core/firebase_core.dart';
 import 'package:firebase_messaging/firebase_messaging.dart';
 import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -14,6 +15,10 @@ import 'firebase_options.dart';
 
 /// Shows in-app messages from outside a screen (a push that arrives while the app is open).
 final rootMessengerKey = GlobalKey<ScaffoldMessengerState>();
+
+/// Android only (see MainActivity.kt): posts a notification while the app is open, and
+/// calls back "openAlerts" when it's tapped.
+const _androidNotify = MethodChannel('com.dandoev.rider/notify');
 
 /// Starts Firebase. Returns false (and push stays off) where there is no Firebase
 /// app for the platform, or it can't start (tests, desktop).
@@ -51,6 +56,11 @@ class RiderPush {
     // iPhone: show the banner even with the app open (Android shows the in-app bar below).
     await fm.setForegroundNotificationPresentationOptions(alert: true, badge: true, sound: true);
     FirebaseMessaging.onMessage.listen(_onForeground);
+    if (defaultTargetPlatform == TargetPlatform.android) {
+      _androidNotify.setMethodCallHandler((call) async {
+        if (call.method == 'openAlerts') _openAlerts();
+      });
+    }
     FirebaseMessaging.onMessageOpenedApp.listen((_) => _openAlerts());
     // The backend sends with the FCM registration token (HTTP v1 "token"). The newer
     // register()/onRegistered API is for installation-ID sends, off by default; keep tokens.
@@ -97,11 +107,20 @@ class RiderPush {
     }
   }
 
-  void _onForeground(RemoteMessage m) {
+  /// A push that arrives while the app is open. iPhone shows the banner itself
+  /// (setForegroundNotificationPresentationOptions); Android needs the app to post it.
+  Future<void> _onForeground(RemoteMessage m) async {
     _ref.invalidate(alertsProvider);
-    if (defaultTargetPlatform != TargetPlatform.android) return; // iPhone shows its own banner
+    if (defaultTargetPlatform != TargetPlatform.android) return;
     final title = m.notification?.title ?? 'New alert';
     final body = m.notification?.body;
+    try {
+      final shown = await _androidNotify.invokeMethod<bool>('show', {'title': title, 'body': body ?? ''});
+      if (shown == true) return;
+    } catch (_) {
+      // Fall back to the in-app bar.
+    }
+    // Notifications are off for the app: tell the rider inside the app instead.
     rootMessengerKey.currentState?.showSnackBar(SnackBar(
       content: Text(body == null ? title : '$title. $body'),
       duration: const Duration(seconds: 6),

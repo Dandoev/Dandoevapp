@@ -5,6 +5,7 @@
 // same .p8 key as the DandoEv app, sent with the Rider app's bundle ID).
 // Keys: Admin → Integrations → Push notifications (shared with the DandoEv app).
 // ============================================================
+import crypto from 'crypto';
 import prisma from '../prisma';
 import logger from '../logger';
 import { sendApns, sendFcm, type PushResult } from '../native-push';
@@ -56,7 +57,15 @@ export async function pushToRider(userId: string, msg: { title: string; body: st
       try {
         r = s.pushPlatform === 'fcm'
           ? await sendFcm(s.pushToken!, msg)
-          : await sendApns(s.pushToken!, msg, s.pushPlatform === 'apns-sandbox', RIDER_APNS_TOPIC);
+          : await sendApns(
+            s.pushToken!,
+            // The app's Firebase plugin only handles notifications that carry a message ID:
+            // with it, a direct-to-Apple push shows while the app is open, refreshes Alerts
+            // and opens Alerts when tapped, the same as one sent through Firebase.
+            { ...msg, data: { ...(msg.data ?? {}), 'gcm.message_id': `rider-${Date.now()}-${crypto.randomUUID().slice(0, 8)}` } },
+            s.pushPlatform === 'apns-sandbox',
+            RIDER_APNS_TOPIC,
+          );
       } catch (e) {
         r = { ok: false, reason: (e as Error).message, unregister: false };
       }

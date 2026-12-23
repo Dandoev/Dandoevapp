@@ -63,22 +63,40 @@ const tooBig = (f: File | null) => !!f && f.size > MAX && !f.type.startsWith('im
  * If the browser can't read the photo, the original is sent.
  */
 async function shrinkPhoto(file: File): Promise<File> {
-    if (!/^image\/(jpeg|png|webp)$/.test(file.type) || file.size < 600 * 1024) return file;
+    if (!file.type.startsWith('image/') || file.size < 400 * 1024) return file;
+    // Some phone browsers can't use createImageBitmap on a camera photo: fall back to an <img>.
+    const decode = async (): Promise<{ src: CanvasImageSource; w: number; h: number; done: () => void }> => {
+        try {
+            const b = await createImageBitmap(file);
+            return { src: b, w: b.width, h: b.height, done: () => b.close() };
+        } catch {
+            const url = URL.createObjectURL(file);
+            const img = new Image();
+            img.src = url;
+            await img.decode();
+            return { src: img, w: img.naturalWidth, h: img.naturalHeight, done: () => URL.revokeObjectURL(url) };
+        }
+    };
     try {
-        const bitmap = await createImageBitmap(file);
-        const scale = Math.min(1, 1600 / Math.max(bitmap.width, bitmap.height));
+        const pic = await decode();
+        const scale = Math.min(1, 1400 / Math.max(pic.w, pic.h));
         const canvas = document.createElement('canvas');
-        canvas.width = Math.round(bitmap.width * scale);
-        canvas.height = Math.round(bitmap.height * scale);
-        canvas.getContext('2d')!.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
-        bitmap.close();
-        const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, 'image/jpeg', 0.82));
+        canvas.width = Math.round(pic.w * scale);
+        canvas.height = Math.round(pic.h * scale);
+        canvas.getContext('2d')!.drawImage(pic.src, 0, 0, canvas.width, canvas.height);
+        pic.done();
+        const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, 'image/jpeg', 0.8));
         if (!blob || blob.size >= file.size) return file;
         return new File([blob], file.name.replace(/\.\w+$/, '') + '.jpg', { type: 'image/jpeg' });
     } catch {
         return file;
     }
 }
+
+const FILE_LABEL: Record<string, string> = { photo: 'your photo', addressProof: 'the proof of address', workplaceProof: 'the proof of workplace', idDocument: 'the ID document' };
+const mb = (bytes: number) => `${(bytes / 1024 / 1024).toFixed(1)} MB`;
+/** The server's limit per file is 8 MB, and the whole form must stay well under the 25 MB the web server takes. */
+const MAX_TOTAL = 20 * 1024 * 1024;
 
 /** A document: chosen from the photo gallery or files, or taken with the camera (the phone offers all three). */
 function FileBox({ id, label, hint, file, onChange, accept }: { id: string; label: string; hint: string; file: File | null; onChange: (f: File | null) => void; accept: string }) {
@@ -209,18 +227,61 @@ export default function GuarantorInvitePage() {
         if (decision === 'decline' && !confirm(`Decline to be ${invite.applicant}'s guarantor?`)) return;
         setBusy(true);
         setError(null);
+        let sentBytes = 0;
+        let fileCount = 0;
         try {
             const body = new FormData();
             body.set('decision', decision);
             if (decision === 'accept') {
                 Object.entries(form).forEach(([k, v]) => body.set(k, v));
-                for (const [k, v] of Object.entries(files)) { if (v) body.set(k, await shrinkPhoto(v)); }
+                for (const [k, v] of Object.entries(files)) {
+                    if (!v) continue;
+                    const f = await shrinkPhoto(v);
+                    if (f.size > MAX) {
+                        setError(`${FILE_LABEL[k] ?? 'One document'} is too big (${mb(f.size)}; at most 8 MB). Take a new photo of it with the camera instead of using a scan or screenshot.`.replace(/^./, (c) => c.toUpperCase()));
+                        setStep(2);
+                        window.scrollTo({ top: 0, behavior: 'smooth' });
+                        return;
+                    }
+                    body.set(k, f);
+                    sentBytes += f.size;
+                    fileCount++;
+                }
+                if (sentBytes > MAX_TOTAL) {
+                    setError(`Your documents are too big to send together (${mb(sentBytes)}). Take new photos with the camera (not scans, screenshots or PDFs) and try again.`);
+                    setStep(2);
+                    window.scrollTo({ top: 0, behavior: 'smooth' });
+                    return;
+                }
                 body.set('consent', String(consent));
             }
-            const res = await fetch(`/api/guarantor-invite/${encodeURIComponent(token)}`, { method: 'POST', body });
+            let res: Response;
+            try {
+                res = await fetch(`/api/guarantor-invite/${encodeURIComponent(token)}`, { method: 'POST', body });
+            } catch {
+                // The form never got an answer: tell staff (a tiny request that usually gets through).
+                fetch(`/api/guarantor-invite/${encodeURIComponent(token)}/report`, {
+                    method: 'POST', headers: { 'Content-Type': 'application/json' }, keepalive: true,
+                    body: JSON.stringify({ bytes: sentBytes, files: fileCount, online: navigator.onLine }),
+                }).catch(() => null);
+                setError(!navigator.onLine
+                    ? 'You are offline. Connect to the internet and press Accept and submit again: your answers are still here.'
+                    : `Your form did not get through: the connection dropped while sending ${sentBytes ? `${mb(sentBytes)} of photos` : 'it'}. Your answers are still here. Move to a stronger signal or Wi-Fi and press Accept and submit again.`);
+                window.scrollTo({ top: 0, behavior: 'smooth' });
+                return;
+            }
             const d = await res.json().catch(() => ({}));
             if (!res.ok) {
-                setError(d.error || 'Something went wrong. Please try again.');
+                if (!d.error) {
+                    // Refused before it reached the app (e.g. too large for the web server): tell staff too.
+                    fetch(`/api/guarantor-invite/${encodeURIComponent(token)}/report`, {
+                        method: 'POST', headers: { 'Content-Type': 'application/json' }, keepalive: true,
+                        body: JSON.stringify({ bytes: sentBytes, files: fileCount, online: true, httpStatus: res.status }),
+                    }).catch(() => null);
+                }
+                setError(d.error || (res.status === 413
+                    ? `Your documents are too big to send (${mb(sentBytes)}). Take new photos with the camera (not scans, screenshots or PDFs) and try again.`
+                    : `Something went wrong (error ${res.status}). Please try again in a few minutes.`));
                 window.scrollTo({ top: 0, behavior: 'smooth' });
                 const f = d.fields ?? {};
                 if (f.fullName || f.phone || f.relationship || f.nin || f.address || f.state || f.occupation) setStep(1);
@@ -234,7 +295,7 @@ export default function GuarantorInvitePage() {
             }
             setDone(d.data.status);
         } catch {
-            setError('Could not reach the server. Check your connection and try again.');
+            setError('Something went wrong on this page. Please press Accept and submit again; if it keeps happening, reload the page.');
         } finally {
             setBusy(false);
         }

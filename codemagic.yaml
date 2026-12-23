@@ -370,9 +370,21 @@ workflows:
           [ -n "$RIDER_APP_STORE_APPLE_ID" ] || { echo "Missing RIDER_APP_STORE_APPLE_ID: the Apple ID of the DandoEv Rider app in App Store Connect."; exit 1; }
           echo "RIDER_API_URL=${RIDER_API_URL:-${EXPO_PUBLIC_API_URL:-$NEXT_PUBLIC_APP_URL}}" >> "$CM_ENV"
           echo "RIDER_USE_MOCK=${RIDER_USE_MOCK:-false}" >> "$CM_ENV"
-          LATEST=$(app-store-connect get-latest-testflight-build-number "$RIDER_APP_STORE_APPLE_ID" 2>/dev/null || echo 0)
-          case "$LATEST" in ''|*[!0-9]*) LATEST=0 ;; esac
-          echo "BUILD_NUMBER=$((LATEST + 1))" >> "$CM_ENV"
+          # Highest build number Apple already has (TestFlight or App Store), + 1.
+          num() { case "$1" in ''|*[!0-9]*) echo 0 ;; *) echo "$1" ;; esac; }
+          TF=$(num "$(app-store-connect get-latest-testflight-build-number "$RIDER_APP_STORE_APPLE_ID" 2>/tmp/tf.err)")
+          AS=$(num "$(app-store-connect get-latest-app-store-build-number "$RIDER_APP_STORE_APPLE_ID" 2>/tmp/as.err)")
+          LATEST=$(( TF > AS ? TF : AS ))
+          echo "Apple's latest build: TestFlight $TF, App Store $AS"
+          if [ "$LATEST" = 0 ]; then
+            echo "Couldn't read the latest build number from Apple:"; head -c 600 /tmp/tf.err; echo
+          fi
+          # Never go below Codemagic's own build counter, so a failed lookup still moves forward.
+          NEXT=$(( LATEST + 1 ))
+          CM=$(num "${PROJECT_BUILD_NUMBER:-0}")
+          [ "$CM" -gt "$NEXT" ] && NEXT=$CM
+          echo "BUILD_NUMBER=$NEXT" >> "$CM_ENV"
+          LATEST=$(( NEXT - 1 ))
           echo "This build: $((LATEST + 1))"
       - name: Get packages
         script: |

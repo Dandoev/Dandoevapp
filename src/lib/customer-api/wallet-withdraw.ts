@@ -7,28 +7,26 @@ import prisma from '@/lib/prisma';
 import logger from '@/lib/logger';
 import { checkRateLimit, rateLimitResponse } from '@/lib/rate-limiter';
 import { decryptField, encryptField } from '@/lib/field-encryption';
-import { ensureWallet, withdrawableBalance } from '@/lib/wallet';
+import { ensureWallet } from '@/lib/wallet';
+import { withdrawableWithPlan } from '@/lib/plan-reserve';
 import { feeFor } from '@/lib/fees';
 import { MIN_WITHDRAWAL, PayoutError, bankCodeForName, listBanks, nameMatches, payoutFromWallet, resolveAccount } from '@/lib/payouts';
 
-// While a plan is being decided or paid, wallet money is kept for the instalments.
-const HOLDING = ['active', 'approved', 'under_review', 'pending', 'defaulted'] as const;
-
 async function load(userId: string) {
-  const [user, wallet, loan] = await Promise.all([
+  const [user, wallet] = await Promise.all([
     prisma.user.findUnique({ where: { id: userId }, select: { firstName: true, lastName: true, bankName: true, bankAccountNumber: true, bankAccountName: true } }),
     ensureWallet(prisma, userId),
-    prisma.loan.findFirst({ where: { userId, status: { in: [...HOLDING] } }, select: { status: true } }),
   ]);
   let accountNumber: string | null = null;
   try { accountNumber = user?.bankAccountNumber ? decryptField(user.bankAccountNumber) : null; } catch { accountNumber = null; }
-  return { user, wallet, loan, accountNumber };
+  return { user, wallet, accountNumber };
 }
 
 /** GET /api/wallet/withdraw — what can be withdrawn and to which saved account. */
 export const withdrawGet = (async (_req: NextRequest, ctx: ApiContext) => {
-  const { user, loan, accountNumber } = await load(ctx.user.sub);
-  const bal = await withdrawableBalance(prisma, ctx.user.sub);
+  const { user, accountNumber } = await load(ctx.user.sub);
+  // With a plan open, what it needs soon stays in the wallet (lib/plan-reserve.ts).
+  const bal = await withdrawableWithPlan(prisma, ctx.user.sub);
   return NextResponse.json({
     success: true,
     data: {
@@ -39,7 +37,10 @@ export const withdrawGet = (async (_req: NextRequest, ctx: ApiContext) => {
       /** Transaction charge for a withdrawal of the full available amount (the app asks /fee for others). */
       fee: (await feeFor('payout', bal.withdrawable)).charge,
       savedBank: user?.bankName && accountNumber ? { bankName: user.bankName, accountLast4: accountNumber.slice(-4), accountName: user.bankAccountName } : null,
-      blocked: loan ? 'You have a plan in progress, so your wallet money is kept for your payments. You can withdraw once the plan is finished.' : null,
+      blocked: bal.blocked,
+      /** What stays in the wallet for the plan, and why (null without a plan). */
+      kept: bal.reserve.kept,
+      note: bal.note,
     },
   });
 });
@@ -65,11 +66,11 @@ export const withdrawPost = (async (req: NextRequest, ctx: ApiContext) => {
   const rl = await checkRateLimit(`withdraw:${ctx.user.sub}`, { maxRequests: 5, windowSeconds: 3600 });
   if (!rl.allowed) return rateLimitResponse(rl);
 
-  const { user, wallet, loan, accountNumber: savedNumber } = await load(ctx.user.sub);
+  const { user, wallet, accountNumber: savedNumber } = await load(ctx.user.sub);
   if (!user) return NextResponse.json({ error: 'Account not found' }, { status: 404 });
-  if (loan) return NextResponse.json({ error: 'You have a plan in progress, so your wallet money is kept for your payments. You can withdraw once the plan is finished.', loanStatus: loan.status }, { status: 403 });
   if (amount < MIN_WITHDRAWAL) return NextResponse.json({ error: `The smallest withdrawal is ₦${MIN_WITHDRAWAL}.` }, { status: 400 });
-  const bal = await withdrawableBalance(prisma, ctx.user.sub);
+  const bal = await withdrawableWithPlan(prisma, ctx.user.sub);
+  if (bal.blocked) return NextResponse.json({ error: bal.blocked }, { status: 403 });
   // Transaction charge (Paystack's fee × the admin's multiplier), on top when the wallet covers it;
   // otherwise it comes out of what is sent (e.g. "withdraw all of it").
   const quote = await feeFor('payout', amount);
@@ -77,7 +78,9 @@ export const withdrawPost = (async (req: NextRequest, ctx: ApiContext) => {
   const sendAmount = feeOnTop ? amount : Math.round((amount - quote.charge) * 100) / 100;
   if (sendAmount < MIN_WITHDRAWAL) return NextResponse.json({ error: `After the ₦${quote.charge} transaction charge that would be less than ₦${MIN_WITHDRAWAL}.` }, { status: 400 });
   if (amount > bal.withdrawable) {
-    return NextResponse.json({ error: bal.bonus > 0 && amount <= Number(wallet.mainBalance)
+    return NextResponse.json({ error: bal.reserve.kept > 0 && amount <= Number(wallet.mainBalance)
+      ? `You can withdraw up to ₦${bal.withdrawable.toLocaleString('en-NG')}. ${bal.note ?? ''}`.trim()
+      : bal.bonus > 0 && amount <= Number(wallet.mainBalance)
       ? `You can withdraw up to ₦${bal.withdrawable.toLocaleString('en-NG')}. ₦${bal.bonus.toLocaleString('en-NG')} of your wallet is a bonus from DandoEV: it pays your instalments but can't be withdrawn.`
       : 'That is more than your wallet balance.' }, { status: 400 });
   }

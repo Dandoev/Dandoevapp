@@ -77,7 +77,7 @@ class SavedBank {
 }
 
 class WithdrawInfo {
-  WithdrawInfo({required this.available, required this.bonus, required this.min, this.savedBank, this.blocked});
+  WithdrawInfo({required this.available, required this.bonus, required this.min, this.kept = 0, this.note, this.savedBank, this.blocked});
 
   factory WithdrawInfo.fromJson(Map<String, dynamic> j) {
     final s = j['savedBank'] as Map?;
@@ -85,12 +85,17 @@ class WithdrawInfo {
       available: _n(j['available']),
       bonus: _n(j['bonus']),
       min: _n(j['min']),
+      kept: _n(j['kept']),
+      note: j['note'] as String?,
       savedBank: s == null ? null : SavedBank(bankName: '${s['bankName']}', accountLast4: '${s['accountLast4']}', accountName: s['accountName'] as String?),
       blocked: j['blocked'] as String?,
     );
   }
 
   final num available, bonus, min;
+  /// Kept in the wallet for the bike plan (due now + the next payments); [note] says so.
+  final num kept;
+  final String? note;
   final SavedBank? savedBank;
   /// Why withdrawals are closed right now (a plan in progress), or null.
   final String? blocked;

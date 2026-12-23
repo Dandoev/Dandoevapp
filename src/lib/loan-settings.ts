@@ -21,6 +21,15 @@ export async function getLateFeeDaily(): Promise<{ percent: number; since: strin
     return { percent: 0, since: null };
   }
 }
+/** Plans: how many upcoming payments stay in the wallet; the rest can be withdrawn (lib/plan-reserve.ts). */
+const WALLET_RESERVE_KEY = 'wallet_plan_reserve_payments';
+
+export async function getWalletReserveInstalments(): Promise<number> {
+  const fallback = DEFAULT_LOAN_TERMS.walletReserveInstalments ?? 2;
+  const row = await prisma.systemConfig.findUnique({ where: { key: WALLET_RESERVE_KEY } }).catch(() => null);
+  const n = Number(row?.value);
+  return row?.value != null && Number.isInteger(n) && n >= 0 && n <= 12 ? n : fallback;
+}
 /** Same key as lib/direct-debit.ts (read here directly to keep this module's imports small). */
 const REQUIRE_DIRECT_DEBIT_KEY = 'direct_debit_required';
 
@@ -158,7 +167,7 @@ async function getSavingsPlansFromConfig(): Promise<SavingsPlanSettings> {
 export async function getLoanTerms(): Promise<LoanTerms & { updatedAt: string | null }> {
   if (cache && Date.now() - cache.at < CACHE_MS) return { ...cache.terms, updatedAt: null };
   try {
-    const [row, savingsPlans, insurancePercent, outright, paymentFrequencies, dailyRestDay, insuranceCover, lateFeeDaily, requireDirectDebit, savingsDebitCharge] = await Promise.all([
+    const [row, savingsPlans, insurancePercent, outright, paymentFrequencies, dailyRestDay, insuranceCover, lateFeeDaily, requireDirectDebit, savingsDebitCharge, walletReserveInstalments] = await Promise.all([
       prisma.loanSettings.findUnique({ where: { id: 'default' } }),
       getSavingsPlansFromConfig(),
       getInsurancePercent(),
@@ -169,9 +178,10 @@ export async function getLoanTerms(): Promise<LoanTerms & { updatedAt: string | 
       getLateFeeDaily(),
       getRequireDirectDebit(),
       getSavingsDebitCharge(),
+      getWalletReserveInstalments(),
     ]);
     const base = row ? fromRow(row) : DEFAULT_LOAN_TERMS;
-    const terms: LoanTerms = { ...base, lateFeeDailyPercent: lateFeeDaily.percent, insurancePercent, insuranceCover, requireDirectDebit, savingsDebitCharge, savingsPlans, ...outright, paymentFrequencies, dailyRestDay };
+    const terms: LoanTerms = { ...base, walletReserveInstalments, lateFeeDailyPercent: lateFeeDaily.percent, insurancePercent, insuranceCover, requireDirectDebit, savingsDebitCharge, savingsPlans, ...outright, paymentFrequencies, dailyRestDay };
     cache = { at: Date.now(), terms };
     return { ...terms, updatedAt: row?.updatedAt.toISOString() ?? null };
   } catch {
@@ -193,6 +203,7 @@ export const loanTermsSchema = z
     requireDirectDebit: z.boolean().optional(),
     savingsDebitCharge: z.boolean().optional(),
     lateFeeDailyPercent: z.number().min(0).max(10).optional(),
+    walletReserveInstalments: z.number().int().min(0).max(12).optional(),
     outrightInsurance: z.boolean().optional(),
     outrightProcessingFee: z.boolean().optional(),
     paymentFrequencies: z.array(z.number().int().refine((d) => (CUSTOMER_FREQUENCIES as readonly number[]).includes(d))).min(1, 'Keep at least one way to pay switched on.').optional(),
@@ -228,7 +239,7 @@ export const loanTermsSchema = z
   .refine((t) => t.minLoanAmount <= t.maxLoanAmount, { message: 'The minimum loan must not be more than the maximum.', path: ['minLoanAmount'] });
 
 export async function saveLoanTerms(input: z.infer<typeof loanTermsSchema>, adminId: string): Promise<LoanTerms> {
-  const { savingsPlans, insurancePercent, insuranceCover, requireDirectDebit, savingsDebitCharge, lateFeeDailyPercent, outrightInsurance, outrightProcessingFee, paymentFrequencies, dailyRestDay, ...rest } = input;
+  const { savingsPlans, insurancePercent, insuranceCover, requireDirectDebit, savingsDebitCharge, lateFeeDailyPercent, walletReserveInstalments, outrightInsurance, outrightProcessingFee, paymentFrequencies, dailyRestDay, ...rest } = input;
   const data = {
     ...rest,
     // A weekday only applies to weekly and fortnightly plans.
@@ -257,6 +268,10 @@ export async function saveLoanTerms(input: z.infer<typeof loanTermsSchema>, admi
     const current = await getLateFeeDaily();
     const value = JSON.stringify({ percent: lateFeeDailyPercent, since: current.since ?? new Date().toISOString() });
     await prisma.systemConfig.upsert({ where: { key: LATE_FEE_DAILY_KEY }, create: { key: LATE_FEE_DAILY_KEY, value }, update: { value } });
+  }
+  if (walletReserveInstalments != null) {
+    const value = String(walletReserveInstalments);
+    await prisma.systemConfig.upsert({ where: { key: WALLET_RESERVE_KEY }, create: { key: WALLET_RESERVE_KEY, value }, update: { value } });
   }
   if (requireDirectDebit != null) {
     const value = requireDirectDebit ? 'true' : 'false';
@@ -288,7 +303,7 @@ export async function saveLoanTerms(input: z.infer<typeof loanTermsSchema>, admi
   }
   const latestPlans = savingsPlans ?? (await getSavingsPlansFromConfig());
   cache = null;
-  return { ...fromRow(row), insurancePercent: insurancePercent ?? (await getInsurancePercent()), insuranceCover: insuranceCover ?? (await getInsuranceCover()), requireDirectDebit: requireDirectDebit ?? (await getRequireDirectDebit()), savingsDebitCharge: savingsDebitCharge ?? (await getSavingsDebitCharge()), lateFeeDailyPercent: (await getLateFeeDaily()).percent, savingsPlans: latestPlans, ...(await getOutrightCharges()), paymentFrequencies: await getPaymentFrequencies(), dailyRestDay: await getDailyRestDay() };
+  return { ...fromRow(row), insurancePercent: insurancePercent ?? (await getInsurancePercent()), insuranceCover: insuranceCover ?? (await getInsuranceCover()), requireDirectDebit: requireDirectDebit ?? (await getRequireDirectDebit()), savingsDebitCharge: savingsDebitCharge ?? (await getSavingsDebitCharge()), lateFeeDailyPercent: (await getLateFeeDaily()).percent, walletReserveInstalments: await getWalletReserveInstalments(), savingsPlans: latestPlans, ...(await getOutrightCharges()), paymentFrequencies: await getPaymentFrequencies(), dailyRestDay: await getDailyRestDay() };
 }
 
 /** The terms copied onto a new loan. The insurance is saved as the ₦ amount for this bike's price. */

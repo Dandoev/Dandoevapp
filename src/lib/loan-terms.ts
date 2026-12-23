@@ -97,6 +97,8 @@ export interface LoanTerms {
   lateFeePercent: number;
   /** Extra % added for each further day a payment stays unpaid after the late fee (Admin → Loan Settings). */
   lateFeeDailyPercent?: number;
+  /** Plans: upcoming payments kept in the wallet; anything above (and above what's overdue) can be withdrawn. Admin → Loan Settings. */
+  walletReserveInstalments?: number;
   gracePeriodDays: number;
   minLoanAmount: number;
   maxLoanAmount: number;
@@ -150,6 +152,7 @@ export const DEFAULT_LOAN_TERMS: LoanTerms = {
   defaultTenure: 12,
   lateFeePercent: 2,
   lateFeeDailyPercent: 1,
+  walletReserveInstalments: 2,
   gracePeriodDays: 1,
   minLoanAmount: 100000,
   maxLoanAmount: 5000000,

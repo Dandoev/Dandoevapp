@@ -299,6 +299,9 @@ export default function LoanSettingsPanel({ canEdit = true }: { canEdit?: boolea
                         <label style={field}><span className="form-label">Extra late fee per further day (%)</span>
                             <input className="form-input" type="number" step="0.1" min={0} max={10} value={form.lateFeeDailyPercent ?? 0} onChange={num('lateFeeDailyPercent')} />
                             <span style={hint}>Added for each further day it stays unpaid (e.g. 2% on day one, then 3%, 4%…). Plans approved from when this was first set.</span></label>
+                        <label style={field}><span className="form-label">Payments kept in the wallet</span>
+                            <input className="form-input" type="number" min={0} max={12} value={form.walletReserveInstalments ?? 2} onChange={num('walletReserveInstalments')} />
+                            <span style={hint}>While a plan is open, the wallet keeps anything owed now plus this many upcoming payments. Customers and riders can withdraw the rest. Defaulted plans keep everything.</span></label>
                         <label style={field}><span className="form-label">Grace period (days)</span>
                             <input className="form-input" type="number" min={0} value={form.gracePeriodDays} onChange={num('gracePeriodDays')} />
                             <span style={hint}>Full days after the due day to pay in full before the late fee. 1 = due Monday, pay by the end of Tuesday, late fee on Wednesday.</span></label>

@@ -127,7 +127,7 @@ class MockBackend extends Interceptor {
           _walletBalance -= amount;
           return h.resolve(ok({'success': true, 'message': '₦${amount.toStringAsFixed(0)} is on its way to GTBank.'}));
         case ('/api/rider/wallet/withdraw', _):
-          return h.resolve(data({'available': _walletBalance, 'bonus': 0, 'min': 100, 'fee': 25, 'savedBank': {'bankName': 'GTBank', 'accountLast4': '4821', 'accountName': 'CHINEDU OKAFOR'}, 'blocked': null}));
+          return h.resolve(data({'available': _walletBalance, 'bonus': 0, 'min': 100, 'fee': 25, 'kept': 0, 'note': null, 'savedBank': {'bankName': 'GTBank', 'accountLast4': '4821', 'accountName': 'CHINEDU OKAFOR'}, 'blocked': null}));
         case ('/api/rider/banks', _):
           if (q['accountNumber'] != null) return h.resolve(data({'accountName': 'CHINEDU OKAFOR', 'accountNumber': q['accountNumber']}));
           return h.resolve(data([{'name': 'Access Bank', 'code': '044'}, {'name': 'GTBank', 'code': '058'}, {'name': 'Opay', 'code': '999992'}, {'name': 'Zenith Bank', 'code': '057'}]));

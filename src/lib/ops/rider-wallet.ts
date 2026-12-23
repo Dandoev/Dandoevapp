@@ -19,7 +19,7 @@ import crypto from 'crypto';
 import { NextRequest, NextResponse } from 'next/server';
 import prisma from '../prisma';
 import type { ApiContext } from '../api-handler';
-import { withdrawableBalance } from '../wallet';
+import { withdrawableWithPlan } from '../plan-reserve';
 import { fundingAccountGet } from '../customer-api/funding-account';
 import { walletFeeGet } from '../customer-api/wallet-fee';
 import { walletSyncPost } from '../customer-api/wallet-sync';
@@ -29,8 +29,6 @@ import { transactionsGet } from '../customer-api/transactions';
 import { paymentVerifyGet } from '../customer-api/payment-verify';
 import { paymentInitialize } from '../customer-api/payment-initialize';
 
-/** Same holds as /api/wallet/withdraw: while a plan is open, wallet money pays it. */
-const HOLDING = ['active', 'approved', 'under_review', 'pending', 'defaulted'] as const;
 const MAX_TOP_UP = 5_000_000;
 
 async function contextFor(userId: string, req: NextRequest): Promise<ApiContext | null> {
@@ -41,19 +39,18 @@ async function contextFor(userId: string, req: NextRequest): Promise<ApiContext 
 
 /** GET /wallet: the balance card. */
 async function summary(userId: string) {
-  const [bal, plan] = await Promise.all([
-    withdrawableBalance(prisma, userId),
-    prisma.loan.findFirst({ where: { userId, status: { in: [...HOLDING] } }, select: { status: true } }),
-  ]);
+  // Same rule as /api/wallet/withdraw: a plan keeps what it needs soon, the rest can be withdrawn.
+  const bal = await withdrawableWithPlan(prisma, userId);
   return NextResponse.json({
     success: true,
     data: {
       balance: bal.main,
       bonus: bal.bonus,
-      withdrawable: plan ? 0 : bal.withdrawable,
+      withdrawable: bal.withdrawable,
       currency: 'NGN',
-      heldForPlan: !!plan,
-      note: plan ? 'Your wallet money pays your plan instalments. You can withdraw once the plan is finished.' : null,
+      heldForPlan: bal.reserve.hasPlan,
+      kept: bal.reserve.kept,
+      note: bal.blocked ?? bal.note,
     },
   });
 }

@@ -132,7 +132,11 @@ class _WithdrawScreenState extends ConsumerState<WithdrawScreen> {
                 Text('You can withdraw', style: AppText.caption.copyWith(color: c.caption)),
                 const SizedBox(height: 4),
                 Text(Fmt.naira(w.available), style: AppText.number.copyWith(fontSize: 30)),
-                if (w.bonus > 0) ...[
+                if (w.note != null) ...[
+                  const SizedBox(height: 6),
+                  Text(w.note!, style: AppText.caption.copyWith(color: c.ink2)),
+                ],
+                if (w.bonus > 0 && w.kept < w.bonus) ...[
                   const SizedBox(height: 6),
                   Text('${Fmt.naira(w.bonus)} of your wallet is a bonus from DandoEv: it pays your instalments but can\'t be withdrawn.', style: AppText.caption.copyWith(color: c.ink2)),
                 ],

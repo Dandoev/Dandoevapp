@@ -11,6 +11,7 @@
 //   GET  /trips
 //   GET  /alerts          POST /alerts/read
 //   POST /hazards         { type, lat, lng, note, hasPhoto }
+//   POST /push-token      { token, platform: fcm | apns | apns-sandbox }  (this phone's push token)
 //   GET|POST|DELETE /account/deletion-request   (same queue as the DandoEv app: Admin → Account Deletions)
 //
 // Riders get read-only views and swaps. No endpoint here can lock, unlock or
@@ -25,6 +26,7 @@ import { createHazard, markAlertsRead, riderAlerts, riderBike, riderStation, rid
 import { startSwap, swapView, SwapError } from '@/lib/ops/swap-engine';
 import { getOpsSettings } from '@/lib/ops/settings';
 import { cancelDeletion, deletionStatus, requestDeletion } from '@/lib/account-deletion-requests';
+import { saveRiderPushToken } from '@/lib/ops/rider-push';
 
 type Ctx = { params: Promise<{ path: string[] }> };
 
@@ -118,6 +120,14 @@ export async function POST(req: NextRequest, ctx: Ctx) {
     }
     if (path[0] === 'alerts' && path[1] === 'read') {
       await markAlertsRead(rider.userId);
+      return json({ ok: true });
+    }
+    if (path[0] === 'push-token') {
+      try {
+        await saveRiderPushToken(rider.sessionId, b.token, b.platform);
+      } catch (e) {
+        return fail(400, (e as Error).message);
+      }
       return json({ ok: true });
     }
     if (path[0] === 'account' && path[1] === 'deletion-request') {

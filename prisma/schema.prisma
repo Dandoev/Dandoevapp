@@ -1344,6 +1344,10 @@ model OpsRiderSession {
   createdAt  DateTime  @default(now())
   lastUsedAt DateTime  @default(now())
   revokedAt  DateTime?
+  /// This phone's push token for the Rider app: FCM (Android) or APNs (iPhone).
+  pushToken    String?
+  /// fcm | apns | apns-sandbox
+  pushPlatform String?
 
   @@index([userId])
   @@map("ops_rider_sessions")

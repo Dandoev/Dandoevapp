@@ -304,9 +304,12 @@ workflows:
   # DandoEv Rider (Flutter, rider-app/)
   #
   # One-time setup:
-  #   - "prod" group: MAPS_API_KEY (Google Maps, restricted to the two app IDs),
-  #     optional RIDER_API_URL (defaults to NEXT_PUBLIC_APP_URL), SUPPORT_PHONE,
-  #     RIDER_USE_MOCK ("true" builds run on sample data until /api/rider is live).
+  #   - "prod" group: MAPS_API_KEY (Google Maps), RIDER_API_URL=https://api.dandoev.com
+  #     (else EXPO_PUBLIC_API_URL). Optional: RIDER_USE_MOCK=true for sample data.
+  #     The support number comes from Admin → Loan Settings, not from here.
+  #   - Android: the dandoev_upload keystore (Code signing identities), shared with the DandoEv app.
+  #   - Push: Admin → Integrations → Push notifications keys (shared). iOS App ID needs
+  #     the Push Notifications capability; refetch the App Store profile after enabling it.
   #   - iOS: a new App Store Connect app for bundle ID com.dandoev.riderapp, its Apple ID
   #     in RIDER_APP_STORE_APPLE_ID, and its App Store profile under Code signing identities.
   # ================================================================
@@ -318,6 +321,9 @@ workflows:
     environment:
       groups:
         - prod
+      # Same upload keystore as the DandoEv app: a fixed SHA-1/SHA-256 for Firebase and Maps.
+      android_signing:
+        - dandoev_upload
       flutter: stable
       java: 17
     scripts:
@@ -333,8 +339,8 @@ workflows:
           flutter analyze
           flutter test
       - name: Build the APK
-        # Signed with the debug key (rider-app/android/app/build.gradle.kts), so it installs
-        # straight from the download. Codemagic's BUILD_NUMBER is the versionCode.
+        # Signed with the dandoev_upload keystore (see android/app/build.gradle.kts), so each
+        # build installs over the last. Codemagic's BUILD_NUMBER is the versionCode.
         script: |
           flutter build apk --release \
             --build-number="$BUILD_NUMBER" \

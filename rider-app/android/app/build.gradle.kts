@@ -28,11 +28,24 @@ android {
         manifestPlaceholders["MAPS_API_KEY"] = System.getenv("MAPS_API_KEY") ?: localMapsKey ?: ""
     }
 
+    // Release signing: the DandoEv upload keystore on Codemagic (android_signing: dandoev_upload
+    // sets CM_KEYSTORE_*), so every build has the same SHA-1/SHA-256 for Firebase and Google Maps
+    // and installs over the last one. Without it (local builds) the debug key is used.
+    val ciKeystore = System.getenv("CM_KEYSTORE_PATH")?.takeIf { it.isNotBlank() && file(it).exists() }
+    signingConfigs {
+        if (ciKeystore != null) {
+            create("upload") {
+                storeFile = file(ciKeystore)
+                storePassword = System.getenv("CM_KEYSTORE_PASSWORD")
+                keyAlias = System.getenv("CM_KEY_ALIAS")
+                keyPassword = System.getenv("CM_KEY_PASSWORD")
+            }
+        }
+    }
+
     buildTypes {
         release {
-            // TODO: Add your own signing config for the release build.
-            // Signing with the debug keys for now, so `flutter run --release` works.
-            signingConfig = signingConfigs.getByName("debug")
+            signingConfig = signingConfigs.getByName(if (ciKeystore != null) "upload" else "debug")
         }
     }
 }

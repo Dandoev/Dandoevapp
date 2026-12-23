@@ -1,9 +1,12 @@
+import 'dart:async';
+
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'app.dart';
 import 'core/network/api_client.dart';
+import 'core/push/rider_push.dart';
 import 'core/storage/drafts.dart';
 import 'core/storage/session_store.dart';
 import 'features/auth/application/auth_controller.dart';
@@ -12,8 +15,8 @@ Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   final prefs = await SharedPreferences.getInstance();
 
-  // Push notifications (Firebase) are not wired up yet: see README "Firebase (push)"
-  // for the packages and config files to add.
+  // Push notifications for rider alerts (Firebase; see core/push).
+  final pushReady = await initFirebase();
 
   late final ProviderContainer container;
   container = ProviderContainer(overrides: [
@@ -26,4 +29,5 @@ Future<void> main() async {
   ]);
 
   runApp(UncontrolledProviderScope(container: container, child: const RiderApp()));
+  if (pushReady) unawaited(container.read(riderPushProvider).start());
 }

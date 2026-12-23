@@ -14,6 +14,7 @@ import logger from '../logger';
 import { currentRiderOf, distanceM, openIncident } from './common';
 import { getOpsSettings } from './settings';
 import { checkGeofences } from './geofence';
+import { alertRider } from './rider-push';
 
 const ALARMS: Record<string, string> = {
   '1': 'Moved while locked', '2': 'Fall detected', '3': 'Device removed', '4': 'Low battery', '6': 'Lifted up', '7': 'Device reconnected after removal',
@@ -199,7 +200,7 @@ async function onAlarm(deviceId: string, bikeUnitId: string | null, code: string
   if (code === '1' || code === '6') {
     const rider = await currentRiderOf(bikeUnitId);
     if (rider) {
-      await prisma.opsRiderAlert.create({ data: { userId: rider.userId, kind: 'security', title: 'Your bike moved while parked', body: "If you didn't move it, call DandoEv straight away.", action: 'call_support' } });
+      await alertRider({ userId: rider.userId, kind: 'security', title: 'Your bike moved while parked', body: "If you didn't move it, call DandoEv straight away.", action: 'call_support' });
     }
   }
   logger.warn({ deviceId, code }, 'Bike alarm');

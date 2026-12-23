@@ -13,6 +13,7 @@ import 'package:dio/dio.dart';
 ///   GET  /api/rider/trips                                   → { trips: [...] }
 ///   GET  /api/rider/alerts                                  → { alerts: [...] }
 ///   POST /api/rider/hazards       { type, lat, lng, note }  → { id, status: "in_review" }
+///   POST /api/rider/push-token     { token, platform: fcm | apns | apns-sandbox } → { ok }
 ///   GET|POST|DELETE /api/rider/account/deletion-request  { reason? } → { request, reviewDays, blockers }
 ///   GET  /api/support-contact     (public, no sign-in)      → { success, data: { phone, whatsapp, email, hours } }
 class MockBackend extends Interceptor {
@@ -68,6 +69,7 @@ class MockBackend extends Interceptor {
     }
     if (p == '/api/rider/trips') return h.resolve(ok(_trips(now)));
     if (p == '/api/rider/alerts') return h.resolve(ok(_alerts(now)));
+    if (p == '/api/rider/push-token') return h.resolve(ok({'ok': true}));
     if (p == '/api/rider/account/deletion-request') {
       if (o.method == 'POST') {
         _deletionRequestedAt = now;

@@ -18,6 +18,7 @@ import { ensureWallet } from '../wallet';
 import { postLedgerEntries } from '../ledger';
 import { isOpenNow, nextSwapNumber, openIncident } from './common';
 import { getOpsSettings, priceFor } from './settings';
+import { alertRider } from './rider-push';
 
 export class SwapError extends Error {
   constructor(message: string, public status: number, public code: string) {
@@ -188,11 +189,9 @@ async function completeSwap(swapId: string) {
   if (!price) {
     await openIncident({ severity: 'low', kind: 'price_not_set', title: `Swap ${swap.number} not charged`, details: `No price set for a battery returned at ${swap.returnedSoc ?? '?'}%. Set it in Operations → Settings.`, assetType: 'swap', assetId: swapId });
   }
-  await prisma.opsRiderAlert.create({
-    data: {
-      userId: swap.userId, kind: 'swap', title: 'Swap complete',
-      body: `New battery at ${swap.issuedSoc ?? '—'}%.${paymentStatus === 'paid' ? ` ₦${price!.toLocaleString('en-NG')} paid from your wallet.` : ''} Receipt ${swap.number}.`,
-    },
+  await alertRider({
+    userId: swap.userId, kind: 'swap', title: 'Swap complete',
+    body: `New battery at ${swap.issuedSoc ?? '—'}%.${paymentStatus === 'paid' ? ` ₦${price!.toLocaleString('en-NG')} paid from your wallet.` : ''} Receipt ${swap.number}.`,
   });
 }
 

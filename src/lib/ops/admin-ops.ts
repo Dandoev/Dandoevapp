@@ -6,6 +6,7 @@ import prisma from '../prisma';
 import { Prisma } from '@prisma/client';
 import { connectionOf, distanceM, hoursLabel, isOpenNow, MODE_NAMES, currentRiderOf } from './common';
 import { getOpsSettings, saveOpsSetting, type OpsSettingKey, type OpsSettings } from './settings';
+import { alertRider } from './rider-push';
 
 export class OpsError extends Error {
   constructor(message: string, public status = 400) {
@@ -304,11 +305,7 @@ export async function hazardAction(staffId: string, id: string, b: { action?: st
       if (distanceM(h.lat, h.lng, d.lat!, d.lng!) > radiusM) continue;
       const rider = await currentRiderOf(d.bikeUnitId!);
       if (!rider || rider.userId === h.userId) continue;
-      await prisma.opsRiderAlert.upsert({
-        where: { userId_hazardId: { userId: rider.userId, hazardId: h.id } },
-        create: { userId: rider.userId, hazardId: h.id, kind: 'road', title: `${TYPE_TITLE[h.type] ?? 'Hazard'} reported near you`, body: h.note || 'Take another route if you can.' },
-        update: {},
-      });
+      await alertRider({ userId: rider.userId, hazardId: h.id, kind: 'road', title: `${TYPE_TITLE[h.type] ?? 'Hazard'} reported near you`, body: h.note || 'Take another route if you can.' });
       reach++;
     }
     await prisma.opsHazard.update({ where: { id }, data: { status: 'active', radiusM, expiresAt: new Date(Date.now() + hours * 3600_000), reach, reviewedBy: staffId, reviewedAt: new Date() } });

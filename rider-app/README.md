@@ -35,7 +35,7 @@ In sample mode any chassis number of 8+ characters works; the code `000000` show
 |---|---|
 | Google Maps key (Android) | `MAPS_API_KEY` env var, or `MAPS_API_KEY=…` in `android/local.properties` |
 | Google Maps key (iOS) | `MAPS_API_KEY` build setting (Xcode → Runner → Build Settings → User-Defined) |
-| Firebase (push) | `flutter pub add firebase_core firebase_messaging flutter_local_notifications` (removed until push is wired up; the notifications plugin needs compileSdk 37), add `android/app/google-services.json` and `ios/Runner/GoogleService-Info.plist`, then call `Firebase.initializeApp()` in `main.dart` |
+| Push notifications | Set up: rider alerts are pushed by the backend (`src/lib/ops/rider-push.ts`), FCM on Android and APNs on iPhone with the keys in Admin → Integrations → Push notifications. App side: `lib/core/push/` (settings from `google-services.json` / `GoogleService-Info.plist`). iOS App ID needs the Push Notifications capability. |
 
 None of these go in git.
 

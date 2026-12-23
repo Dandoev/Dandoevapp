@@ -76,8 +76,10 @@ function apnsRequest(host: string, path: string, headers: Record<string, string>
 /**
  * Send to an iPhone. Tokens from TestFlight / App Store builds use Apple's production
  * server; a token stored as "apns-sandbox" (a development build) uses the sandbox.
+ * [topic] is the receiving app's bundle ID: the DandoEv app by default (APNS_BUNDLE_ID),
+ * or another app of the same Apple team, e.g. the Rider app. One .p8 key covers them all.
  */
-export async function sendApns(token: string, msg: PushMessage, sandbox = false): Promise<PushResult> {
+export async function sendApns(token: string, msg: PushMessage, sandbox = false, topic?: string): Promise<PushResult> {
   const cfg = await apnsConfig();
   if (!cfg) return { ok: false, reason: 'APNs keys are not set (Admin → Integrations → Push notifications)', unregister: false };
   const payload = JSON.stringify({
@@ -86,7 +88,7 @@ export async function sendApns(token: string, msg: PushMessage, sandbox = false)
   });
   const res = await apnsRequest(sandbox ? 'api.sandbox.push.apple.com' : 'api.push.apple.com', `/3/device/${token}`, {
     authorization: `bearer ${apnsToken(cfg)}`,
-    'apns-topic': cfg.bundleId,
+    'apns-topic': topic ?? cfg.bundleId,
     'apns-push-type': 'alert',
     'apns-priority': '10',
     'content-type': 'application/json',

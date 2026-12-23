@@ -64,7 +64,7 @@ export async function riderBike(userId: string, bikeUnitId: string) {
   };
 }
 
-async function nearestStations(lat: number | null, lng: number | null, limit = 20) {
+export async function nearestStations(lat: number | null, lng: number | null, limit = 20) {
   const cabinets = await prisma.opsCabinet.findMany({ orderBy: { name: 'asc' } });
   const rows = await Promise.all(cabinets.map(async (c) => {
     const doors = await doorViews(c.id);

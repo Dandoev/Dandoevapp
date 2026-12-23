@@ -15,6 +15,7 @@ import { currentRiderOf, distanceM, openIncident } from './common';
 import { getOpsSettings } from './settings';
 import { checkGeofences } from './geofence';
 import { alertRider } from './rider-push';
+import { nearestStations } from './rider-views';
 
 const ALARMS: Record<string, string> = {
   '1': 'Moved while locked', '2': 'Fall detected', '3': 'Device removed', '4': 'Low battery', '6': 'Lifted up', '7': 'Device reconnected after removal',
@@ -70,6 +71,7 @@ export async function handleOmni(msg: OmniMessage): Promise<string[]> {
     }
     case 'H0': // heartbeat
       await updateState(d.id, { ...base, locked: f[0] === '1', iotVolts: (num(f[1]) ?? 0) / 100 || null, signal: num(f[2]), chargePercent: num(f[3]), charging: f[4] === '1' });
+      if (d.bikeUnitId) await checkRiderBattery(d.bikeUnitId, num(f[3]), f[4] === '1');
       break;
     case 'S6': { // bike information
       const speed = num(f[2]) != null ? num(f[2])! / 10 : null;
@@ -79,6 +81,7 @@ export async function handleOmni(msg: OmniMessage): Promise<string[]> {
         tripKm: num(f[8]) != null ? (num(f[8])! * 10) / 1000 : null, odometerKm: num(f[9]) != null ? (num(f[9])! * 10) / 1000 : null,
         stoppedSince: speed === 0 ? d.stoppedSince ?? now : null,
       });
+      if (d.bikeUnitId) await checkRiderBattery(d.bikeUnitId, num(f[0]), f[3] === '1');
       break;
     }
     case 'S4': // speed limits echoed back (values 6–8 are low/medium/high)
@@ -133,7 +136,8 @@ export async function handleOmni(msg: OmniMessage): Promise<string[]> {
     case 'L0': { // unlock result
       const ok = f[0] === '0';
       await updateState(d.id, { ...base, ...(ok ? { locked: false } : {}) });
-      await finishCommand(d.id, 'unlock', ok ? 'confirmed' : 'failed', ok ? 'Bike reports unlocked' : `Unlock refused (${f[0]})`);
+      const c = await finishCommand(d.id, 'unlock', ok ? 'confirmed' : 'failed', ok ? 'Bike reports unlocked' : `Unlock refused (${f[0]})`);
+      if (ok && c && d.bikeUnitId) await tellRiderLock(d.bikeUnitId, false);
       out.push(omniOut(imei, 'L0'));
       break;
     }
@@ -147,7 +151,8 @@ export async function handleOmni(msg: OmniMessage): Promise<string[]> {
       } else {
         const ok = r === '0';
         await updateState(d.id, { ...base, ...(ok ? { locked: true } : {}) });
-        await finishCommand(d.id, 'lock', ok ? 'confirmed' : 'failed', ok ? 'Bike reports locked' : `Lock refused (${r})`);
+        const c = await finishCommand(d.id, 'lock', ok ? 'confirmed' : 'failed', ok ? 'Bike reports locked' : `Lock refused (${r})`);
+        if (ok && c && d.bikeUnitId) await tellRiderLock(d.bikeUnitId, true);
       }
       out.push(omniOut(imei, 'L1'));
       break;
@@ -190,6 +195,63 @@ async function placeLabel(lat: number | null, lng: number | null): Promise<strin
 async function finishCommand(deviceId: string, kind: string, status: 'confirmed' | 'failed', result: string) {
   const c = await prisma.opsDeviceCommand.findFirst({ where: { deviceId, kind, status: { in: ['sent', 'acknowledged'] } }, orderBy: { requestedAt: 'desc' } });
   if (c) await prisma.opsDeviceCommand.update({ where: { id: c.id }, data: { status, result, finishedAt: new Date() } });
+  return c;
+}
+
+/** Only for staff lock / unlock commands (finishCommand found one), so the rider hears it from us. */
+async function tellRiderLock(bikeUnitId: string, locked: boolean) {
+  const rider = await currentRiderOf(bikeUnitId);
+  if (!rider?.userId) return;
+  await alertRider(locked
+    ? { userId: rider.userId, kind: 'security', title: 'Bike locked', body: 'DandoEv locked your bike remotely. Call support if you did not expect this.', action: 'call_support' }
+    : { userId: rider.userId, kind: 'security', title: 'Bike unlocked', body: 'DandoEv unlocked your bike. You can ride again.' });
+}
+
+export const BATTERY_LOW_TITLE = 'Battery low';
+export const BATTERY_CRITICAL_TITLE = 'Battery critical';
+export const BATTERY_CRITICAL_PERCENT = 10;
+
+/** Which battery warning a charge reading calls for, if any. */
+export function batteryLevel(percent: number | null, charging: boolean, warnAt: number): 'low' | 'critical' | null {
+  if (percent == null || charging) return null;
+  if (percent <= BATTERY_CRITICAL_PERCENT) return 'critical';
+  if (percent <= warnAt) return 'low';
+  return null;
+}
+
+/**
+ * Low (Ops Settings → battery.riderLowChargeWarn) and critical (10%) charge warnings.
+ * Each goes out once per battery: not again until the rider swaps, or for 24 hours.
+ * A critical warning still follows a low one; a low one never follows a critical one.
+ */
+async function checkRiderBattery(bikeUnitId: string, percent: number | null, charging: boolean) {
+  try {
+    const s = await getOpsSettings();
+    const level = batteryLevel(percent, charging, s.battery.riderLowChargeWarn);
+    if (!level) return;
+    const rider = await currentRiderOf(bikeUnitId);
+    if (!rider?.userId) return;
+    const swap = await prisma.opsSwap.findFirst({ where: { bikeUnitId, status: 'complete', completedAt: { not: null } }, orderBy: { completedAt: 'desc' }, select: { completedAt: true } });
+    const since = new Date(Math.max(Date.now() - 24 * 3600_000, swap?.completedAt?.getTime() ?? 0));
+    const titles = level === 'critical' ? [BATTERY_CRITICAL_TITLE] : [BATTERY_LOW_TITLE, BATTERY_CRITICAL_TITLE];
+    const sent = await prisma.opsRiderAlert.findFirst({ where: { userId: rider.userId, kind: 'battery', title: { in: titles }, createdAt: { gte: since } }, select: { id: true } });
+    if (sent) return;
+
+    const d = await prisma.opsDevice.findUnique({ where: { bikeUnitId }, select: { lat: true, lng: true } });
+    const near = d?.lat != null && d?.lng != null ? (await nearestStations(d.lat, d.lng, 5)).find((x) => x.ready > 0) : undefined;
+    const where = near
+      ? `${near.name} is ${near.distanceKm} km away with ${near.ready} ${near.ready === 1 ? 'battery' : 'batteries'} ready.`
+      : 'Head to a DandoEv station to swap.';
+    await alertRider({
+      userId: rider.userId,
+      kind: 'battery',
+      title: level === 'critical' ? BATTERY_CRITICAL_TITLE : BATTERY_LOW_TITLE,
+      body: level === 'critical' ? `Charge at ${percent}%. Swap now before the bike stops. ${where}` : `Charge at ${percent}%. ${where}`,
+      action: near ? `open_station:${near.id}` : undefined,
+    });
+  } catch (e) {
+    logger.error({ e: (e as Error).message, bikeUnitId }, 'Rider battery alert failed');
+  }
 }
 
 async function onAlarm(deviceId: string, bikeUnitId: string | null, code: string) {

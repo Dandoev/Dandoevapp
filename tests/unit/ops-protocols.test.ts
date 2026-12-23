@@ -5,7 +5,7 @@ import { describe, expect, it, vi } from 'vitest';
 vi.mock('@/lib/prisma', () => ({ default: {} }));
 vi.mock('../../src/lib/prisma', () => ({ default: {} }));
 
-import { nmeaToDeg, omniOut, parseOmniLine } from '@/lib/ops/omni';
+import { batteryLevel, nmeaToDeg, omniOut, parseOmniLine } from '@/lib/ops/omni';
 import { JsonStream } from '@/lib/ops/tower';
 import { parseDoorCode } from '@/lib/ops/swap-engine';
 import { DEFAULT_OPS_SETTINGS, priceFor } from '@/lib/ops/settings';
@@ -72,5 +72,20 @@ describe('Helpers', () => {
   });
   it('treats equal open and close times as 24 hours', () => {
     expect(isOpenNow('00:00', '00:00')).toBe(true);
+  });
+});
+
+describe('Rider battery warnings', () => {
+  it('warns low at the admin level and critical at 10%', () => {
+    const warn = DEFAULT_OPS_SETTINGS.battery.riderLowChargeWarn;
+    expect(batteryLevel(warn + 1, false, warn)).toBeNull();
+    expect(batteryLevel(warn, false, warn)).toBe('low');
+    expect(batteryLevel(11, false, warn)).toBe('low');
+    expect(batteryLevel(10, false, warn)).toBe('critical');
+    expect(batteryLevel(3, false, warn)).toBe('critical');
+  });
+  it('stays quiet while charging or with no reading', () => {
+    expect(batteryLevel(5, true, 20)).toBeNull();
+    expect(batteryLevel(null, false, 20)).toBeNull();
   });
 });

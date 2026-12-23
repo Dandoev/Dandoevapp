@@ -167,6 +167,8 @@ export async function performAccountDeletion(
     await tx.opsRiderSession.updateMany({ where: { userId, revokedAt: null }, data: { revokedAt: new Date() } });
     await tx.opsRiderOtp.deleteMany({ where: { userId } });
     await tx.opsRiderAlert.deleteMany({ where: { userId } });
+    await tx.opsRiderSafety.deleteMany({ where: { userId } }); // someone else's name and number
+    await tx.opsEmergency.deleteMany({ where: { userId } });
     await tx.idempotencyKey.deleteMany({ where: { userId } });
     await tx.kycDocument.deleteMany({ where: { userId, loanId: null } });
     await tx.guarantor.updateMany({ where: { userId }, data: { userId: null } });

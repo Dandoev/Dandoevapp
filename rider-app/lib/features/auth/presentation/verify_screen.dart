@@ -67,10 +67,11 @@ class _VerifyScreenState extends ConsumerState<VerifyScreen> {
   }
 
   Future<void> _resend() async {
-    final chassis = ref.read(authProvider).chassis;
-    if (chassis == null) return;
+    final AuthState(:chassis, :phone) = ref.read(authProvider);
+    final auth = ref.read(authProvider.notifier);
+    if (chassis == null && phone == null) return;
     try {
-      await ref.read(authProvider.notifier).start(chassis);
+      await (phone != null ? auth.startWithPhone(phone) : auth.start(chassis!));
       _tick();
     } on ApiException catch (e) {
       setState(() => _error = e.message);
@@ -92,9 +93,9 @@ class _VerifyScreenState extends ConsumerState<VerifyScreen> {
             const SizedBox(height: 12),
             Enter(
               child: Text.rich(
-                TextSpan(text: 'We texted a 6-digit code to ', children: [
+                TextSpan(text: auth.phone != null ? 'If a DandoEv bike is on ' : 'We texted a 6-digit code to ', children: [
                   TextSpan(text: auth.maskedPhone ?? 'your phone', style: TextStyle(color: c.ink, fontWeight: FontWeight.w600)),
-                  const TextSpan(text: ', the number on your DandoEv account.'),
+                  TextSpan(text: auth.phone != null ? ', we just texted it a 6-digit code. No text? Go back and use your chassis number.' : ', the number on your DandoEv account.'),
                 ]),
                 style: AppText.body.copyWith(color: c.ink2),
               ),

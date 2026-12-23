@@ -5,7 +5,7 @@ import { useState } from 'react';
 import type { ReactNode } from 'react';
 import { Lock, LockOpen, MapPin, Volume2, Plus, Search } from 'lucide-react';
 import {
-  ago, Charge, Chip, COMMAND_STATUS, connTone, connWord, Drawer, Empty, ErrorLine, Field, Filters, opsPost, Panel, rowHover, SubHead,
+  ago, Charge, Chip, COMMAND_STATUS, connTone, connWord, Drawer, Empty, ErrorLine, Field, Filters, naira, opsPost, Panel, rowHover, SubHead,
   td, th, useOps, useReasonPrompt, useToast, when,
 } from './shared';
 
@@ -15,14 +15,13 @@ type Row = {
   locked: boolean | null; chargePercent: number | null; position: { lat: number; lng: number; at: string | null } | null;
 };
 type List = { counts: Record<string, number>; bikes: Row[] };
-type Command = { id: string; kind: string; status: string; reason: string; note: string | null; result: string | null; attempts: number; requestedAt: string; finishedAt: string | null };
 type Detail = {
   bikeUnitId: string; chassis: string; model: string; unitStatus: string;
   rider: { id: string; name: string; phone: string | null; since: string; receiptType: string; appSignedIn: boolean } | null;
   battery: { serial: string; soc: number | null } | null;
   device: null | {
     id: string; imei: string; iccid: string | null; bleMac: string | null; firmware: string | null; connection: string; lastSeenAt: string | null;
-    locked: boolean | null; chargePercent: number | null; charging: boolean | null; speedKmh: number | null; modeName: string | null;
+    locked: boolean | null; lockedBy: string | null; staffHold: boolean; alarmOn: boolean; autoLockMin: number | null; lostAt: string | null; chargePercent: number | null; charging: boolean | null; speedKmh: number | null; modeName: string | null;
     odometerKm: number | null; tripKm: number | null; batteryVolts: number | null; iotVolts: number | null; signal: number | null;
     position: { lat: number; lng: number; at: string | null; satellites: number | null; hdop: number | null } | null;
     lastFault: number | null; lastAlarm: number | null; lastAlarmAt: string | null; speedLimits: { low: number; medium: number; high: number } | null;
@@ -30,7 +29,13 @@ type Detail = {
   };
   trips: { id: string; startedAt: string; endedAt: string | null; km: number; minutes: number; fromLabel: string | null; toLabel: string | null }[];
   incidents: { id: string; title: string; severity: string; status: string; createdAt: string }[];
+  cards: { id: string; label: string; ending: string; lastUsedAt: string | null }[];
+  alarms: { id: string; code: number; falseAlarm: boolean; at: string }[];
+  check: { at: string; items: Record<string, 'ok' | 'problem'>; note: string | null } | null;
+  services: { id: string; status: string; type: string; workDone: string | null; cost: number | null; scheduledAt: string | null; completedAt: string | null; createdAt: string }[];
+  due: { status: 'ok' | 'soon' | 'due'; nextKm: number; kmLeft: number | null; nextOn: string } | null;
 };
+type Command = { id: string; kind: string; source: string; status: string; reason: string; note: string | null; result: string | null; attempts: number; requestedAt: string; finishedAt: string | null };
 
 const FILTERS = [
   { id: 'all', label: 'All' }, { id: 'online', label: 'Online' }, { id: 'offline', label: 'Offline' }, { id: 'locked', label: 'Locked' },
@@ -38,6 +43,8 @@ const FILTERS = [
 ] as const;
 type FilterId = (typeof FILTERS)[number]['id'];
 
+const ALARMS: Record<number, string> = { 1: 'Moved while locked', 2: 'Fall', 3: 'Device removed', 4: 'Low battery', 6: 'Lifted', 7: 'Device reconnected' };
+const WHO: Record<string, string> = { staff: 'by staff', rider: 'by the rider', auto: 'by itself (parked)', card: 'with a card' };
 const LOCK_REASONS = ['Missed payments', 'Reported stolen', 'Rider asked', 'Safety check', 'Repossession'];
 const UNLOCK_REASONS = ['Payment received', 'Recovered', 'Rider asked', 'Check finished'];
 
@@ -97,11 +104,12 @@ function BikeDrawer({ id, onClose, canControl }: { id: string; onClose: () => vo
   const toast = useToast();
   const [busy, setBusy] = useState('');
   const d = data?.device;
-  const active = d?.commands.find((c) => !['confirmed', 'failed', 'expired', 'cancelled'].includes(c.status));
+  const active = d?.commands.find((c) => c.source === 'staff' && ['lock', 'unlock'].includes(c.kind) && !['confirmed', 'failed', 'expired', 'cancelled'].includes(c.status));
 
   async function command(kind: 'lock' | 'unlock' | 'locate' | 'position') {
     let r: string | null = kind;
-    if (kind === 'lock') r = await reason.ask('Lock this bike?', { body: 'The bike locks only once it has been stopped for a minute, so a moving rider is never cut off. You can withdraw the request until then.', confirm: 'Request lock', danger: true, options: LOCK_REASONS });
+    if (kind === 'lock' && d?.locked) r = await reason.ask('Hold this bike locked?', { body: 'It is locked already. Holding it means only staff can unlock it, not the rider or a card.', confirm: 'Hold locked', danger: true, options: LOCK_REASONS });
+    else if (kind === 'lock') r = await reason.ask('Lock this bike?', { body: 'The bike locks only once it has been stopped for a minute, so a moving rider is never cut off. The rider can’t unlock it. You can withdraw the request until then.', confirm: 'Request lock', danger: true, options: LOCK_REASONS });
     if (kind === 'unlock') r = await reason.ask('Unlock this bike?', { body: 'The rider will be able to ride straight away.', confirm: 'Request unlock', options: UNLOCK_REASONS });
     if (!r) return;
     setBusy(kind);
@@ -126,6 +134,18 @@ function BikeDrawer({ id, onClose, canControl }: { id: string; onClose: () => vo
     finally { setBusy(''); }
   }
 
+  async function recovered() {
+    const r = await reason.ask('Is this bike back with its rider?', { body: 'Clears the stolen report and its pending lock, and tells the rider. If the bike is locked, the rider can unlock it again.', confirm: 'Mark recovered', options: ['Rider found it', 'Recovered by staff', 'Reported by mistake'] });
+    if (r) await run('recovered', () => opsPost(`bikes/${id}/recovered`, { reason: r }), 'Stolen report cleared.');
+  }
+
+  async function run(key: string, fn: () => Promise<unknown>, done: string) {
+    setBusy(key);
+    try { await fn(); toast.show(done); await reload(true); return true; }
+    catch (e) { toast.show((e as Error).message, false); return false; }
+    finally { setBusy(''); }
+  }
+
   async function withdraw(c: Command) {
     setBusy('cancel');
     try { await opsPost(`commands/${c.id}/cancel`); toast.show('Withdrawn.'); await reload(true); }
@@ -142,9 +162,15 @@ function BikeDrawer({ id, onClose, canControl }: { id: string; onClose: () => vo
         <>
           {d ? (
             <>
+              {d.lostAt && (
+                <div className="alert alert-danger" style={{ marginBottom: 14, display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10 }}>
+                  <span><b>Reported stolen</b> {ago(d.lostAt)}. It locks once it has stood still.</span>
+                  {canControl && <button className="btn btn-sm btn-outline" disabled={!!busy} onClick={recovered}>Mark recovered</button>}
+                </div>
+              )}
               <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 10 }}>
                 <Stat label="Connection" value={<Chip tone={connTone(d.connection)} dot>{connWord(d.connection)}</Chip>} hint={ago(d.lastSeenAt)} />
-                <Stat label="Lock" value={d.locked == null ? '—' : d.locked ? 'Locked' : 'Unlocked'} hint={d.speedKmh != null ? `${d.speedKmh} km/h` : undefined} />
+                <Stat label="Lock" value={d.locked == null ? '—' : d.locked ? 'Locked' : 'Unlocked'} hint={d.locked ? (d.staffHold ? 'Held: only staff can unlock' : WHO[d.lockedBy ?? '']) : d.speedKmh != null ? `${d.speedKmh} km/h` : undefined} />
                 <Stat label="Charge" value={d.chargePercent != null ? `${d.chargePercent}%` : '—'} hint={d.charging ? 'Charging' : d.batteryVolts ? `${d.batteryVolts} V` : undefined} />
               </div>
 
@@ -166,6 +192,9 @@ function BikeDrawer({ id, onClose, canControl }: { id: string; onClose: () => vo
               <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginTop: 14 }}>
                 {canControl && (d.locked ? (
                   <button className="btn btn-primary btn-sm" disabled={!!busy || !!active} onClick={() => command('unlock')}><LockOpen size={15} /> Unlock</button>
+                ) : null)}
+                {canControl && (d.locked ? !d.staffHold && (
+                  <button className="btn btn-danger btn-sm" disabled={!!busy || !!active} onClick={() => command('lock')}><Lock size={15} /> Hold locked</button>
                 ) : (
                   <button className="btn btn-danger btn-sm" disabled={!!busy || !!active} onClick={() => command('lock')}><Lock size={15} /> Lock</button>
                 ))}
@@ -200,13 +229,25 @@ function BikeDrawer({ id, onClose, canControl }: { id: string; onClose: () => vo
               <Field label="Battery pack">{data.battery ? `${data.battery.serial} · ${data.battery.soc ?? '—'}%` : null}</Field>
               {canControl && <button className="btn btn-sm btn-ghost" style={{ marginTop: 6 }} disabled={!!busy} onClick={() => staffAction('detach')}>Remove device (faulty or replacing)</button>}
 
+              <SubHead>Security</SubHead>
+              <Field label="Alarm sound">{d.alarmOn ? 'On' : 'Off (rider’s choice)'}</Field>
+              <Field label="Locks itself when parked">{d.autoLockMin == null ? 'Fleet default' : d.autoLockMin ? `After ${d.autoLockMin} min` : 'Off'}</Field>
+              <Cards cards={data.cards} canControl={canControl} busy={!!busy}
+                add={(number, label) => run('card', () => opsPost(`bikes/${id}/cards`, { number, label }), 'Card added.')}
+                remove={(card) => run('card', () => opsPost(`cards/${card}/remove`), 'Card removed. It no longer opens the bike.')} />
+              {data.alarms.map((a) => (
+                <div key={a.id} style={{ display: 'flex', justifyContent: 'space-between', gap: 10, padding: '8px 0', borderBottom: '1px solid var(--gray-100)', fontSize: 14 }}>
+                  <span>{ALARMS[a.code] ?? `Alarm ${a.code}`} {a.falseAlarm && <Chip>Rider: it was me</Chip>}</span><span style={{ fontSize: 12, color: 'var(--gray-400)', whiteSpace: 'nowrap' }}>{when(a.at)}</span>
+                </div>
+              ))}
+
               <SubHead>Commands</SubHead>
               {d.commands.length === 0 ? <p style={{ fontSize: 14, color: 'var(--gray-500)' }}>None sent yet.</p> : d.commands.map((c) => (
                 <div key={c.id} style={{ display: 'flex', gap: 12, padding: '9px 0', borderBottom: '1px solid var(--gray-100)', fontSize: 14 }}>
                   <div style={{ width: 70, fontWeight: 600, textTransform: 'capitalize' }}>{c.kind}</div>
                   <div style={{ flex: 1, minWidth: 0 }}>
                     <Chip tone={COMMAND_STATUS[c.status]?.tone}>{COMMAND_STATUS[c.status]?.label ?? c.status}</Chip>
-                    <div style={{ fontSize: 12, color: 'var(--gray-500)', marginTop: 3 }}>{c.reason}{c.result ? ` · ${c.result}` : ''}</div>
+                    <div style={{ fontSize: 12, color: 'var(--gray-500)', marginTop: 3 }}>{c.source === 'rider' ? 'Rider: ' : ''}{c.reason}{c.result ? ` · ${c.result}` : ''}</div>
                   </div>
                   <div style={{ fontSize: 12, color: 'var(--gray-400)', whiteSpace: 'nowrap' }}>{when(c.requestedAt)}</div>
                 </div>
@@ -217,6 +258,13 @@ function BikeDrawer({ id, onClose, canControl }: { id: string; onClose: () => vo
               No IoT device is fitted to this bike, so it can&apos;t be tracked or locked. Use <b>Fit a device</b> with its IMEI.
             </div>
           )}
+
+          <SubHead>Service</SubHead>
+          {data.due && <Field label="Next service"><Chip tone={data.due.status === 'due' ? 'bad' : data.due.status === 'soon' ? 'warn' : 'ok'}>{data.due.status === 'due' ? 'Due now' : data.due.status === 'soon' ? 'Soon' : 'Not due'}</Chip> at {data.due.nextKm.toLocaleString('en-NG')} km or {new Date(data.due.nextOn).toLocaleDateString('en-NG', { day: 'numeric', month: 'short' })}</Field>}
+          {data.check && <Field label="Rider’s last check">{Object.entries(data.check.items).filter(([, v]) => v === 'problem').map(([k]) => k).join(', ') || 'All fine'} · {ago(data.check.at)}</Field>}
+          {data.services.map((x) => (
+            <Field key={x.id} label={`${x.type[0].toUpperCase()}${x.type.slice(1)} · ${when(x.completedAt ?? x.scheduledAt ?? x.createdAt)}`}>{x.status === 'done' ? `${x.workDone ?? 'Done'}${x.cost != null ? ` · ${naira(x.cost)}` : ''}` : x.status}</Field>
+          ))}
 
           <SubHead>Recent trips</SubHead>
           {data.trips.length === 0 ? <p style={{ fontSize: 14, color: 'var(--gray-500)' }}>No trips recorded.</p> : data.trips.map((t) => (
@@ -241,6 +289,29 @@ function BikeDrawer({ id, onClose, canControl }: { id: string; onClose: () => vo
       {reason.node}
       {toast.node}
     </Drawer>
+  );
+}
+
+function Cards({ cards, canControl, busy, add, remove }: { cards: Detail['cards']; canControl: boolean; busy: boolean; add: (number: string, label: string) => Promise<boolean>; remove: (id: string) => void }) {
+  const [number, setNumber] = useState('');
+  const [label, setLabel] = useState('');
+  return (
+    <>
+      {cards.map((c) => (
+        <Field key={c.id} label={`Card: ${c.label}`}>
+          ending {c.ending}{c.lastUsedAt ? ` · used ${ago(c.lastUsedAt)}` : ''}
+          {canControl && <button className="btn btn-sm btn-ghost" style={{ marginLeft: 8 }} disabled={busy} onClick={() => remove(c.id)}>Remove</button>}
+        </Field>
+      ))}
+      {canControl && (
+        <form style={{ display: 'flex', gap: 8, padding: '10px 0', flexWrap: 'wrap' }} onSubmit={async (e) => { e.preventDefault(); if (await add(number, label)) { setNumber(''); setLabel(''); } }}>
+          <input className="form-input" aria-label="NFC card number" placeholder="NFC card number" value={number} onChange={(e) => setNumber(e.target.value.toUpperCase().replace(/[^0-9A-F]/g, '').slice(0, 16))} style={{ height: 34, flex: '1 1 150px' }} />
+          <input className="form-input" aria-label="Card name" placeholder="Name, e.g. Spare" value={label} onChange={(e) => setLabel(e.target.value)} style={{ height: 34, flex: '1 1 110px' }} />
+          <button className="btn btn-sm btn-outline" disabled={busy || number.length < 8}>Add card</button>
+        </form>
+      )}
+      {canControl && <p style={{ fontSize: 12, color: 'var(--gray-500)' }}>Cards only work on bikes whose device has a card reader.</p>}
+    </>
   );
 }
 

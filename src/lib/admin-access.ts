@@ -48,6 +48,7 @@ export const SECTION_ACCESS = {
   'ops-hazards': ['super_admin', 'operations_admin'],
   'ops-swaps': ['super_admin', 'operations_admin', 'finance_admin'],
   'ops-incidents': ['super_admin', 'operations_admin'],
+  'ops-service': ['super_admin', 'operations_admin'],
   'ops-geofences': ['super_admin', 'operations_admin'],
   'ops-settings': ['super_admin', 'finance_admin'],
   settings: SUPER,

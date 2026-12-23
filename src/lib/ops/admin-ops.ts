@@ -7,6 +7,8 @@ import { Prisma } from '@prisma/client';
 import { connectionOf, distanceM, hoursLabel, isOpenNow, MODE_NAMES, currentRiderOf } from './common';
 import { getOpsSettings, saveOpsSetting, type OpsSettingKey, type OpsSettings } from './settings';
 import { alertRider } from './rider-push';
+import { cardNumber, releaseHold } from './omni';
+import { serviceDue, SERVICE_TYPES } from './service';
 
 export class OpsError extends Error {
   constructor(message: string, public status = 400) {
@@ -109,13 +111,25 @@ export async function bikeDetail(bikeUnitId: string) {
   const trips = await prisma.opsTrip.findMany({ where: { bikeUnitId: u.id }, orderBy: { startedAt: 'desc' }, take: 8 });
   const incidents = await prisma.opsIncident.findMany({ where: { assetType: 'bike', assetId: u.id }, orderBy: { createdAt: 'desc' }, take: 10 });
   const pack = await prisma.opsBattery.findFirst({ where: { bikeUnitId: u.id } });
+  const [cards, alarms, check, services, settings] = await Promise.all([
+    prisma.opsNfcCard.findMany({ where: { bikeUnitId: u.id, active: true }, orderBy: { createdAt: 'asc' } }),
+    prisma.opsBikeAlarm.findMany({ where: { bikeUnitId: u.id }, orderBy: { at: 'desc' }, take: 10 }),
+    prisma.opsBikeCheck.findFirst({ where: { bikeUnitId: u.id }, orderBy: { at: 'desc' } }),
+    prisma.opsService.findMany({ where: { bikeUnitId: u.id, status: { not: 'cancelled' } }, orderBy: { createdAt: 'desc' }, take: 10 }),
+    getOpsSettings(),
+  ]);
+  const lastRoutine = await prisma.opsService.findFirst({ where: { bikeUnitId: u.id, status: 'done', type: 'routine' }, orderBy: { completedAt: 'desc' } });
+  const servicedAt = lastRoutine?.completedAt ?? rider?.issuedAt;
   return {
+    cards: cards.map((c) => ({ id: c.id, label: c.label, ending: c.number.slice(-4), lastUsedAt: c.lastUsedAt })),
+    alarms, check, services: services.map((x) => ({ ...x, cost: x.cost == null ? null : Number(x.cost) })),
+    due: servicedAt ? serviceDue(d?.odometerKm ?? null, { km: lastRoutine?.odometerKm ?? 0, at: servicedAt }, settings.service) : null,
     bikeUnitId: u.id, chassis: u.chassisNumber, model: u.bike.name, unitStatus: u.status,
     rider: user ? { id: user.id, name: `${user.firstName} ${user.lastName ?? ''}`.trim(), phone: user.phone ? `+234 ••• ${user.phone.slice(-4)}` : null, since: rider!.issuedAt, receiptType: rider!.type, appSignedIn: sessions > 0 } : null,
     battery: pack ? { serial: pack.serial, soc: pack.soc } : null,
     device: d ? {
       id: d.id, imei: d.imei, iccid: d.iccid, bleMac: d.bleMac, firmware: d.firmware,
-      connection: connectionOf(d.lastSeenAt), lastSeenAt: d.lastSeenAt, locked: d.locked, chargePercent: d.chargePercent, charging: d.charging,
+      connection: connectionOf(d.lastSeenAt), lastSeenAt: d.lastSeenAt, locked: d.locked, lockedBy: d.lockedBy, staffHold: d.staffHold, alarmOn: d.alarmOn, autoLockMin: d.autoLockMin, lostAt: d.lostAt, chargePercent: d.chargePercent, charging: d.charging,
       speedKmh: d.speedKmh, mode: d.mode, modeName: d.mode ? MODE_NAMES[d.mode] : null, odometerKm: d.odometerKm, tripKm: d.tripKm,
       batteryVolts: d.batteryVolts, iotVolts: d.iotVolts, signal: d.signal,
       position: d.lat != null ? { lat: d.lat, lng: d.lng, at: d.fixAt, satellites: d.satellites, hdop: d.hdop } : null,
@@ -148,9 +162,22 @@ export async function requestBikeCommand(staffId: string, bikeUnitId: string, b:
   if ((kind === 'lock' || kind === 'unlock') && !(b.reason ?? '').trim()) throw new OpsError('Give a reason for locking or unlocking.');
   const d = await prisma.opsDevice.findUnique({ where: { bikeUnitId } });
   if (!d) throw new OpsError('This bike has no device fitted.', 409);
-  const open = await prisma.opsDeviceCommand.findFirst({ where: { deviceId: d.id, kind: { in: ['lock', 'unlock'] }, status: { notIn: FINAL } } });
-  if (open && (kind === 'lock' || kind === 'unlock')) throw new OpsError(`A ${open.kind} command is already in progress. Withdraw it first.`, 409);
   const s = await getOpsSettings();
+  if (kind === 'lock' || kind === 'unlock') {
+    const open = await prisma.opsDeviceCommand.findFirst({ where: { deviceId: d.id, source: 'staff', kind: { in: ['lock', 'unlock'] }, status: { notIn: FINAL } } });
+    if (open) throw new OpsError(`A ${open.kind} command is already in progress. Withdraw it first.`, 409);
+    // From here the rider can't unlock. Set first, then stop anything they had under way.
+    if (kind === 'lock') await prisma.opsDevice.update({ where: { id: d.id }, data: { staffHold: true } });
+    await prisma.opsDeviceCommand.updateMany({ where: { deviceId: d.id, source: { not: 'staff' }, kind: { in: ['lock', 'unlock'] }, status: { notIn: FINAL } }, data: { status: 'cancelled', finishedAt: new Date(), result: 'Replaced by a staff command' } });
+    const now = await prisma.opsDevice.findUnique({ where: { id: d.id }, select: { locked: true } });
+    if (kind === 'lock' && now?.locked) {
+      // Already locked by the rider: nothing to send, it just stops being theirs to unlock.
+      await prisma.opsDevice.update({ where: { id: d.id }, data: { lockedBy: 'staff' } });
+      const held = await prisma.opsDeviceCommand.create({ data: { deviceId: d.id, kind, reason: b.reason!.trim(), note: b.note?.trim() || null, requestedBy: staffId, status: 'confirmed', result: 'Already locked; now held by DandoEv', finishedAt: new Date(), expiresAt: new Date() } });
+      await audit(staffId, 'ops_command_lock', 'ops_device', d.id, `Held locked: ${held.reason}`);
+      return held;
+    }
+  }
   const c = await prisma.opsDeviceCommand.create({
     data: { deviceId: d.id, kind, reason: (b.reason ?? '').trim() || kind, note: b.note?.trim() || null, requestedBy: staffId, expiresAt: new Date(Date.now() + s.lock.expiresAfterMin * 60_000) },
   });
@@ -163,7 +190,97 @@ export async function cancelCommand(staffId: string, id: string) {
   if (!c) throw new OpsError('Command not found', 404);
   if (FINAL.includes(c.status)) throw new OpsError('This command has already finished.', 409);
   await prisma.opsDeviceCommand.update({ where: { id }, data: { status: 'cancelled', finishedAt: new Date(), result: 'Withdrawn by staff' } });
+  if (c.kind === 'lock' && c.source === 'staff') await releaseHold(c.deviceId);
   await audit(staffId, 'ops_command_cancelled', 'ops_device_command', id, `${c.kind} withdrawn`);
+}
+
+// ---------------- Recovered bikes and NFC cards ----------------
+/** The bike is back: clears the stolen report, its pending lock, and the mark on the bike. */
+export async function markRecovered(staffId: string, bikeUnitId: string, reason: string) {
+  if (!reason.trim()) throw new OpsError('Say how it was recovered.');
+  const d = await prisma.opsDevice.findUnique({ where: { bikeUnitId } });
+  if (!d?.lostAt) throw new OpsError('This bike is not reported stolen.', 409);
+  await prisma.$transaction([
+    prisma.opsDeviceCommand.updateMany({ where: { deviceId: d.id, reason: 'Reported stolen', status: { notIn: FINAL } }, data: { status: 'cancelled', finishedAt: new Date(), result: 'Bike recovered' } }),
+    prisma.opsDevice.update({ where: { id: d.id }, data: { lostAt: null } }),
+    prisma.opsDeviceCommand.create({ data: { deviceId: d.id, kind: 'lost', value: 0, reason: 'Bike recovered', requestedBy: staffId, expiresAt: new Date(Date.now() + 24 * 3600_000) } }),
+    prisma.opsIncident.updateMany({ where: { kind: 'reported_stolen', assetId: bikeUnitId, status: { not: 'closed' } }, data: { status: 'closed', closedAt: new Date(), closedBy: staffId } }),
+  ]);
+  await audit(staffId, 'ops_bike_recovered', 'bike_unit', bikeUnitId, reason.trim());
+  const rider = await currentRiderOf(bikeUnitId);
+  if (rider) await alertRider({ userId: rider.userId, kind: 'security', title: 'Stolen report cleared', body: 'DandoEv has cleared the stolen report on your bike. You can use it again.' });
+}
+
+export async function addCard(staffId: string, bikeUnitId: string, b: { number?: string; label?: string }) {
+  const number = cardNumber(b.number ?? '');
+  if (!number) throw new OpsError('Enter the card number: 8 to 16 characters, 0–9 and A–F.');
+  const label = (b.label ?? '').trim().slice(0, 40) || 'Card';
+  const unit = await prisma.bikeUnit.findUnique({ where: { id: bikeUnitId }, select: { chassisNumber: true } });
+  if (!unit) throw new OpsError('Bike not found', 404);
+  const existing = await prisma.opsNfcCard.findUnique({ where: { number } });
+  if (existing?.active) throw new OpsError(existing.bikeUnitId === bikeUnitId ? 'This card already opens this bike.' : 'This card opens another bike. Remove it there first.', 409);
+  await prisma.opsNfcCard.upsert({ where: { number }, create: { number, bikeUnitId, label, addedBy: staffId }, update: { bikeUnitId, label, active: true, addedBy: staffId, createdAt: new Date(), lastUsedAt: null } });
+  await audit(staffId, 'ops_nfc_card_added', 'bike_unit', bikeUnitId, `Card ending ${number.slice(-4)} (${label}) opens ${unit.chassisNumber}`);
+}
+
+export async function removeCard(staffId: string, id: string) {
+  const c = await prisma.opsNfcCard.findUnique({ where: { id } });
+  if (!c) throw new OpsError('Card not found', 404);
+  await prisma.opsNfcCard.update({ where: { id }, data: { active: false } });
+  await audit(staffId, 'ops_nfc_card_removed', 'bike_unit', c.bikeUnitId, `Card ending ${c.number.slice(-4)} (${c.label})`);
+}
+
+// ---------------- Service ----------------
+const when = (d: Date) => d.toLocaleString('en-NG', { timeZone: 'Africa/Lagos', weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
+const amount = (v: unknown, what: string) => {
+  if (v == null || v === '') return null;
+  const n = Number(v);
+  if (!Number.isFinite(n) || n < 0) throw new OpsError(`Enter a valid ${what}.`);
+  return n;
+};
+
+export async function serviceAction(staffId: string, id: string, b: { action?: string; scheduledAt?: string; place?: string; workDone?: string; cost?: unknown; odometerKm?: unknown; reason?: string }) {
+  const x = await prisma.opsService.findUnique({ where: { id } });
+  if (!x) throw new OpsError('Service not found', 404);
+  if (x.status === 'done' || x.status === 'cancelled') throw new OpsError('This service is already closed.', 409);
+  const rider = x.userId ?? (await currentRiderOf(x.bikeUnitId))?.userId;
+  if (b.action === 'book') {
+    const at = new Date(b.scheduledAt ?? '');
+    if (Number.isNaN(at.getTime()) || at.getTime() < Date.now()) throw new OpsError('Choose a date and time ahead.');
+    const place = b.place?.trim() || (await getOpsSettings()).service.place;
+    if (!place) throw new OpsError('Say where the rider should bring the bike.');
+    await prisma.opsService.update({ where: { id }, data: { status: 'booked', scheduledAt: at, place } });
+    if (rider) await alertRider({ userId: rider, kind: 'service', title: 'Service booked', body: `${when(at)} at ${place}.`, action: 'open_service' });
+  } else if (b.action === 'done') {
+    await finishService(x.bikeUnitId, { workDone: b.workDone, cost: b.cost, odometerKm: b.odometerKm }, (data) => prisma.opsService.update({ where: { id }, data }));
+    if (rider) await alertRider({ userId: rider, kind: 'service', title: 'Service done', body: 'See what was done and what it cost under Bike health.', action: 'open_service' });
+  } else if (b.action === 'cancel') {
+    if (!b.reason?.trim()) throw new OpsError('Give a reason.');
+    await prisma.opsService.update({ where: { id }, data: { status: 'cancelled' } });
+    if (rider) await alertRider({ userId: rider, kind: 'service', title: 'Service cancelled', body: b.reason.trim(), action: 'open_service' });
+  } else throw new OpsError('Unknown action');
+  await audit(staffId, `ops_service_${b.action}`, 'ops_service', id, b.reason?.trim() || b.workDone?.trim() || x.type);
+}
+
+async function finishService(bikeUnitId: string, b: { workDone?: string; cost?: unknown; odometerKm?: unknown; completedAt?: Date }, save: (data: { status: string; completedAt: Date; workDone: string; cost: number | null; odometerKm: number | null }) => Promise<unknown>) {
+  const workDone = (b.workDone ?? '').trim().slice(0, 500);
+  if (!workDone) throw new OpsError('Say what was done. The rider sees this.');
+  const d = await prisma.opsDevice.findUnique({ where: { bikeUnitId }, select: { odometerKm: true } });
+  await save({ status: 'done', completedAt: b.completedAt ?? new Date(), workDone, cost: amount(b.cost, 'cost'), odometerKm: amount(b.odometerKm, 'distance') ?? d?.odometerKm ?? null });
+  if (!b.completedAt) await prisma.opsDevice.updateMany({ where: { bikeUnitId }, data: { lastFault: null, lastFaultAt: null } });
+}
+
+/** Work already done, e.g. before the app: puts it in the bike's history. */
+export async function addServiceRecord(staffId: string, b: { chassis?: string; type?: string; workDone?: string; cost?: unknown; odometerKm?: unknown; completedOn?: string }) {
+  const unit = await prisma.bikeUnit.findUnique({ where: { chassisNumber: (b.chassis ?? '').trim().toUpperCase() }, select: { id: true, chassisNumber: true } });
+  if (!unit) throw new OpsError('No bike with that chassis number in inventory.', 404);
+  const type = SERVICE_TYPES.find((t) => t === b.type);
+  if (!type) throw new OpsError('Choose the kind of service.');
+  const completedAt = new Date(`${b.completedOn ?? ''}T11:00:00Z`);
+  if (Number.isNaN(completedAt.getTime()) || completedAt.getTime() > Date.now() + 86400_000) throw new OpsError('Choose the day it was done.');
+  const rider = await currentRiderOf(unit.id);
+  await finishService(unit.id, { ...b, completedAt }, (data) => prisma.opsService.create({ data: { ...data, bikeUnitId: unit.id, userId: rider?.userId, type, createdBy: staffId } }));
+  await audit(staffId, 'ops_service_recorded', 'bike_unit', unit.id, `${type}: ${b.workDone?.trim()}`);
 }
 
 // ---------------- Batteries ----------------
@@ -360,7 +477,7 @@ export async function settings() {
 }
 
 export async function saveSettings(staffId: string, key: string, value: unknown) {
-  if (!['pricing', 'battery', 'bike', 'lock', 'road', 'swap'].includes(key)) throw new OpsError('Unknown settings section');
+  if (!['pricing', 'battery', 'bike', 'lock', 'road', 'swap', 'service'].includes(key)) throw new OpsError('Unknown settings section');
   if (key === 'pricing') {
     const bands = (value as OpsSettings['pricing'])?.bands;
     if (!Array.isArray(bands) || !bands.every((x) => Number.isInteger(x.minPercent) && Number.isInteger(x.maxPercent) && (x.price === null || (Number.isFinite(x.price) && x.price >= 0)))) {

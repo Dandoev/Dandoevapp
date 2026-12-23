@@ -1,0 +1,22 @@
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import '../../../core/network/api_client.dart';
+import 'trip_models.dart';
+
+/// The week so far and the rider's rides, newest first; older ones load on request.
+class TripsController extends AsyncNotifier<TripSummary> {
+  @override
+  Future<TripSummary> build() async => TripSummary.fromJson(await ref.watch(apiClientProvider).get('/api/rider/trips'));
+
+  Future<void> loadMore() async {
+    final now = state.value;
+    if (now == null || !now.more || now.trips.isEmpty) return;
+    final j = await ref.read(apiClientProvider).get('/api/rider/trips', query: {'before': now.trips.last.startedAt.toUtc().toIso8601String()});
+    final next = TripSummary.fromJson(j);
+    if (ref.mounted) state = AsyncData(now.withOlder(next));
+  }
+}
+
+final tripsProvider = AsyncNotifierProvider.autoDispose<TripsController, TripSummary>(TripsController.new);
+
+final tripProvider = FutureProvider.autoDispose.family<TripDetail, String>((ref, id) async => TripDetail.fromJson(await ref.watch(apiClientProvider).get('/api/rider/trips/$id')));

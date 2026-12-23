@@ -21,7 +21,7 @@ export interface RiderAlertInput {
   kind: 'road' | 'security' | 'battery' | 'swap' | 'service';
   title: string;
   body: string;
-  /** call_support | open_station:<id> */
+  /** call_support | open_station:<id> | open_service | open_emergency */
   action?: string | null;
   /** Road alerts: one per rider per hazard. */
   hazardId?: string | null;

@@ -61,6 +61,7 @@ import OpsStations from '@/components/admin/ops/OpsStations';
 import OpsHazards from '@/components/admin/ops/OpsHazards';
 import OpsSwaps from '@/components/admin/ops/OpsSwaps';
 import OpsIncidents from '@/components/admin/ops/OpsIncidents';
+import OpsService from '@/components/admin/ops/OpsService';
 import OpsSettings from '@/components/admin/ops/OpsSettings';
 import OpsGeofences from '@/components/admin/ops/OpsGeofences';
 import { PAYMENT_STATE_COLORS, type FleetPoint } from '@/components/admin/FleetMap';
@@ -72,7 +73,7 @@ const FleetMap = dynamic(() => import('@/components/admin/FleetMap'), {
 });
 
 type Tab = 'bank-accounts' | 'overview' | 'applications' | 'bikes' | 'payments' | 'money' | 'defaults' | 'reports' | 'users' | 'settings' | 'reconciliation' | 'compliance' | 'riders' | 'sales' | 'integrations' | 'deletions' | 'fleet' | 'activity' | 'notifications' | 'loan-settings'
-    | 'ops-overview' | 'ops-bikes' | 'ops-batteries' | 'ops-stations' | 'ops-hazards' | 'ops-swaps' | 'ops-incidents' | 'ops-geofences' | 'ops-settings';
+    | 'ops-overview' | 'ops-bikes' | 'ops-batteries' | 'ops-stations' | 'ops-hazards' | 'ops-swaps' | 'ops-incidents' | 'ops-service' | 'ops-geofences' | 'ops-settings';
 
 /** Applications list filters (loan statuses each one shows). */
 const APP_FILTERS = [
@@ -687,6 +688,7 @@ export default function AdminDashboard() {
         { id: 'ops-swaps', icon: <Repeat size={18} />, label: 'Ops · Swaps & payments' },
         { id: 'ops-hazards', icon: <TriangleAlert size={18} />, label: 'Ops · Road reports' },
         { id: 'ops-incidents', icon: <Wrench size={18} />, label: 'Ops · Incidents' },
+        { id: 'ops-service', icon: <Wrench size={18} />, label: 'Ops · Service' },
         { id: 'ops-geofences', icon: <MapPin size={18} />, label: 'Ops · Geofences' },
         { id: 'ops-settings', icon: <SlidersHorizontal size={18} />, label: 'Ops · Settings' },
         { id: 'payments', icon: <Wallet size={18} />, label: 'Payments & Records' },
@@ -804,6 +806,7 @@ export default function AdminDashboard() {
                                 {activeTab === 'ops-swaps' && 'Battery swaps, and what riders paid for them'}
                                 {activeTab === 'ops-hazards' && 'Road reports from riders: approve to alert riders nearby'}
                                 {activeTab === 'ops-incidents' && 'Work orders from alarms, quarantines, offline cabinets and stuck swaps'}
+                                {activeTab === 'ops-service' && 'Service requests from riders: book, finish, and keep each bike’s history'}
                                 {activeTab === 'ops-geofences' && 'Zones for bikes: alerts when a bike leaves or enters. Never locks a bike'}
                                 {activeTab === 'ops-settings' && 'Swap prices, battery limits, bike defaults and road-alert rules'}
                             </p>
@@ -1726,6 +1729,7 @@ export default function AdminDashboard() {
                 {activeTab === 'ops-swaps' && <OpsSwaps />}
                 {activeTab === 'ops-hazards' && <OpsHazards />}
                 {activeTab === 'ops-incidents' && <OpsIncidents go={(t) => setActiveTab(t)} />}
+                {activeTab === 'ops-service' && <OpsService canControl={!!staff && ['super_admin', 'operations_admin'].includes(staff.role)} />}
                 {activeTab === 'ops-geofences' && <OpsGeofences canControl={!!staff && ['super_admin', 'operations_admin'].includes(staff.role)} />}
                 {activeTab === 'ops-settings' && <OpsSettings canPricing={!!staff && ['super_admin', 'finance_admin'].includes(staff.role)} canAll={staff?.role === 'super_admin'} />}
                 {activeTab === 'loan-settings' && (

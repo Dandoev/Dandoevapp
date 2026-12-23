@@ -13,15 +13,18 @@ import '../data/wallet_api.dart';
 
 /// Add money: by bank transfer to the rider's own DandoEv account number, or by card (Paystack).
 class TopUpScreen extends ConsumerStatefulWidget {
-  const TopUpScreen({super.key});
+  const TopUpScreen({super.key, this.amount});
+
+  /// What the rider is short of, filled in for them.
+  final int? amount;
 
   @override
   ConsumerState<TopUpScreen> createState() => _TopUpScreenState();
 }
 
 class _TopUpScreenState extends ConsumerState<TopUpScreen> with WidgetsBindingObserver {
-  bool _card = false;
-  final _amount = TextEditingController();
+  late bool _card = widget.amount != null;
+  late final _amount = TextEditingController(text: widget.amount?.toString() ?? '');
   bool _busy = false;
   /// A card payment opened in the browser, checked when the rider comes back.
   String? _pendingRef;

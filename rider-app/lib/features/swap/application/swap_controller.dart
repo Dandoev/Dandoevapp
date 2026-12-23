@@ -6,10 +6,13 @@ import '../../../core/network/api_client.dart';
 import '../data/swap_models.dart';
 
 class SwapView {
-  const SwapView({this.swap, this.starting = false, this.error});
+  const SwapView({this.swap, this.starting = false, this.error, this.needsMoney = false});
   final Swap? swap; // null while the rider is still scanning
   final bool starting;
   final String? error;
+
+  /// The wallet can't cover this swap.
+  final bool needsMoney;
 }
 
 /// Runs one swap at one station: start it with the scanned door code, then follow
@@ -39,7 +42,7 @@ class SwapController extends Notifier<SwapView> {
       state = SwapView(swap: Swap.fromJson(j));
       _follow();
     } on ApiException catch (e) {
-      state = SwapView(error: e.message);
+      state = SwapView(error: e.message, needsMoney: e.code == 'insufficient_funds');
     }
   }
 

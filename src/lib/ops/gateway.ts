@@ -14,6 +14,10 @@ import logger from '../logger';
 import { handleOmni, omniDisconnected, parseOmniLine, pendingOmniLines } from './omni';
 import { expireTowerCommands, handleTower, JsonStream, pendingTowerCommands, towerDisconnected } from './tower';
 import { sweepSwaps } from './swap-engine';
+import { sweepTrips } from './trips';
+import { sweepAutoLock } from './rider-control';
+import { sweepFalls } from './emergency';
+import { sweepServiceReminders } from './service';
 
 const g = globalThis as unknown as { __dandoGateway?: boolean };
 const bikes = new Map<string, net.Socket>(); // imei → socket
@@ -108,6 +112,20 @@ function towerServer(port: number) {
   srv.listen(port, () => logger.info({ port }, 'Cabinet gateway listening'));
 }
 
+let bikesSweptAt = 0, remindersSweptAt = 0;
+/** Rides left open and auto-locks (every 30 s); service reminders (every hour). */
+async function sweepBikes() {
+  const now = Date.now();
+  if (now - bikesSweptAt < 30_000) return;
+  bikesSweptAt = now;
+  await sweepTrips(now);
+  await sweepAutoLock(now);
+  await sweepFalls(now);
+  if (now - remindersSweptAt < 3600_000) return;
+  remindersSweptAt = now;
+  await sweepServiceReminders(now);
+}
+
 let ticking = false;
 async function tick() {
   if (ticking) return;
@@ -125,6 +143,7 @@ async function tick() {
     }
     await expireTowerCommands();
     await sweepSwaps();
+    await sweepBikes();
     // Anything silent for 10 min is offline, whatever the socket says.
     const cutoff = new Date(Date.now() - 10 * 60_000);
     await prisma.opsDevice.updateMany({ where: { online: true, lastSeenAt: { lt: cutoff } }, data: { online: false } });

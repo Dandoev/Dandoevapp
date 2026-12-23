@@ -193,7 +193,7 @@ const API_SECTIONS: [prefix: string, sections: AdminSection[]][] = [
   ['/api/admin/records', ['payments', 'defaults', 'applications']],
   ['/api/admin/repayments', ['payments', 'defaults', 'applications']],
   ['/api/admin/bike-units', ['bikes', 'sales', 'applications', 'fleet']],
-  ['/api/admin/ops', ['ops-overview', 'ops-bikes', 'ops-batteries', 'ops-stations', 'ops-hazards', 'ops-swaps', 'ops-incidents', 'ops-geofences', 'ops-settings']],
+  ['/api/admin/ops', ['ops-overview', 'ops-bikes', 'ops-batteries', 'ops-stations', 'ops-hazards', 'ops-swaps', 'ops-incidents', 'ops-service', 'ops-geofences', 'ops-settings']],
   ['/api/admin/loans', ['applications', 'defaults', 'payments', 'sales', 'overview', 'bank-accounts', 'reconciliation']],
 ];
 

@@ -1,11 +1,16 @@
 // ============================================================
 // What the rider app may see (BRD BIKE-01, BAT-01, BAT-07, SWAP-02, GPS-02, ROAD-03).
-// Shapes match rider-app/lib/core/network/mock_backend.dart exactly. No battery
-// serials, health, custody or other riders' data ever leave these functions.
+// Shapes match rider-app/lib/core/network/mock_backend.dart exactly. Riders see the
+// health of the battery in their own bike (owner's decision, Dec 2026, relaxing BAT-07);
+// battery serials, custody and other riders' data never leave these functions.
 // ============================================================
 import prisma from '../prisma';
 import { connectionOf, distanceM, hoursLabel, isOpenNow, MODE_NAMES } from './common';
 import { getOpsSettings, priceFor } from './settings';
+import { riderPhotoPath } from '../bike-badge';
+import { controlBlock } from './rider-control';
+import { riderEmergencyBrief } from './emergency';
+import { tripView } from './trips';
 
 type DoorView = 'ready' | 'charging' | 'empty' | 'out';
 
@@ -32,6 +37,18 @@ async function doorViews(cabinetId: string) {
   });
 }
 
+/** Speed is only worth showing while it's fresh: a riding bike reports every 10 s or so. */
+export function speedNow(speedKmh: number | null | undefined, lastSeenAt: Date | null | undefined, now = Date.now()): number | null {
+  if (speedKmh == null || !lastSeenAt || now - lastSeenAt.getTime() > 60_000) return null;
+  return Math.round(speedKmh);
+}
+
+/** Good / fair / poor. Poor is below the health at which staff stop issuing a pack. */
+export function healthLabel(soh: number, minSoh: number): 'good' | 'fair' | 'poor' {
+  if (soh < minSoh) return 'poor';
+  return soh >= Math.max(85, minSoh) ? 'good' : 'fair';
+}
+
 export async function riderBike(userId: string, bikeUnitId: string) {
   const unit = await prisma.bikeUnit.findUnique({ where: { id: bikeUnitId }, include: { bike: true, opsDevice: true } });
   if (!unit) throw new Error('Bike not found');
@@ -45,6 +62,16 @@ export async function riderBike(userId: string, bikeUnitId: string) {
 
   const nearest = d?.lat != null && d?.lng != null ? await nearestStations(d.lat, d.lng, 1) : [];
   const n = nearest[0];
+  // Health is measured by a swap cabinet, so it dates from when this pack was last in one.
+  const [settings, pack, lastTrip, photo, emergency, unreadAlerts] = await Promise.all([
+    getOpsSettings(),
+    prisma.opsBattery.findFirst({ where: { bikeUnitId }, orderBy: { updatedAt: 'desc' }, select: { soh: true, cycles: true, lastReadingAt: true } }),
+    prisma.opsTrip.findFirst({ where: { bikeUnitId, userId, endedAt: { not: null }, km: { gte: 0.1 } }, orderBy: { startedAt: 'desc' } }),
+    riderPhotoPath(unit.bike).catch(() => null),
+    riderEmergencyBrief(userId),
+    prisma.opsRiderAlert.count({ where: { userId, readAt: null } }),
+  ]);
+  const block = d ? controlBlock(d.locked ? 'unlock' : 'lock', d) : null;
   return {
     model: unit.bike.name,
     chassis: unit.chassisNumber,
@@ -58,7 +85,26 @@ export async function riderBike(userId: string, bikeUnitId: string) {
     modeName: d?.mode ? MODE_NAMES[d.mode] ?? null : null,
     speedLimitKmh: speedLimit ?? null,
     locked: d?.locked ?? false,
+    lockedBy: d?.staffHold ? 'staff' : d?.lockedBy ?? null,
+    // Why the lock button can't be used now, or null when it can.
+    lockBlock: d ? block : { code: 'no_device', message: 'This bike has no tracker fitted, so it can’t be locked from the app.' },
+    stolen: !!d?.lostAt,
+    emergency, // { id, source: sos | fall, status: asking | active, at, contactTold, teamTold } or null
+    unreadAlerts,
+    alarmOn: d?.alarmOn ?? null,
     charging: d?.charging ?? false,
+    speedKmh: speedNow(d?.speedKmh, lastSeenAt),
+    batteryVolts: d?.batteryVolts || null, // 0 means the controller had no reading
+    batteryHealth: pack?.soh != null
+      ? { percent: pack.soh, label: healthLabel(pack.soh, settings.battery.readyMinSoh), cycles: pack.cycles, readAt: pack.lastReadingAt?.toISOString() ?? null }
+      : null,
+    photoUrl: photo, // on this server
+    lastTrip: lastTrip ? tripView(lastTrip) : null,
+    // The bike as sold: this unit's colour and motor number, and the model's rated figures.
+    specs: {
+      colour: unit.color, motorNumber: unit.motorNumber, motorW: unit.bike.motorPower, batteryWh: unit.bike.batteryCapacity,
+      topSpeedKmh: unit.bike.topSpeed, fullRangeKm: unit.bike.rangeKm, warranty: unit.bike.warranty,
+    },
     position: d?.lat != null ? { lat: d.lat, lng: d.lng, accuracyM: d.hdop != null ? Math.round(d.hdop * 5) : null, at: (d.fixAt ?? lastSeenAt ?? new Date()).toISOString() } : null,
     nearestStation: n ? { id: n.id, name: n.name, distanceKm: n.distanceKm, ready: n.ready, openUntil: n.open && n.openFrom !== n.openTo ? n.openTo : null } : null,
   };
@@ -104,20 +150,15 @@ export async function riderStation(bikeUnitId: string, cabinetId: string) {
   };
 }
 
-export async function riderTrips(userId: string, bikeUnitId: string) {
-  const weekAgo = new Date(Date.now() - 7 * 86400_000);
-  const [trips, week, swaps] = await Promise.all([
-    prisma.opsTrip.findMany({ where: { bikeUnitId, userId }, orderBy: { startedAt: 'desc' }, take: 30 }),
-    prisma.opsTrip.aggregate({ where: { bikeUnitId, userId, startedAt: { gte: weekAgo } }, _sum: { km: true, minutes: true } }),
-    prisma.opsSwap.count({ where: { userId, status: 'complete', startedAt: { gte: weekAgo } } }),
-  ]);
+/** Finished swaps, newest first, with what each one cost. */
+export async function riderSwaps(userId: string) {
+  const swaps = await prisma.opsSwap.findMany({ where: { userId, status: 'complete' }, include: { cabinet: { select: { name: true } } }, orderBy: { startedAt: 'desc' }, take: 50 });
   return {
-    weekKm: Math.round(week._sum.km ?? 0),
-    weekMinutes: week._sum.minutes ?? 0,
-    weekSwaps: swaps,
-    trips: trips.map((t) => ({
-      from: t.fromLabel ?? 'Start', to: t.toLabel ?? 'End', startedAt: t.startedAt.toISOString(),
-      minutes: t.minutes, km: Math.round(t.km * 10) / 10,
+    swaps: swaps.map((s) => ({
+      id: s.id, number: s.number, stationName: s.cabinet.name, at: (s.completedAt ?? s.startedAt).toISOString(),
+      returnedChargePercent: s.returnedSoc, newChargePercent: s.issuedSoc,
+      charged: s.paymentStatus === 'paid' ? Number(s.price ?? 0) : 0,
+      owed: s.paymentStatus === 'failed' ? Number(s.price ?? 0) : 0,
     })),
   };
 }

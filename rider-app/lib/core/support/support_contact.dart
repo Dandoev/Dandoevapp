@@ -1,6 +1,7 @@
 import 'dart:convert';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:url_launcher/url_launcher.dart';
 
@@ -63,6 +64,18 @@ class SupportContactController extends Notifier<SupportContact> {
     if (digits.isEmpty) return;
     await launchUrl(Uri(scheme: 'tel', path: digits));
   }
+}
+
+/// Calls support, or says why it can't: a call button must never do nothing.
+void callSupport(BuildContext context, WidgetRef ref) {
+  if (ref.read(supportContactProvider).hasPhone) {
+    ref.read(supportContactProvider.notifier).call();
+    return;
+  }
+  ScaffoldMessenger.of(context).showSnackBar(
+    const SnackBar(content: Text("We couldn't load the support number. Check your connection and try again.")),
+  );
+  ref.invalidate(supportContactProvider);
 }
 
 final supportContactProvider = NotifierProvider<SupportContactController, SupportContact>(SupportContactController.new);

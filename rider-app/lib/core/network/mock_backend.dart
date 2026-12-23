@@ -3,14 +3,30 @@ import 'package:dio/dio.dart';
 /// Sample responses for every rider endpoint, used while USE_MOCK=true.
 /// It is also the contract for the backend: same paths, same JSON shapes.
 ///
-///   POST /api/rider/auth/start    { chassis }               → { requestId, maskedPhone }
+///   POST /api/rider/auth/start    { chassis } | { phone }   → { requestId, maskedPhone }
 ///   POST /api/rider/auth/verify   { requestId, code }       → { token, bike }
 ///   GET  /api/rider/bike                                    → bike status
 ///   GET  /api/rider/stations                                → { stations: [...] }
 ///   GET  /api/rider/stations/:id                            → station + prices
 ///   POST /api/rider/swaps         { stationId, doorCode }   → swap
 ///   GET  /api/rider/swaps/:id                               → swap (status moves on as the cabinet reports)
-///   GET  /api/rider/trips                                   → { trips: [...] }
+///   GET  /api/rider/swaps                                   → { swaps: [...] }
+///   GET  /api/rider/trips?before=                           → { days, trips: [...], more }
+///   GET  /api/rider/trips/:id                               → one ride with its route
+///   GET  /api/rider/plan                                    → { plan: { payNow, next, paid, left, payments, schedule, … } | null }
+///   POST /api/rider/plan/pay      { paymentId, amount }     → { paid, plan } (from the wallet)
+///   GET  /api/rider/emergency                               → { contact, tellOnFall, open }
+///   POST /api/rider/emergency     { lat?, lng? } · /safe · /contact { name, phone, tellOnFall } → the same
+///   DELETE /api/rider/emergency/contact                     → the same
+///   POST /api/rider/alerts/read                             → { ok }
+///   GET  /api/rider/live                                    → speed, mode and the ride under way
+///   POST /api/rider/commands      { kind, value? }          → command (kind: lock | unlock | locate | alarm | mode)
+///   GET  /api/rider/commands/:id                            → command (state: pending | done | failed, message)
+///   GET  /api/rider/security                                → lock, alarm, auto-lock, cards, alarm history
+///   POST /api/rider/security/auto-lock { minutes } · /stolen { note } · /alarms/:id/dismiss → security
+///   GET  /api/rider/service                                 → due, condition, booking, history
+///   POST /api/rider/service/book  { type, preferredOn, note } · /check { items } → service
+///   DELETE /api/rider/service/book                          → service
 ///   GET  /api/rider/alerts                                  → { alerts: [...] }
 ///   POST /api/rider/hazards       { type, lat, lng, note }  → { id, status: "in_review" }
 ///   POST /api/rider/push-token     { token, platform: fcm | apns | apns-sandbox } → { ok }
@@ -30,6 +46,17 @@ class MockBackend extends Interceptor {
   final _swapsStartedAt = <String, DateTime>{};
   DateTime? _deletionRequestedAt;
   num _walletBalance = 12500;
+  bool _locked = false, _alarmOn = true, _alarmMine = false;
+  int _autoLock = 10, _mode = 2;
+  DateTime? _stolenAt;
+  final _commands = <String, Map<String, dynamic>>{};
+  int _paidCount = 14;
+  bool _alertsRead = false;
+  Map<String, dynamic>? _contact = {'name': 'Bola', 'phone': '+2348030000002'};
+  Map<String, dynamic>? _emergency;
+  bool _tellOnFall = true;
+  Map<String, dynamic>? _booking;
+  Map<String, dynamic>? _check;
 
   Map<String, dynamic>? _deletion(DateTime now) => _deletionRequestedAt == null
       ? null
@@ -51,6 +78,10 @@ class MockBackend extends Interceptor {
         ));
 
     if (p == '/api/rider/auth/start') {
+      if (body['phone'] is String) {
+        final d = (body['phone'] as String).replaceAll(RegExp(r'\D'), '');
+        return h.resolve(ok({'requestId': 'req_${now.millisecondsSinceEpoch}', 'maskedPhone': '+234 ••• ••• ${d.substring(d.length - 4)}'}));
+      }
       final chassis = (body['chassis'] as String? ?? '').trim().toUpperCase();
       if (chassis.length < 8) {
         return fail(404, "We couldn't find a bike with that chassis number assigned to you. Check it against your handover receipt.", 'unknown_chassis');
@@ -73,12 +104,73 @@ class MockBackend extends Interceptor {
       _swapsStartedAt[id] = now;
       return h.resolve(ok(_swap(id, now)));
     }
+    if (p == '/api/rider/swaps') {
+      return h.resolve(ok({'swaps': [
+        for (final (i, (st, back, price)) in [('Yaba station', 14, 2000), ('Surulere station', 18, 2000), ('Yaba station', 34, 0)].indexed)
+          {'id': 's$i', 'number': 'SWP-2612${20 - i * 2}-004$i', 'stationName': st, 'at': now.subtract(Duration(days: 1 + i * 2)).toIso8601String(), 'returnedChargePercent': back, 'newChargePercent': 98, 'charged': price, 'owed': 0},
+      ]}));
+    }
     if (p.startsWith('/api/rider/swaps/')) {
       final id = p.split('/').last;
       _swapsStartedAt.putIfAbsent(id, () => now);
       return h.resolve(ok(_swap(id, now)));
     }
     if (p == '/api/rider/trips') return h.resolve(ok(_trips(now)));
+    if (p.startsWith('/api/rider/trips/')) return h.resolve(ok(_trip(now)));
+    if (p == '/api/rider/plan') return h.resolve(ok({'plan': _plan(now)}));
+    if (p == '/api/rider/plan/pay') {
+      final due = _plan(now)['payNow'] as num;
+      _walletBalance -= due;
+      _paidCount++;
+      return h.resolve(ok({'paid': due, 'plan': _plan(now)}));
+    }
+    if (p.startsWith('/api/rider/emergency')) {
+      if (p.endsWith('/contact')) {
+        _contact = o.method == 'DELETE' ? null : {'name': body['name'], 'phone': body['phone']};
+        _tellOnFall = body['tellOnFall'] != false;
+      } else if (p.endsWith('/safe')) {
+        _emergency = null;
+      } else if (o.method == 'POST') {
+        _emergency = {'id': 'e1', 'source': 'sos', 'status': 'active', 'at': now.toIso8601String(), 'contactTold': _contact != null, 'teamTold': true};
+      }
+      return h.resolve(ok({'contact': _contact, 'tellOnFall': _tellOnFall, 'open': _emergency}));
+    }
+    if (p == '/api/rider/alerts/read') {
+      _alertsRead = true;
+      return h.resolve(ok({'ok': true}));
+    }
+    if (p == '/api/rider/live') return h.resolve(ok(_live(now)));
+    if (p == '/api/rider/commands') {
+      final id = 'cmd_${_commands.length}';
+      final c = {'id': id, 'kind': body['kind'], 'value': body['value'], 'state': 'pending', 'message': body['kind'] == 'lock' ? 'Checking the bike is standing still' : null};
+      _commands[id] = c;
+      return h.resolve(ok(c));
+    }
+    if (p.startsWith('/api/rider/commands/')) {
+      final c = _commands[p.split('/').last]!;
+      switch (c['kind']) { // the "bike" confirms by the first time the app asks
+        case 'lock':
+          _locked = true;
+        case 'unlock':
+          _locked = false;
+        case 'alarm':
+          _alarmOn = c['value'] == 1;
+        case 'mode':
+          _mode = c['value'] as int;
+      }
+      return h.resolve(ok({...c, 'state': 'done', 'message': null}));
+    }
+    if (p.startsWith('/api/rider/security')) {
+      if (p.endsWith('/auto-lock')) _autoLock = body['minutes'] as int;
+      if (p.endsWith('/stolen')) _stolenAt = now;
+      if (p.endsWith('/dismiss')) _alarmMine = true;
+      return h.resolve(ok(_security(now)));
+    }
+    if (p.startsWith('/api/rider/service')) {
+      if (p.endsWith('/check')) _check = {'at': now.toIso8601String(), 'items': body['items'], 'note': null};
+      if (p.endsWith('/book')) _booking = o.method == 'DELETE' ? null : {'id': 'b1', 'status': 'requested', 'type': body['type'], 'preferredOn': '${body['preferredOn']}T08:00:00.000Z'};
+      return h.resolve(ok(_service(now)));
+    }
     if (p == '/api/rider/alerts') return h.resolve(ok(_alerts(now)));
     if (p == '/api/rider/push-token') return h.resolve(ok({'ok': true}));
     if (p == '/api/rider/account/deletion-request') {
@@ -147,14 +239,93 @@ class MockBackend extends Interceptor {
         'chargePercent': 17,
         'rangeKm': 10,
         'odometerKm': 1284,
-        'mode': 2,
-        'modeName': 'Medium',
-        'speedLimitKmh': 25,
-        'locked': false,
+        'mode': _mode,
+        'modeName': _modes[_mode - 1]['name'],
+        'speedLimitKmh': _modes[_mode - 1]['limitKmh'],
+        'locked': _locked,
+        'lockedBy': _locked ? 'rider' : null, // staff | rider | auto | card
+        'lockBlock': _block, // { code, message } when the lock can't be used now
+        'stolen': _stolenAt != null,
+        'emergency': _emergency,
+        'unreadAlerts': _alertsRead ? 0 : 2,
+        'alarmOn': _alarmOn,
         'charging': false,
+        'speedKmh': 0, // null when the last reading is over a minute old
+        'batteryVolts': 47.8,
+        // Measured by a swap cabinet; null until this battery has been in one.
+        'batteryHealth': {'percent': 92, 'label': 'good', 'cycles': 148, 'readAt': now.subtract(const Duration(days: 1)).toIso8601String()},
+        'photoUrl': null, // "https://…" or "/…" on the API server
+        'lastTrip': {'id': 't1', 'from': 'Ojuelegba', 'to': 'Yaba station', 'startedAt': now.subtract(const Duration(minutes: 50)).toIso8601String(), 'minutes': 33, 'km': 9.4},
+        'specs': {'colour': 'Black', 'motorNumber': 'MTR-500-88214', 'motorW': 500, 'batteryWh': 720, 'topSpeedKmh': 45, 'fullRangeKm': 60, 'warranty': '12 months'},
         'position': {'lat': 6.5095, 'lng': 3.3711, 'accuracyM': 8, 'at': now.subtract(const Duration(minutes: 2)).toIso8601String()},
         'nearestStation': {'id': 'yaba', 'name': 'Yaba station', 'distanceKm': 1.2, 'ready': 7, 'openUntil': '22:00'},
       };
+
+  static const _modes = [
+    {'id': 1, 'name': 'Low', 'limitKmh': 15},
+    {'id': 2, 'name': 'Medium', 'limitKmh': 20},
+    {'id': 3, 'name': 'High', 'limitKmh': 25},
+  ];
+
+  Map<String, dynamic>? get _block => _stolenAt != null && _locked ? {'code': 'lost', 'message': 'This bike is reported stolen. Call DandoEv to have it unlocked.'} : null;
+
+  Map<String, dynamic> _security(DateTime now) => {
+        'hasDevice': true, 'connection': 'live', 'lastSeenAt': now.toIso8601String(),
+        'locked': _locked, 'lockedBy': _locked ? 'rider' : null, 'lockBlock': _block, 'pending': null,
+        'alarmOn': _alarmOn, 'autoLockMin': _autoLock, 'autoLockChoices': [0, 5, 10, 15, 30], 'stolenAt': _stolenAt?.toIso8601String(),
+        'cards': [{'id': 'n1', 'label': 'Blue card', 'ending': '3C4D', 'lastUsedAt': now.subtract(const Duration(days: 1)).toIso8601String()}],
+        'alarms': [
+          {'id': 'al1', 'title': 'Moved while locked', 'at': now.subtract(const Duration(hours: 6)).toIso8601String(), 'falseAlarm': _alarmMine, 'canDismiss': !_alarmMine},
+          {'id': 'al2', 'title': 'Lifted up', 'at': now.subtract(const Duration(days: 3)).toIso8601String(), 'falseAlarm': true, 'canDismiss': false},
+        ],
+      };
+
+  Map<String, dynamic> _plan(DateTime now) {
+    const each = 14500, count = 52;
+    String day(int n) => now.add(Duration(days: (n - 14) * 7 + 3)).toIso8601String().substring(0, 10);
+    return {
+      'id': 'loan1', 'bike': 'DandoEv City 500', 'status': 'active', 'started': true, 'everyDays': 7, 'completedAt': null, 'walletBalance': _walletBalance,
+      'paid': each * _paidCount, 'left': each * (count - _paidCount), 'total': each * count, 'lateFees': 0, 'payNow': each,
+      'payments': {'total': count, 'paid': _paidCount, 'missed': 0},
+      'next': {'id': 'p${_paidCount + 1}', 'number': _paidCount + 1, 'amount': each, 'dueOn': day(_paidCount), 'status': 'upcoming'},
+      'endsOn': day(count - 1),
+      'schedule': [
+        for (var i = 0; i < count; i++) {'number': i + 1, 'date': day(i), 'amount': each, 'lateFee': 0, 'status': i < _paidCount ? (i == 6 ? 'paid_late' : 'paid') : 'upcoming', 'paidOn': i < _paidCount ? day(i) : null},
+      ],
+    };
+  }
+
+  Map<String, dynamic> _live(DateTime now) => {
+        'connection': 'live', 'lastSeenAt': now.toIso8601String(), 'speedKmh': 0, 'chargePercent': 17, 'rangeKm': 10, 'locked': _locked, 'mode': _mode, 'modes': _modes,
+        'trip': _locked ? null : {'startedAt': now.subtract(const Duration(minutes: 18)).toIso8601String(), 'minutes': 18, 'km': 5.2, 'maxKmh': 24},
+      };
+
+  Map<String, dynamic> _service(DateTime now) => {
+        'odometerKm': 1284, 'everyKm': 1000, 'everyDays': 90, 'place': 'DandoEv depot, Yaba',
+        'due': {'status': 'ok', 'nextKm': 1920, 'kmLeft': 636, 'nextOn': now.add(const Duration(days: 52)).toIso8601String()},
+        'lastServiceAt': now.subtract(const Duration(days: 38)).toIso8601String(),
+        'fault': null, // { code, at } when the motor controller reports one
+        'motorReporting': true,
+        'check': _check ?? {'at': now.subtract(const Duration(days: 4)).toIso8601String(), 'items': {'tyres': 'ok', 'brakes': 'ok', 'lights': 'ok', 'chain': 'problem'}, 'note': null},
+        'booking': _booking,
+        'history': [
+          {'id': 'h1', 'status': 'done', 'type': 'routine', 'workDone': 'Brakes adjusted, chain cleaned and oiled', 'cost': 4500, 'odometerKm': 920, 'completedAt': now.subtract(const Duration(days: 38)).toIso8601String()},
+          {'id': 'h2', 'status': 'done', 'type': 'tyres', 'workDone': 'Rear tube replaced', 'cost': 3000, 'odometerKm': 610, 'completedAt': now.subtract(const Duration(days: 71)).toIso8601String()},
+        ],
+      };
+
+  Map<String, dynamic> _trip(DateTime now) {
+    final start = now.subtract(const Duration(minutes: 50));
+    const path = [(6.5095, 3.3711), (6.5080, 3.3722), (6.5062, 3.3730), (6.5048, 3.3745), (6.5061, 3.3768), (6.5078, 3.3779), (6.5099, 3.3792), (6.5121, 3.3788), (6.5140, 3.3774), (6.5152, 3.3752), (6.5143, 3.3731), (6.5120, 3.3740), (6.5099, 3.3754)];
+    const speeds = [6, 14, 19, 22, 24, 21, 12, 8, 18, 23, 24, 17, 5];
+    return {
+      'id': 't1', 'from': 'Ojuelegba', 'to': 'Yaba station', 'startedAt': start.toIso8601String(), 'endedAt': start.add(const Duration(minutes: 33)).toIso8601String(),
+      'minutes': 33, 'km': 9.4, 'avgKmh': 17.1, 'maxKmh': 24, 'chargeUsed': 16, 'co2Kg': 0.5,
+      'points': [
+        for (final (i, (lat, lng)) in path.indexed) {'lat': lat, 'lng': lng, 'speedKmh': speeds[i], 'at': start.add(Duration(seconds: i * 165)).toIso8601String()},
+      ],
+    };
+  }
 
   static const _prices = [
     {'minPercent': 0, 'maxPercent': 19, 'price': 2000},
@@ -216,19 +387,22 @@ class MockBackend extends Interceptor {
   }
 
   Map<String, dynamic> _trips(DateTime now) => {
-        'weekKm': 142, 'weekMinutes': 470, 'weekSwaps': 6,
+        'weekKm': 142, 'weekMinutes': 470, 'weekSwaps': 6, 'weekCo2Kg': 8.2, 'more': false,
+        'days': [
+          for (final (i, km) in [18.2, 24.5, 0, 31.4, 15.3, 27.7, 24.9].indexed) {'date': now.add(const Duration(hours: 1)).subtract(Duration(days: 6 - i)).toIso8601String().substring(0, 10), 'km': km},
+        ],
         'trips': [
-          {'from': 'Ojuelegba', 'to': 'Yaba station', 'startedAt': now.subtract(const Duration(minutes: 50)).toIso8601String(), 'minutes': 33, 'km': 9.4},
-          {'from': 'Yaba', 'to': 'Surulere', 'startedAt': now.subtract(const Duration(hours: 15)).toIso8601String(), 'minutes': 41, 'km': 12.1},
-          {'from': 'Sabo', 'to': 'Ebute Metta', 'startedAt': now.subtract(const Duration(hours: 21)).toIso8601String(), 'minutes': 24, 'km': 6.8},
-          {'from': 'Ojuelegba', 'to': 'Ikeja', 'startedAt': now.subtract(const Duration(days: 2)).toIso8601String(), 'minutes': 52, 'km': 15.3},
+          {'id': 't1', 'from': 'Ojuelegba', 'to': 'Yaba station', 'startedAt': now.subtract(const Duration(minutes: 50)).toIso8601String(), 'minutes': 33, 'km': 9.4},
+          {'id': 't2', 'from': 'Yaba', 'to': 'Surulere', 'startedAt': now.subtract(const Duration(hours: 15)).toIso8601String(), 'minutes': 41, 'km': 12.1},
+          {'id': 't3', 'from': 'Sabo', 'to': 'Ebute Metta', 'startedAt': now.subtract(const Duration(hours: 21)).toIso8601String(), 'minutes': 24, 'km': 6.8},
+          {'id': 't4', 'from': 'Ojuelegba', 'to': 'Ikeja', 'startedAt': now.subtract(const Duration(days: 2)).toIso8601String(), 'minutes': 52, 'km': 15.3},
         ],
       };
 
   Map<String, dynamic> _alerts(DateTime now) => {
         'alerts': [
-          {'id': 'a1', 'kind': 'road', 'title': 'Flooding on your usual route', 'body': 'Ikorodu Road near Jibowu. Use Herbert Macaulay Way for now.', 'at': now.subtract(const Duration(minutes: 25)).toIso8601String(), 'unread': true},
-          {'id': 'a2', 'kind': 'security', 'title': 'Your bike moved while parked', 'body': "If you didn't move it, call DandoEv straight away.", 'at': now.subtract(const Duration(hours: 6)).toIso8601String(), 'unread': true, 'action': 'call_support'},
+          {'id': 'a1', 'kind': 'road', 'title': 'Flooding on your usual route', 'body': 'Ikorodu Road near Jibowu. Use Herbert Macaulay Way for now.', 'at': now.subtract(const Duration(minutes: 25)).toIso8601String(), 'unread': !_alertsRead},
+          {'id': 'a2', 'kind': 'security', 'title': 'Your bike moved while parked', 'body': "If you didn't move it, call DandoEv straight away.", 'at': now.subtract(const Duration(hours: 6)).toIso8601String(), 'unread': !_alertsRead, 'action': 'call_support'},
           {'id': 'a3', 'kind': 'battery', 'title': 'Charge at 18%', 'body': 'Yaba station is 1.2 km away with 7 batteries ready.', 'at': now.subtract(const Duration(hours: 13)).toIso8601String(), 'unread': false, 'action': 'open_station:yaba'},
           {'id': 'a4', 'kind': 'swap', 'title': 'Swap complete', 'body': 'New battery at 98%. Receipt SWP-261215-0117.', 'at': now.subtract(const Duration(hours: 13)).toIso8601String(), 'unread': false},
           {'id': 'a5', 'kind': 'service', 'title': 'Service due next week', 'body': "We'll text you to book a time at the depot.", 'at': now.subtract(const Duration(days: 2)).toIso8601String(), 'unread': false},

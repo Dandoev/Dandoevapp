@@ -8,6 +8,9 @@ abstract final class Fmt {
   /// ₦2,000
   static String naira(num amount) => '₦${_naira.format(amount.round())}';
 
+  /// Stands in for an amount the rider has hidden.
+  static const hidden = '₦••••';
+
   /// 1,284 km
   static String km(num km) => '${_naira.format(km.round())} km';
 
@@ -19,6 +22,9 @@ abstract final class Fmt {
 
   /// "16 Dec, 08:42"
   static String dayTime(DateTime utc) => DateFormat('d MMM, HH:mm').format(utc.toUtc().add(_lagos));
+
+  /// "33 min", "1 h 12 min"
+  static String duration(int minutes) => minutes < 60 ? '$minutes min' : '${minutes ~/ 60} h ${minutes % 60} min';
 
   /// How old a reading is: "just now", "2 min ago", "3 h ago", "16 Dec".
   static String ago(DateTime utc, {DateTime? now}) {

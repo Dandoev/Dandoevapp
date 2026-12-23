@@ -71,7 +71,7 @@ class MapScreen extends ConsumerWidget {
               myLocationButtonEnabled: false,
               zoomControlsEnabled: false,
               mapToolbarEnabled: false,
-              style: c.isDark ? _darkMapStyle : null,
+              style: c.isDark ? darkMapStyle : null,
             ),
           SafeArea(
             child: Padding(
@@ -189,7 +189,7 @@ class MapScreen extends ConsumerWidget {
 
   static const _shadow = [BoxShadow(color: Color(0x14151622), blurRadius: 24, offset: Offset(0, 8))];
 
-  static const _darkMapStyle =
+  static const darkMapStyle =
       '[{"elementType":"geometry","stylers":[{"color":"#1a1a1e"}]},'
       '{"elementType":"labels.text.fill","stylers":[{"color":"#8e8e99"}]},'
       '{"elementType":"labels.text.stroke","stylers":[{"color":"#121214"}]},'

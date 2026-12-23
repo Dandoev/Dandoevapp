@@ -38,10 +38,10 @@ export interface PaymentCalendar {
   summary: { total: number; paid: number; paidLate: number; missed: number; partPaid: number; upcoming: number };
 }
 
-const lagosDay = (d: Date) => d.toLocaleDateString('en-CA', { timeZone: 'Africa/Lagos' });
+export const lagosDay = (d: Date) => d.toLocaleDateString('en-CA', { timeZone: 'Africa/Lagos' });
 
 /** Status of one repayment as the calendar shows it. */
-function statusOf(r: { status: string; dueDate: Date; paidDate: Date | null; amountPaid: unknown }, today: string): CalendarStatus {
+export function statusOf(r: { status: string; dueDate: Date; paidDate: Date | null; amountPaid: unknown }, today: string): CalendarStatus {
   const due = lagosDay(r.dueDate);
   if (r.status === 'paid') return r.paidDate && lagosDay(r.paidDate) > due ? 'paid_late' : 'paid';
   if (due < today) return Number(r.amountPaid) > 0 && r.status === 'partial' ? 'part_paid' : 'missed';

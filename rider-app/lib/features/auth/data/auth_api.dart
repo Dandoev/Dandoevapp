@@ -20,8 +20,13 @@ class AuthApi {
   AuthApi(this._api);
   final ApiClient _api;
 
-  Future<SignInStart> start(String chassis) async {
-    final j = await _api.post('/api/rider/auth/start', {'chassis': chassis.trim().toUpperCase()});
+  Future<SignInStart> start(String chassis) => _start({'chassis': chassis.trim().toUpperCase()});
+
+  /// The server never says whether a number is a rider's: a wrong one just gets no text.
+  Future<SignInStart> startWithPhone(String phone) => _start({'phone': phone.trim()});
+
+  Future<SignInStart> _start(Map<String, String> who) async {
+    final j = await _api.post('/api/rider/auth/start', who);
     return SignInStart(requestId: j['requestId'] as String, maskedPhone: j['maskedPhone'] as String);
   }
 

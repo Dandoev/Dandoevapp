@@ -8,7 +8,7 @@ type Incident = { id: string; severity: string; kind: string; title: string; det
 
 const KIND: Record<string, string> = {
   bike_alarm: 'Bike alarm', battery_quarantine: 'Battery', cabinet_offline: 'Cabinet offline', cabinet_alarm: 'Cabinet alarm', door_fault: 'Door fault',
-  swap_incomplete: 'Swap', payment_failed: 'Payment', fault_code: 'Controller fault', price_not_set: 'Pricing', geofence: 'Geofence',
+  swap_incomplete: 'Swap', payment_failed: 'Payment', fault_code: 'Controller fault', price_not_set: 'Pricing', geofence: 'Geofence', rider_emergency: 'Rider emergency',
 };
 
 export default function OpsIncidents({ go }: { go: (tab: 'ops-bikes' | 'ops-batteries' | 'ops-stations' | 'ops-swaps') => void }) {

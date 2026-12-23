@@ -10,10 +10,11 @@ type Band = { minPercent: number; maxPercent: number; price: number | null };
 type Settings = {
   pricing: { bands: Band[] };
   battery: { readyMinSoc: number; readyMaxTempC: number; readyMinSoh: number; quarantineTempC: number; quarantineSpreadMv: number; quarantineOnFlags: boolean; riderLowChargeWarn: number };
-  bike: { standbyAutoLock: boolean; autoPowerOffMin: number; speedLimits: { low: number; medium: number; high: number }; heartbeatSec: number; statusWhileRidingSec: number; trackingSec: number; sensitivity: 1 | 2 | 3; lockButtonEnabled: boolean };
+  bike: { standbyAutoLock: boolean; autoLockMin: number; autoPowerOff: 'default' | 'on' | 'off'; speedLimits: { low: number; medium: number; high: number }; heartbeatSec: number; statusWhileRidingSec: number; trackingSec: number; sensitivity: 1 | 2 | 3; lockButtonEnabled: boolean };
   lock: { stoppedForSec: number; expiresAfterMin: number };
   road: { rules: Record<string, { radiusM: number; hours: number }>; reportsPerHour: number };
   swap: { stepTimeoutSec: number };
+  service: { intervalKm: number; intervalDays: number; remindBeforeKm: number; remind: boolean; place: string };
 };
 type Key = keyof Settings;
 
@@ -89,7 +90,12 @@ export default function OpsSettings({ canPricing, canAll }: { canPricing: boolea
           <Num label="Heartbeat" unit="s" v={s.bike.heartbeatSec} on={(v) => upd('bike', { heartbeatSec: v })} dis={!canAll} />
           <Num label="Status while riding" unit="s" v={s.bike.statusWhileRidingSec} on={(v) => upd('bike', { statusWhileRidingSec: v })} dis={!canAll} />
           <Num label="Position while riding" unit="s" v={s.bike.trackingSec} on={(v) => upd('bike', { trackingSec: v })} dis={!canAll} />
-          <Num label="Auto power-off after" unit="min" v={s.bike.autoPowerOffMin} on={(v) => upd('bike', { autoPowerOffMin: v })} dis={!canAll} />
+          <label style={{ fontSize: 13, color: 'var(--gray-600)' }}>Switch off by itself when idle
+            <select className="form-select" disabled={!canAll} value={s.bike.autoPowerOff} onChange={(e) => upd('bike', { autoPowerOff: e.target.value as 'default' | 'on' | 'off' })} style={{ height: 36, marginTop: 4, width: '100%' }}>
+              <option value="default">As the bike was made</option><option value="on">On (the bike decides when)</option><option value="off">Off</option>
+            </select>
+          </label>
+          <Num label="Lock itself when parked for" unit="min" min={5} v={s.bike.autoLockMin} on={(v) => upd('bike', { autoLockMin: v })} dis={!canAll} />
           <label style={{ fontSize: 13, color: 'var(--gray-600)' }}>Movement alarm sensitivity
             <select className="form-select" disabled={!canAll} value={s.bike.sensitivity} onChange={(e) => upd('bike', { sensitivity: Number(e.target.value) as 1 | 2 | 3 })} style={{ height: 36, marginTop: 4, width: '100%' }}>
               <option value={1}>Low</option><option value={2}>Medium</option><option value={3}>High</option>
@@ -97,7 +103,7 @@ export default function OpsSettings({ canPricing, canAll }: { canPricing: boolea
           </label>
         </Grid>
         <Check label="Lock button on the bike works" v={s.bike.lockButtonEnabled} on={(v) => upd('bike', { lockButtonEnabled: v })} dis={!canAll} />
-        <Check label="Lock automatically on standby" v={s.bike.standbyAutoLock} on={(v) => upd('bike', { standbyAutoLock: v })} dis={!canAll} />
+        <Check label={`Lock parked bikes by themselves after ${s.bike.autoLockMin} minutes (riders signed in to the app only; their own choice in the app wins)`} v={s.bike.standbyAutoLock} on={(v) => upd('bike', { standbyAutoLock: v })} dis={!canAll} />
       </Panel>
 
       <Panel title="Remote lock" sub="A lock is never sent to a moving bike. It waits until the bike has been still this long." right={actions('lock', canAll)}>
@@ -109,6 +115,18 @@ export default function OpsSettings({ canPricing, canAll }: { canPricing: boolea
 
       <Panel title="Swaps" right={actions('swap', canAll)}>
         <Grid><Num label="Each step times out after" unit="s" v={s.swap.stepTimeoutSec} min={60} on={(v) => upd('swap', { stepTimeoutSec: v })} dis={!canAll} /></Grid>
+      </Panel>
+
+      <Panel title="Service" sub="When a bike is due a service: by distance or by time since the last one, whichever comes first. Riders see this in the app." right={actions('service', canAll)}>
+        <Grid>
+          <Num label="Every" unit="km" min={100} v={s.service.intervalKm} on={(v) => upd('service', { intervalKm: v })} dis={!canAll} />
+          <Num label="Or every" unit="days" min={7} v={s.service.intervalDays} on={(v) => upd('service', { intervalDays: v })} dis={!canAll} />
+          <Num label="Show as due soon within" unit="km" v={s.service.remindBeforeKm} on={(v) => upd('service', { remindBeforeKm: v })} dis={!canAll} />
+          <label style={{ fontSize: 13, color: 'var(--gray-600)' }}>Where riders bring the bike
+            <input className="form-input" disabled={!canAll} value={s.service.place} onChange={(e) => upd('service', { place: e.target.value })} placeholder="e.g. DandoEv depot, Yaba" style={{ height: 36, marginTop: 4, width: '100%' }} />
+          </label>
+        </Grid>
+        <Check label="Send riders one reminder when their service is due" v={s.service.remind} on={(v) => upd('service', { remind: v })} dis={!canAll} />
       </Panel>
 
       <Panel title="Road alerts" sub="Default alert area and how long an approved report stays live. You can change both when approving." right={actions('road', canAll)}>

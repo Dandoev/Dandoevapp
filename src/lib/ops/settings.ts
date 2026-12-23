@@ -14,7 +14,10 @@ export interface OpsSettings {
     quarantineTempC: number; quarantineSpreadMv: number; quarantineOnFlags: boolean; riderLowChargeWarn: number;
   };
   bike: {
-    standbyAutoLock: boolean; autoPowerOffMin: number;
+    /** Lock parked bikes by themselves, for riders who haven't chosen for themselves in the app. */
+    standbyAutoLock: boolean; autoLockMin: number;
+    /** The bike switching itself off when idle. "default": leave each bike as it was made. */
+    autoPowerOff: 'default' | 'on' | 'off';
     speedLimits: { low: number; medium: number; high: number };
     heartbeatSec: number; statusWhileRidingSec: number; trackingSec: number;
     sensitivity: 1 | 2 | 3; lockButtonEnabled: boolean;
@@ -22,6 +25,8 @@ export interface OpsSettings {
   lock: { stoppedForSec: number; expiresAfterMin: number };
   road: { rules: Record<string, { radiusM: number; hours: number }>; reportsPerHour: number };
   swap: { stepTimeoutSec: number };
+  /** A service is due every so many km or days, whichever is first. Riders are only reminded if `remind` is on. */
+  service: { intervalKm: number; intervalDays: number; remindBeforeKm: number; remind: boolean; place: string };
 }
 
 export const DEFAULT_OPS_SETTINGS: OpsSettings = {
@@ -36,7 +41,7 @@ export const DEFAULT_OPS_SETTINGS: OpsSettings = {
   },
   battery: { readyMinSoc: 95, readyMaxTempC: 45, readyMinSoh: 75, quarantineTempC: 55, quarantineSpreadMv: 150, quarantineOnFlags: true, riderLowChargeWarn: 20 },
   bike: {
-    standbyAutoLock: false, autoPowerOffMin: 10, speedLimits: { low: 15, medium: 20, high: 25 },
+    standbyAutoLock: false, autoLockMin: 10, autoPowerOff: 'default', speedLimits: { low: 15, medium: 20, high: 25 },
     heartbeatSec: 240, statusWhileRidingSec: 10, trackingSec: 10, sensitivity: 2, lockButtonEnabled: true,
   },
   lock: { stoppedForSec: 60, expiresAfterMin: 30 },
@@ -51,6 +56,7 @@ export const DEFAULT_OPS_SETTINGS: OpsSettings = {
     reportsPerHour: 5,
   },
   swap: { stepTimeoutSec: 180 },
+  service: { intervalKm: 1000, intervalDays: 90, remindBeforeKm: 100, remind: false, place: '' },
 };
 
 export type OpsSettingKey = keyof OpsSettings;

@@ -59,7 +59,7 @@ class SwapScreen extends ConsumerWidget {
               child: KeyedSubtree(
                 key: ValueKey('${phase ?? 'scan'}-${view.starting}'),
                 child: switch (phase) {
-                  null => _Scan(starting: view.starting, error: view.error, onCode: ctrl.start),
+                  null => _Scan(starting: view.starting, error: view.error, needsMoney: view.needsMoney, onCode: ctrl.start),
                   SwapPhase.checkingDoor => const _Waiting('Opening a door', 'The cabinet is checking the door is free.'),
                   SwapPhase.returnDoorOpen => _Door(swap: view.swap!, returning: true),
                   SwapPhase.checkingBattery => const _Waiting('Checking your battery', 'The cabinet is reading your battery and reserving a charged one for you.'),
@@ -108,8 +108,8 @@ class _Progress extends StatelessWidget {
 }
 
 class _Scan extends StatelessWidget {
-  const _Scan({required this.starting, required this.error, required this.onCode});
-  final bool starting;
+  const _Scan({required this.starting, required this.error, required this.needsMoney, required this.onCode});
+  final bool starting, needsMoney;
   final String? error;
   final Future<void> Function(String) onCode;
 
@@ -144,6 +144,15 @@ class _Scan extends StatelessWidget {
       if (error != null) ...[
         const SizedBox(height: 14),
         Text(error!, style: AppText.caption.copyWith(color: const Color(0xFFF5A193))),
+        if (needsMoney)
+          Align(
+            alignment: Alignment.centerLeft,
+            child: TextButton(
+              onPressed: () => context.push('/wallet/top-up'),
+              style: TextButton.styleFrom(padding: EdgeInsets.zero, minimumSize: const Size(48, 44)),
+              child: Text('Add money by card or transfer', style: AppText.caption.copyWith(fontSize: 14, fontWeight: FontWeight.w600, color: const Color(0xFFC9CAF5))),
+            ),
+          ),
       ],
       const Spacer(),
       Center(

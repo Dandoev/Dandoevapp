@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+import '../../../core/settings/app_prefs.dart';
 import '../../../core/support/support_contact.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/theme/app_theme.dart';
@@ -9,6 +10,47 @@ import '../../../core/widgets/app_button.dart';
 import '../../../core/widgets/cards.dart';
 import '../../auth/application/auth_controller.dart';
 import '../../bike/application/bike_providers.dart';
+
+/// Light, dark, or whatever the phone is set to.
+class _Appearance extends ConsumerWidget {
+  const _Appearance();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final c = context.colors;
+    final now = ref.watch(themeChoiceProvider);
+    return InfoCard(
+      padding: const EdgeInsets.fromLTRB(16, 14, 16, 16),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Text('Appearance', style: AppText.row.copyWith(fontWeight: FontWeight.w600)),
+        const SizedBox(height: 10),
+        Row(children: [
+          for (final (i, (mode, label)) in [(ThemeMode.system, 'Auto'), (ThemeMode.light, 'Light'), (ThemeMode.dark, 'Dark')].indexed) ...[
+            if (i > 0) const SizedBox(width: 8),
+            Expanded(
+              child: Semantics(
+                button: true,
+                selected: now == mode,
+                child: Material(
+                  color: now == mode ? c.tint : c.surface,
+                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(AppRadius.field), side: BorderSide(color: now == mode ? c.brandOnSurface : c.line)),
+                  clipBehavior: Clip.antiAlias,
+                  child: InkWell(
+                    onTap: () => ref.read(themeChoiceProvider.notifier).set(mode),
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(vertical: 13),
+                      child: Text(label, textAlign: TextAlign.center, style: AppText.row.copyWith(fontWeight: FontWeight.w600, color: now == mode ? c.brandOnSurface : c.ink)),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ],
+        ]),
+      ]),
+    );
+  }
+}
 
 /// Account: the bound bike, support, sign out and delete account. Moving the account to another
 /// bike or phone is done by DandoEv staff only (BRD REG-05).
@@ -35,8 +77,15 @@ class AccountScreen extends ConsumerWidget {
         const SizedBox(height: 16),
         InfoCard(
           padding: EdgeInsets.zero,
-          child: IconRow(icon: Icons.account_balance_wallet_rounded, title: 'Wallet', subtitle: 'Add money, withdraw and see your activity', onTap: () => context.push('/wallet')),
+          child: Column(children: [
+            IconRow(icon: Icons.event_available_outlined, title: 'My plan', subtitle: 'What to pay next and what’s left', onTap: () => context.push('/plan')),
+            IconRow(divider: true, icon: Icons.account_balance_wallet_rounded, title: 'Wallet', subtitle: 'Add money, withdraw and see your activity', onTap: () => context.push('/wallet')),
+            IconRow(divider: true, icon: Icons.bolt_rounded, title: 'Battery swaps', subtitle: 'Past swaps and receipts', onTap: () => context.push('/swaps')),
+            IconRow(divider: true, icon: Icons.sos_rounded, title: 'Emergency contact', subtitle: 'Who we text if you need help', onTap: () => context.push('/emergency/contact')),
+          ]),
         ),
+        const SizedBox(height: 16),
+        const _Appearance(),
         const SizedBox(height: 16),
         InfoCard(
           padding: EdgeInsets.zero,

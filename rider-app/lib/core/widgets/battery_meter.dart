@@ -8,7 +8,7 @@ import '../theme/app_theme.dart';
 /// Indigo above 35%, amber 20–34%, red under 20%, grey when the bike is offline.
 class BatteryMeter extends StatefulWidget {
   const BatteryMeter({super.key, required this.percent, this.offline = false, this.height = 22});
-  final int percent;
+  final int? percent; // null: no reading yet, all steps unlit
   final bool offline;
   final double height;
 
@@ -39,21 +39,21 @@ class _BatteryMeterState extends State<BatteryMeter> with SingleTickerProviderSt
   @override
   Widget build(BuildContext context) {
     final c = context.colors;
-    final p = widget.percent.clamp(0, 100);
-    final lit = (p / 5).round();
-    final fill = widget.offline ? c.caption.withValues(alpha: 0.55) : p < 20 ? c.crit : p < 35 ? c.warn : c.brand;
+    final p = (widget.percent ?? 0).clamp(0, 100);
+    final lit = p == 0 ? 0 : (p / 5).round().clamp(1, steps); // any charge at all lights one
+    final fill = widget.offline ? c.caption.withValues(alpha: 0.55) : p < 20 ? c.crit : p < 35 ? c.warn : c.brandOnSurface;
     return Semantics(
-      label: 'Battery charge $p percent',
+      label: widget.percent == null ? 'Battery charge unavailable' : 'Battery charge $p percent',
       child: AnimatedBuilder(
         animation: _a,
         builder: (context, _) => Row(
+          spacing: 3,
           children: List.generate(steps, (i) {
             final start = (i * 22) / (_a.duration!.inMilliseconds);
             final t = ((_a.value - start) / (320 / _a.duration!.inMilliseconds)).clamp(0.0, 1.0);
             return Expanded(
               child: Container(
                 height: widget.height,
-                margin: EdgeInsets.only(right: i == steps - 1 ? 0 : 3),
                 decoration: BoxDecoration(
                   color: i < lit ? Color.lerp(c.stone, fill, t) : c.stone,
                   borderRadius: BorderRadius.circular(3),

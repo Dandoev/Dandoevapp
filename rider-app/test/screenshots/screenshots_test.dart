@@ -11,6 +11,7 @@ library;
 
 import 'dart:async';
 import 'dart:io';
+import 'dart:math' as math;
 import 'dart:ui' as ui;
 
 import 'package:dandoev_rider/app.dart';
@@ -19,7 +20,10 @@ import 'package:dandoev_rider/core/router/app_router.dart';
 import 'package:dandoev_rider/core/storage/drafts.dart';
 import 'package:dandoev_rider/core/storage/session_store.dart';
 import 'package:dandoev_rider/features/auth/application/auth_controller.dart';
+import 'package:dandoev_rider/features/bike/presentation/bike_photo.dart';
 import 'package:dandoev_rider/features/map/presentation/map_screen.dart';
+import 'package:dandoev_rider/features/trips/data/trip_models.dart';
+import 'package:dandoev_rider/features/trips/presentation/route_map.dart';
 import 'package:google_maps_flutter/google_maps_flutter.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/rendering.dart' show RenderRepaintBoundary;
@@ -132,9 +136,44 @@ class _FakeMapPainter extends CustomPainter {
   bool shouldRepaint(covariant _FakeMapPainter old) => false;
 }
 
+/// The ride's line over the stand-in map.
+class _FakeRoutePainter extends CustomPainter {
+  _FakeRoutePainter(this.points);
+  final List<RoutePoint> points;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    double span(Iterable<double> v) => v.reduce(math.max) - v.reduce(math.min);
+    final lats = points.map((p) => p.lat), lngs = points.map((p) => p.lng);
+    final scale = math.min((size.width - 90) / span(lngs), (size.height - 70) / span(lats));
+    final mid = Offset(lngs.reduce(math.min) + span(lngs) / 2, lats.reduce(math.min) + span(lats) / 2);
+    Offset at(RoutePoint p) => size.center(Offset.zero) + Offset((p.lng - mid.dx) * scale, (mid.dy - p.lat) * scale);
+    const brand = Color(0xFF2E3192);
+    canvas.drawPath(
+      Path()..addPolygon([for (final p in points) at(p)], false),
+      Paint()
+        ..color = brand
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 5
+        ..strokeJoin = StrokeJoin.round,
+    );
+    for (final (p, fill) in [(points.first, Colors.white), (points.last, brand)]) {
+      canvas.drawCircle(at(p), 9, Paint()..color = brand);
+      canvas.drawCircle(at(p), 5.5, Paint()..color = fill);
+    }
+  }
+
+  @override
+  bool shouldRepaint(covariant _FakeRoutePainter old) => false;
+}
+
 void main() {
   setUpAll(loadFonts);
   MapScreen.debugMapOverride = fakeMap;
+  RouteMap.debugOverride = (points) => CustomPaint(foregroundPainter: _FakeRoutePainter(points), child: fakeMap(LatLng(points.first.lat, points.first.lng), const {}, false));
+  // Tests can't download, so the bike photo is a file from the catalogue photos.
+  final photo = MemoryImage(File(Platform.environment['BIKE_PHOTO'] ?? '../public/bikes/DandoEv_X5_Lite-removebg-preview.png').readAsBytesSync());
+  BikePhoto.debugImage = photo;
 
   for (final d in devices) {
     Future<void> shot(
@@ -164,6 +203,7 @@ void main() {
         container: c,
         child: const RepaintBoundary(key: ValueKey('screen'), child: RiderApp()),
       ));
+      await tester.runAsync(() => precacheImage(photo, tester.element(find.byType(RiderApp))));
       for (var i = 0; i < 6; i++) {
         await tester.pump(const Duration(milliseconds: 300));
       }
@@ -230,6 +270,19 @@ void main() {
       testWidgets('13 station dark', (t) => shot(t, '13-station-dark', route: '/station/yaba', dark: true));
       testWidgets('14 sign in dark', (t) => shot(t, '14-sign-in-dark', signedIn: false, dark: true));
       testWidgets('15 delete account', (t) => shot(t, '15-delete-account', route: '/account/delete'));
+      testWidgets('16 bike information', (t) => shot(t, '16-bike-information', route: '/bike-info'));
+      testWidgets('17 security', (t) => shot(t, '17-security', route: '/security'));
+      testWidgets('18 live', (t) => shot(t, '18-live', route: '/live'));
+      testWidgets('19 ride', (t) => shot(t, '19-ride', route: '/trips/t1'));
+      testWidgets('20 bike health', (t) => shot(t, '20-bike-health', route: '/service'));
+      testWidgets('21 book a service', (t) => shot(t, '21-book-service', route: '/service/book'));
+      testWidgets('22 check my bike', (t) => shot(t, '22-check-bike', route: '/service/check'));
+      testWidgets('23 battery swaps', (t) => shot(t, '23-battery-swaps', route: '/swaps'));
+      testWidgets('24 trips dark', (t) => shot(t, '24-trips-dark', route: '/trips', dark: true));
+      testWidgets('25 security dark', (t) => shot(t, '25-security-dark', route: '/security', dark: true));
+      testWidgets('26 my plan', (t) => shot(t, '26-my-plan', route: '/plan'));
+      testWidgets('27 emergency', (t) => shot(t, '27-emergency', route: '/emergency'));
+      testWidgets('28 emergency contact', (t) => shot(t, '28-emergency-contact', route: '/emergency/contact'));
       for (var p = 0; p < 4; p++) {
         testWidgets('00 walkthrough ${p + 1}', (t) => shot(t, '00-walkthrough-${p + 1}', signedIn: false, introPage: p));
       }

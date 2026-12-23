@@ -37,10 +37,10 @@ class KeyValueRow extends StatelessWidget {
     return Container(
       padding: const EdgeInsets.symmetric(vertical: 14),
       decoration: BoxDecoration(border: first ? null : Border(top: BorderSide(color: c.lineSoft))),
-      child: Row(children: [
-        Expanded(child: Text(label, style: AppText.row.copyWith(color: c.ink2, fontWeight: FontWeight.w400))),
+      child: Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
+        Flexible(child: Text(label, style: AppText.row.copyWith(color: c.ink2, fontWeight: FontWeight.w400))),
         const SizedBox(width: 12),
-        Text(value, style: AppText.row.copyWith(fontWeight: FontWeight.w600, color: valueColor ?? c.ink)),
+        Flexible(child: Text(value, textAlign: TextAlign.end, style: AppText.row.copyWith(fontWeight: FontWeight.w600, color: valueColor ?? c.ink))),
       ]),
     );
   }

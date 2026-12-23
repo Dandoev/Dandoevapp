@@ -6,11 +6,18 @@ import '../../../core/network/api_client.dart';
 import '../data/bike_models.dart';
 
 /// The rider's bike, refreshed every 60 s while a screen shows it.
-/// The bike reports every 10 s while unlocked; a minute is fresh enough for riders
-/// and kind to their data plan.
+/// (every 20 s while the bike is moving, so the speed keeps up). Kind to their data plan.
 final bikeStatusProvider = FutureProvider.autoDispose<BikeStatus>((ref) async {
-  final timer = Timer(const Duration(seconds: 60), ref.invalidateSelf);
-  ref.onDispose(timer.cancel);
+  Timer? timer;
+  ref.onDispose(() => timer?.cancel());
+  void refreshIn(int seconds) {
+    timer?.cancel();
+    if (ref.mounted) timer = Timer(Duration(seconds: seconds), ref.invalidateSelf);
+  }
+
+  refreshIn(60); // also retries after a failed load
   final j = await ref.watch(apiClientProvider).get('/api/rider/bike');
-  return BikeStatus.fromJson(j);
+  final bike = BikeStatus.fromJson(j);
+  refreshIn((bike.speedKmh ?? 0) > 0 ? 20 : 60);
+  return bike;
 });

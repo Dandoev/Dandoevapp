@@ -1302,6 +1302,13 @@ model OpsDevice {
   speedLimits   Json? // { low, medium, high } km/h
   stoppedSince  DateTime? // when speed last dropped to 0 (for safe locking)
   zones         Json? // geofence ids the bike is inside now, with since-times (debounced)
+  speedAt       DateTime? // when speedKmh was last reported (a lock needs a fresh 0)
+  lastFaultAt   DateTime?
+  lockedBy      String? // staff | rider | auto | card: who made the last confirmed lock
+  staffHold     Boolean   @default(false) // staff asked for the lock: the rider can't unlock
+  alarmOn       Boolean   @default(true) // movement alarm sound (V1)
+  autoLockMin   Int? // rider's choice: 0 off, else minutes parked; null = fleet default
+  lostAt        DateTime? // reported stolen; staff clear it
   createdAt     DateTime  @default(now())
   updatedAt     DateTime  @updatedAt
 
@@ -1315,7 +1322,9 @@ model OpsDevice {
 model OpsDeviceCommand {
   id          String    @id @default(uuid())
   deviceId    String
-  kind        String // lock | unlock | position | locate
+  kind        String // lock | unlock | position | locate | alarm | mode | lost
+  value       Int? // alarm: 1 on, 0 off · mode: 1–3 · lost: 1 mark, 0 clear
+  source      String    @default("staff") // staff | rider | auto | card
   status      String    @default("requested") // requested | sent | acknowledged | waiting_to_stop | confirmed | failed | expired | cancelled
   reason      String
   note        String?
@@ -1540,6 +1549,9 @@ model OpsTrip {
   fromLabel  String?
   toLabel    String?
   startOdoKm Float?
+  maxKmh      Float?
+  startCharge Int?
+  endCharge   Int?
 
   @@index([bikeUnitId, startedAt])
   @@index([userId, startedAt])
@@ -1627,4 +1639,114 @@ model OpsGeofenceEvent {
   @@index([geofenceId, at])
   @@index([bikeUnitId, at])
   @@map("ops_geofence_events")
+}
+
+/// Where a ride went: one point per GPS fix that moved.
+model OpsTripPoint {
+  id       String   @id @default(uuid())
+  tripId   String
+  lat      Float
+  lng      Float
+  speedKmh Float?
+  charge   Int?
+  at       DateTime @default(now())
+
+  @@index([tripId, at])
+  @@map("ops_trip_points")
+}
+
+/// Every alarm a bike raised, and what the rider said it was.
+model OpsBikeAlarm {
+  id         String    @id @default(uuid())
+  bikeUnitId String
+  code       Int // Omni W0: 1 moved | 2 fall | 3 removed | 4 low power | 6 lifted | 7 restored
+  lat        Float?
+  lng        Float?
+  falseAlarm Boolean   @default(false) // the rider said it was them
+  answeredAt DateTime?
+  at         DateTime  @default(now())
+
+  @@index([bikeUnitId, at])
+  @@map("ops_bike_alarms")
+}
+
+/// An NFC card that unlocks one bike (bikes with a card reader only). Added by staff.
+model OpsNfcCard {
+  id         String    @id @default(uuid())
+  number     String    @unique // 16 hex characters, as the bike reports it
+  bikeUnitId String
+  label      String
+  active     Boolean   @default(true)
+  addedBy    String
+  createdAt  DateTime  @default(now())
+  lastUsedAt DateTime?
+
+  @@index([bikeUnitId])
+  @@map("ops_nfc_cards")
+}
+
+/// A service: asked for by the rider or opened by staff, through to done with its cost.
+model OpsService {
+  id          String    @id @default(uuid())
+  bikeUnitId  String
+  userId      String?
+  status      String    @default("requested") // requested | booked | done | cancelled
+  type        String // routine | brakes | tyres | battery | motor | other
+  note        String?
+  preferredOn DateTime? // the day the rider asked for
+  scheduledAt DateTime?
+  place       String?
+  odometerKm  Float?
+  workDone    String?
+  cost        Decimal?  @db.Decimal(15, 2)
+  completedAt DateTime?
+  createdBy   String // rider user id or staff id
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+
+  @@index([bikeUnitId, status])
+  @@index([status, createdAt])
+  @@map("ops_services")
+}
+
+/// The rider's own check of the bike (tyres, brakes, lights, chain): the bike has no sensors for these.
+model OpsBikeCheck {
+  id         String   @id @default(uuid())
+  bikeUnitId String
+  userId     String
+  items      Json // { tyres: "ok" | "problem", … }
+  note       String?
+  at         DateTime @default(now())
+
+  @@index([bikeUnitId, at])
+  @@map("ops_bike_checks")
+}
+
+/// Who to text if a rider needs help.
+model OpsRiderSafety {
+  userId       String   @id
+  contactName  String
+  contactPhone String
+  tellOnFall   Boolean  @default(true) // a fall with no answer also texts them
+  updatedAt    DateTime @updatedAt
+
+  @@map("ops_rider_safety")
+}
+
+model OpsEmergency {
+  id            String    @id @default(uuid())
+  userId        String
+  bikeUnitId    String
+  source        String // sos | fall
+  status        String // asking (a fall, waiting for an answer) | active | closed
+  lat           Float?
+  lng           Float?
+  contactToldAt DateTime?
+  adminToldAt   DateTime?
+  createdAt     DateTime  @default(now())
+  closedAt      DateTime?
+
+  @@index([userId, status])
+  @@index([status, createdAt])
+  @@map("ops_emergencies")
 }

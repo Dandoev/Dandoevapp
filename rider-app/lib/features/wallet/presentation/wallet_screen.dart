@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+import '../../../core/settings/app_prefs.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/utils/format.dart';
@@ -82,24 +83,31 @@ class _WalletScreenState extends ConsumerState<WalletScreen> {
   }
 }
 
-class _BalanceCard extends StatelessWidget {
+class _BalanceCard extends ConsumerWidget {
   const _BalanceCard({required this.w});
   final WalletSummary w;
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
     final c = context.colors;
+    final hidden = ref.watch(hideBalanceProvider);
     return Container(
       padding: const EdgeInsets.all(22),
       decoration: BoxDecoration(color: c.primaryButton, borderRadius: BorderRadius.circular(AppRadius.hero)),
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        Text('Wallet balance', style: AppText.caption.copyWith(color: Colors.white.withValues(alpha: 0.75))),
-        const SizedBox(height: 6),
-        Text(Fmt.naira(w.balance), style: AppText.figure.copyWith(fontSize: 44, color: Colors.white, letterSpacing: -1.5)),
+        Row(children: [
+          Expanded(child: Text('Wallet balance', style: AppText.caption.copyWith(color: Colors.white.withValues(alpha: 0.75)))),
+          IconButton(
+            tooltip: hidden ? 'Show balance' : 'Hide balance',
+            onPressed: ref.read(hideBalanceProvider.notifier).toggle,
+            icon: Icon(hidden ? Icons.visibility_off_outlined : Icons.visibility_outlined, size: 20, color: Colors.white),
+          ),
+        ]),
+        Text(hidden ? Fmt.hidden : Fmt.naira(w.balance), style: AppText.figure.copyWith(fontSize: 44, color: Colors.white, letterSpacing: -1.5)),
         const SizedBox(height: 12),
         if (w.heldForPlan && w.note != null)
           Text(w.note!, style: AppText.caption.copyWith(color: Colors.white.withValues(alpha: 0.85)))
-        else
+        else if (!hidden)
           Text(
             [
               '${Fmt.naira(w.withdrawable)} can be withdrawn',

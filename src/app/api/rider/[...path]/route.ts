@@ -1,29 +1,41 @@
 // ============================================================
 // DandoEv Rider app API (/api/rider/*). Contract: rider-app/lib/core/network/mock_backend.dart
 //
-//   POST /auth/start      { chassis }              → { requestId, maskedPhone }
+//   POST /auth/start      { chassis } | { phone }  → { requestId, maskedPhone }
 //   POST /auth/verify     { requestId, code }      → { token, bike }
 //   POST /auth/sign-out
 //   GET  /bike
 //   GET  /stations        GET /stations/:id
 //   POST /swaps           { stationId?, doorCode } (Idempotency-Key header)
-//   GET  /swaps/:id
-//   GET  /trips
+//   GET  /swaps           GET /swaps/:id
+//   GET  /trips?before=   GET /trips/:id           (one ride, with its route)
+//   GET  /live                                     (speed, mode and the ride under way)
+//   POST /commands        { kind: lock | unlock | locate | alarm | mode, value? }   GET /commands/:id
+//   GET  /security        POST /security/auto-lock { minutes }  /security/stolen { note }  /security/alarms/:id/dismiss
+//   GET  /service         POST /service/book { type, preferredOn, note }  /service/check { items, note }   DELETE /service/book
 //   GET  /alerts          POST /alerts/read
+//   GET  /plan            POST /plan/pay { paymentId, amount }   (from the wallet)
+//   GET  /emergency       POST /emergency { lat, lng }  /emergency/safe  /emergency/contact { name, phone, tellOnFall }   DELETE /emergency/contact
 //   POST /hazards         { type, lat, lng, note, hasPhoto }
 //   POST /push-token      { token, platform: fcm | apns | apns-sandbox }  (this phone's push token)
 //   GET|POST|DELETE /account/deletion-request   (same queue as the DandoEv app: Admin → Account Deletions)
 //   /wallet/* and /banks: the rider's DandoEv wallet (fund, withdraw, history); see lib/ops/rider-wallet.ts
 //
-// Riders get read-only views and swaps. No endpoint here can lock, unlock or
-// configure a bike (BRD BIKE-02), or reveal battery serials or custody (BAT-07).
+// Riders control only their own bike, within the rules in lib/ops/rider-control.ts: never
+// while it's moving, and never undoing a lock made by staff. Nothing here reveals battery
+// serials or custody (BAT-07); riders do see the health of the battery in their own bike.
 // ============================================================
 import { NextRequest, NextResponse } from 'next/server';
 import { getClientIp } from '@/lib/api-handler';
 import { checkRateLimit, rateLimitResponse } from '@/lib/rate-limiter';
 import logger from '@/lib/logger';
-import { RiderAuthError, riderFromToken, signOutRider, startRiderSignIn, verifyRiderSignIn } from '@/lib/ops/rider-auth';
-import { createHazard, markAlertsRead, riderAlerts, riderBike, riderStation, riderStations, riderTrips } from '@/lib/ops/rider-views';
+import { RiderAuthError, riderFromToken, signOutRider, startRiderSignIn, startRiderSignInByPhone, verifyRiderSignIn } from '@/lib/ops/rider-auth';
+import { createHazard, markAlertsRead, riderAlerts, riderBike, riderStation, riderStations, riderSwaps } from '@/lib/ops/rider-views';
+import { riderTrip, riderTrips } from '@/lib/ops/trips';
+import { dismissAlarm, reportStolen, requestRiderCommand, riderCommand, RiderControlError, riderLive, riderSecurity, setAutoLock } from '@/lib/ops/rider-control';
+import { askForHelp, removeContact, riderEmergency, saveContact, sayImOk } from '@/lib/ops/emergency';
+import { payPlan, riderPlan } from '@/lib/ops/rider-plan';
+import { bookService, cancelService, riderService, saveCheck } from '@/lib/ops/service';
 import { startSwap, swapView, SwapError } from '@/lib/ops/swap-engine';
 import { getOpsSettings } from '@/lib/ops/settings';
 import { cancelDeletion, deletionStatus, requestDeletion } from '@/lib/account-deletion-requests';
@@ -62,11 +74,29 @@ export async function GET(req: NextRequest, ctx: Ctx) {
         return json(await riderStations(rider.bikeUnitId));
       }
       case 'swaps': {
-        const v = path[1] ? await swapView(path[1], rider.userId) : null;
+        if (!path[1]) return json(await riderSwaps(rider.userId));
+        const v = await swapView(path[1], rider.userId);
         return v ? json(v) : fail(404, 'Swap not found');
       }
-      case 'trips':
-        return json(await riderTrips(rider.userId, rider.bikeUnitId));
+      case 'trips': {
+        if (!path[1]) return json(await riderTrips(rider.userId, rider.bikeUnitId, req.nextUrl.searchParams.get('before')));
+        const t = await riderTrip(rider.userId, rider.bikeUnitId, path[1]);
+        return t ? json(t) : fail(404, 'Ride not found');
+      }
+      case 'live':
+        return json(await riderLive(rider.userId, rider.bikeUnitId));
+      case 'security':
+        return json(await riderSecurity(rider.userId, rider.bikeUnitId));
+      case 'commands': {
+        const c = path[1] ? await riderCommand(rider.userId, path[1]) : null;
+        return c ? json(c) : fail(404, 'Not found');
+      }
+      case 'service':
+        return json(await riderService(rider.userId, rider.bikeUnitId));
+      case 'plan':
+        return json(await riderPlan(rider.userId, rider.bikeUnitId));
+      case 'emergency':
+        return json(await riderEmergency(rider.userId));
       case 'alerts':
         return json(await riderAlerts(rider.userId));
       case 'account':
@@ -99,12 +129,13 @@ export async function POST(req: NextRequest, ctx: Ctx) {
   try {
     // ---- sign-in (no session yet) ----
     if (path[0] === 'auth' && path[1] === 'start') {
-      const chassis = String(b.chassis ?? '');
-      for (const id of [`rider-start-ip:${ip}`, `rider-start-chassis:${chassis.toUpperCase()}`]) {
+      const chassis = String(b.chassis ?? ''), phone = typeof b.phone === 'string' ? b.phone : null;
+      const who = phone != null ? `rider-start-phone:${phone.replace(/\D/g, '').slice(-10)}` : `rider-start-chassis:${chassis.toUpperCase()}`;
+      for (const id of [`rider-start-ip:${ip}`, who]) {
         const rl = await checkRateLimit(id, { maxRequests: 6, windowSeconds: 3600 });
         if (!rl.allowed) return rateLimitResponse(rl);
       }
-      return json(await startRiderSignIn(chassis));
+      return json(await (phone != null ? startRiderSignInByPhone(phone) : startRiderSignIn(chassis)));
     }
     if (path[0] === 'auth' && path[1] === 'verify') {
       const rl = await checkRateLimit(`rider-verify-ip:${ip}`, { maxRequests: 20, windowSeconds: 3600 });
@@ -132,6 +163,42 @@ export async function POST(req: NextRequest, ctx: Ctx) {
         idempotencyKey: key,
       });
       return json(v);
+    }
+    if (path[0] === 'commands' && !path[1]) {
+      const rl = await checkRateLimit(`rider-command:${rider.userId}`, { maxRequests: 40, windowSeconds: 600 });
+      if (!rl.allowed) return fail(429, 'That’s a lot of requests to the bike. Wait a few minutes, or call DandoEv.', 'rate_limited');
+      return json(await requestRiderCommand(rider.userId, rider.bikeUnitId, b));
+    }
+    if (path[0] === 'security') {
+      if (path[1] === 'auto-lock') await setAutoLock(rider.userId, rider.bikeUnitId, b.minutes);
+      else if (path[1] === 'stolen') await reportStolen(rider.userId, rider.bikeUnitId, b.note);
+      else if (path[1] === 'alarms' && path[3] === 'dismiss') await dismissAlarm(rider.userId, rider.bikeUnitId, path[2]);
+      else return fail(404, 'Not found');
+      return json(await riderSecurity(rider.userId, rider.bikeUnitId));
+    }
+    if (path[0] === 'service' && (path[1] === 'book' || path[1] === 'check')) {
+      const rl = await checkRateLimit(`rider-service:${rider.userId}`, { maxRequests: 20, windowSeconds: 3600 });
+      if (!rl.allowed) return fail(429, 'Please wait a little before trying again.', 'rate_limited');
+      await (path[1] === 'book' ? bookService : saveCheck)(rider.userId, rider.bikeUnitId, b);
+      return json(await riderService(rider.userId, rider.bikeUnitId));
+    }
+    if (path[0] === 'plan' && path[1] === 'pay') {
+      const rl = await checkRateLimit(`rider-plan-pay:${rider.userId}`, { maxRequests: 20, windowSeconds: 3600 });
+      if (!rl.allowed) return fail(429, 'Please wait a little before trying again.', 'rate_limited');
+      return json(await payPlan(rider.userId, rider.bikeUnitId, b));
+    }
+    if (path[0] === 'emergency') {
+      if (path[1] === 'safe') return json(await sayImOk(rider.userId));
+      if (path[1] === 'contact') {
+        const rl = await checkRateLimit(`rider-contact:${rider.userId}`, { maxRequests: 10, windowSeconds: 3600 });
+        if (!rl.allowed) return fail(429, 'Please wait a little before changing this again.', 'rate_limited');
+        await saveContact(rider.userId, b);
+        return json(await riderEmergency(rider.userId));
+      }
+      if (path[1]) return fail(404, 'Not found');
+      const rl = await checkRateLimit(`rider-emergency:${rider.userId}`, { maxRequests: 10, windowSeconds: 3600 });
+      if (!rl.allowed) return fail(429, 'We already have your request. Call 112 or DandoEv now.', 'rate_limited');
+      return json(await askForHelp(rider.userId, rider.bikeUnitId, b));
     }
     if (path[0] === 'alerts' && path[1] === 'read') {
       await markAlertsRead(rider.userId);
@@ -162,7 +229,7 @@ export async function POST(req: NextRequest, ctx: Ctx) {
     }
     return fail(404, 'Not found');
   } catch (e) {
-    if (e instanceof RiderAuthError || e instanceof SwapError) return fail(e.status, e.message, e.code);
+    if (e instanceof RiderAuthError || e instanceof SwapError || e instanceof RiderControlError) return fail(e.status, e.message, e.code);
     logger.error({ error: (e as Error).message, path }, 'Rider API POST failed');
     return fail(500, 'Something went wrong. Please try again.');
   }
@@ -178,8 +245,17 @@ export async function DELETE(req: NextRequest, ctx: Ctx) {
       if (!(await cancelDeletion(rider.userId, 'rider_app', { ip: getClientIp(req) }))) return fail(404, 'You have no pending deletion request.');
       return json({ message: 'Your deletion request has been cancelled.' });
     }
+    if (path[0] === 'emergency' && path[1] === 'contact') {
+      await removeContact(rider.userId);
+      return json(await riderEmergency(rider.userId));
+    }
+    if (path[0] === 'service' && path[1] === 'book') {
+      await cancelService(rider.userId, rider.bikeUnitId);
+      return json(await riderService(rider.userId, rider.bikeUnitId));
+    }
     return fail(404, 'Not found');
   } catch (e) {
+    if (e instanceof RiderControlError) return fail(e.status, e.message, e.code);
     logger.error({ error: (e as Error).message, path }, 'Rider API DELETE failed');
     return fail(500, 'Something went wrong. Please try again.');
   }

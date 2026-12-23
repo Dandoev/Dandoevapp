@@ -13,7 +13,7 @@ class PriceBand {
 }
 
 /// A swap cabinet as riders see it: location, hours and how many batteries are ready
-/// (BRD SWAP-02). Battery serials and health never reach the app (BAT-07).
+/// (BRD SWAP-02). Battery serials never reach the app (BAT-07).
 class Station {
   Station({
     required this.id,

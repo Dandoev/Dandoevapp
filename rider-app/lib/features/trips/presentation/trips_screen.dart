@@ -1,95 +1,29 @@
-import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
+import 'package:material_ui/material_ui.dart';
 
 import '../../../core/network/api_client.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/utils/format.dart';
+import '../../../core/widgets/app_button.dart';
 import '../../../core/widgets/cards.dart';
 import '../../../core/widgets/enter.dart';
+import '../data/trip_models.dart';
+import '../data/trip_providers.dart';
+import 'week_chart.dart';
 
-class Trip {
-  Trip.fromJson(Map<String, dynamic> j)
-      : from = j['from'] as String,
-        to = j['to'] as String,
-        startedAt = DateTime.parse(j['startedAt'] as String),
-        minutes = j['minutes'] as int,
-        km = (j['km'] as num).toDouble();
-  final String from, to;
-  final DateTime startedAt;
-  final int minutes;
-  final double km;
-}
-
-class TripSummary {
-  TripSummary.fromJson(Map<String, dynamic> j)
-      : km = (j['weekKm'] as num).toDouble(),
-        minutes = j['weekMinutes'] as int,
-        swaps = j['weekSwaps'] as int,
-        trips = (j['trips'] as List).map((t) => Trip.fromJson(t as Map<String, dynamic>)).toList();
-  final double km;
-  final int minutes, swaps;
-  final List<Trip> trips;
-}
-
-final tripsProvider = FutureProvider.autoDispose<TripSummary>((ref) async {
-  return TripSummary.fromJson(await ref.watch(apiClientProvider).get('/api/rider/trips'));
-});
-
-/// Screen 8: the rider's own trips only (BRD GPS-02).
+/// Screen 8: the rider's own trips only (BRD GPS-02): the week at a glance, then each ride.
 class TripsScreen extends ConsumerWidget {
   const TripsScreen({super.key});
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final c = context.colors;
     final t = ref.watch(tripsProvider);
     return Scaffold(
       appBar: AppBar(title: Text('Trips', style: AppText.title.copyWith(fontSize: 28)), centerTitle: false),
       body: switch (t) {
-        AsyncData(:final value) => RefreshIndicator(
-            onRefresh: () => ref.refresh(tripsProvider.future),
-            child: ListView(padding: const EdgeInsets.fromLTRB(20, 4, 20, 24), children: [
-              Enter(
-                child: Row(children: [
-                  _Tile('Distance', Fmt.km(value.km)),
-                  const SizedBox(width: 8),
-                  _Tile('Riding time', '${value.minutes ~/ 60}h ${value.minutes % 60}m'),
-                  const SizedBox(width: 8),
-                  _Tile('Swaps', '${value.swaps}'),
-                ]),
-              ),
-              const SizedBox(height: 6),
-              Text('This week', style: AppText.caption.copyWith(fontSize: 12, color: c.caption)),
-              const SizedBox(height: 16),
-              Enter(
-                order: 1,
-                child: InfoCard(
-                  padding: EdgeInsets.zero,
-                  child: Column(children: [
-                    for (final (i, trip) in value.trips.indexed)
-                      Container(
-                        padding: const EdgeInsets.all(16),
-                        decoration: BoxDecoration(border: i == 0 ? null : Border(top: BorderSide(color: c.lineSoft))),
-                        child: Row(children: [
-                          Expanded(
-                            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                              Text(Fmt.dayTime(trip.startedAt), style: AppText.row.copyWith(fontWeight: FontWeight.w600)),
-                              const SizedBox(height: 2),
-                              Text('${trip.from} → ${trip.to}', style: AppText.caption.copyWith(color: c.caption)),
-                            ]),
-                          ),
-                          Column(crossAxisAlignment: CrossAxisAlignment.end, children: [
-                            Text('${trip.km} km', style: AppText.row.copyWith(fontWeight: FontWeight.w600)),
-                            Text('${trip.minutes} min', style: AppText.caption.copyWith(color: c.caption)),
-                          ]),
-                        ]),
-                      ),
-                  ]),
-                ),
-              ),
-            ]),
-          ),
+        _ when t.hasValue => RefreshIndicator(onRefresh: () => ref.refresh(tripsProvider.future), child: _Body(t.requireValue)),
         AsyncError(:final error) => StateMessage(title: "Couldn't load your trips", body: error.toString(), onRetry: () => ref.invalidate(tripsProvider)),
         _ => const Center(child: CircularProgressIndicator()),
       },
@@ -97,18 +31,115 @@ class TripsScreen extends ConsumerWidget {
   }
 }
 
+class _Body extends ConsumerStatefulWidget {
+  const _Body(this.s);
+  final TripSummary s;
+  @override
+  ConsumerState<_Body> createState() => _BodyState();
+}
+
+class _BodyState extends ConsumerState<_Body> {
+  bool _loading = false;
+
+  Future<void> _more() async {
+    setState(() => _loading = true);
+    final messenger = ScaffoldMessenger.of(context);
+    try {
+      await ref.read(tripsProvider.notifier).loadMore();
+    } on ApiException catch (e) {
+      messenger.showSnackBar(SnackBar(content: Text(e.message)));
+    } finally {
+      if (mounted) setState(() => _loading = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.colors;
+    final s = widget.s;
+    return ListView(padding: const EdgeInsets.fromLTRB(20, 4, 20, 24), children: [
+      Text('Last 7 days', style: AppText.heading),
+      const SizedBox(height: 10),
+      if (s.days.isNotEmpty) ...[Enter(child: InfoCard(child: WeekChart(s.days))), const SizedBox(height: 8)],
+      Enter(
+        order: 1,
+        child: Row(children: [
+          _Tile('Distance', Fmt.km(s.km)),
+          const SizedBox(width: 8),
+          _Tile('Riding time', Fmt.duration(s.minutes)),
+          const SizedBox(width: 8),
+          _Tile('Swaps', '${s.swaps}', onTap: () => context.push('/swaps')),
+        ]),
+      ),
+      if ((s.co2Kg ?? 0) > 0) ...[
+        const SizedBox(height: 10),
+        Text('About ${s.co2Kg} kg of CO₂ saved against a petrol motorbike.', style: AppText.caption.copyWith(color: c.caption)),
+      ],
+      const SizedBox(height: 24),
+      Text('Rides', style: AppText.heading),
+      const SizedBox(height: 10),
+      if (s.trips.isEmpty)
+        const InfoCard(padding: EdgeInsets.zero, child: IconRow(icon: Icons.route_rounded, title: 'No rides yet', subtitle: 'Each ride shows here once you have parked.'))
+      else
+        Enter(
+          order: 2,
+          child: InfoCard(
+            padding: EdgeInsets.zero,
+            child: Column(children: [for (final (i, t) in s.trips.indexed) _TripRow(t, first: i == 0)]),
+          ),
+        ),
+      if (s.more) ...[const SizedBox(height: 12), AppButton('Show older rides', kind: AppButtonKind.secondary, loading: _loading, onPressed: _more)],
+    ]);
+  }
+}
+
+class _TripRow extends StatelessWidget {
+  const _TripRow(this.t, {required this.first});
+  final Trip t;
+  final bool first;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.colors;
+    return InkWell(
+      onTap: t.id == null ? null : () => context.push('/trips/${t.id}'),
+      child: Container(
+        padding: const EdgeInsets.all(16),
+        decoration: BoxDecoration(border: first ? null : Border(top: BorderSide(color: c.lineSoft))),
+        child: Row(children: [
+          Expanded(
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Text(Fmt.dayTime(t.startedAt), style: AppText.row.copyWith(fontWeight: FontWeight.w600)),
+              const SizedBox(height: 2),
+              Text('${t.from} to ${t.to}', style: AppText.caption.copyWith(color: c.caption)),
+            ]),
+          ),
+          const SizedBox(width: 12),
+          Column(crossAxisAlignment: CrossAxisAlignment.end, children: [
+            Text('${t.km} km', style: AppText.row.copyWith(fontWeight: FontWeight.w600)),
+            Text(Fmt.duration(t.minutes), style: AppText.caption.copyWith(color: c.caption)),
+          ]),
+          if (t.id != null) Icon(Icons.chevron_right_rounded, color: c.caption),
+        ]),
+      ),
+    );
+  }
+}
+
 class _Tile extends StatelessWidget {
-  const _Tile(this.label, this.value);
+  const _Tile(this.label, this.value, {this.onTap});
   final String label, value;
+  final VoidCallback? onTap;
   @override
   Widget build(BuildContext context) => Expanded(
         child: InfoCard(
+          onTap: onTap,
           padding: const EdgeInsets.all(14),
           radius: 16,
           child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
             Text(label, style: AppText.caption.copyWith(fontSize: 12, color: context.colors.caption)),
             const SizedBox(height: 4),
-            Text(value, style: AppText.number.copyWith(fontSize: 20)),
+            FittedBox(fit: BoxFit.scaleDown, child: Text(value, maxLines: 1, style: AppText.number.copyWith(fontSize: 18))),
           ]),
         ),
       );

@@ -226,6 +226,39 @@ export async function brandedPhoto(bikeId: string, index: number): Promise<{ bod
   }
 }
 
+/** Cuts off the empty space around the bike, so it fills the space it's shown in. */
+export async function trimPhoto(input: Buffer): Promise<{ body: Buffer; type: string }> {
+  const { default: sharp } = await import('sharp');
+  const { data, info } = await sharp(input).rotate().resize({ width: MAX_WIDTH, withoutEnlargement: true }).trim({ threshold: 20 }).toBuffer({ resolveWithObject: true });
+  return info.channels === 4
+    ? { body: await sharp(data).png({ compressionLevel: 9 }).toBuffer(), type: 'image/png' }
+    : { body: await sharp(data).jpeg({ quality: 86, mozjpeg: true }).toBuffer(), type: 'image/jpeg' };
+}
+
+/** Photo n of a bike as the shop shows it (badge included), without the empty space around it. */
+export async function trimmedPhoto(bikeId: string, index: number): Promise<{ body: Buffer; type: string } | { redirect: string } | null> {
+  const photo = await brandedPhoto(bikeId, index);
+  if (!photo) return null;
+  const key = `${bikeId}:${index}:trim:${shortHash('redirect' in photo ? photo.redirect : photo.body.toString('base64'))}`;
+  const hit = cache.get(key);
+  if (hit) return hit;
+  try {
+    const made = await trimPhoto('redirect' in photo ? await loadSource(photo.redirect) : photo.body);
+    if (cache.size >= CACHE_SIZE) cache.delete(cache.keys().next().value!);
+    cache.set(key, made);
+    return made;
+  } catch (error) {
+    logger.warn({ error: (error as Error).message, bikeId, index }, 'Bike photo could not be trimmed; sending it as it is');
+    return photo;
+  }
+}
+
+/** The rider app's address for a bike's first photo; `v` changes with the photo or its badge. */
+export async function riderPhotoPath(bike: { id: string; images: string[] }): Promise<string | null> {
+  const [b] = await brandBikes([{ id: bike.id, images: bike.images.slice(0, 1) }]);
+  return b?.images[0] ? `/api/bikes/${bike.id}/photo/0?trim=1&v=${shortHash(b.images[0])}` : null;
+}
+
 /** The app's welcome-screen photo: the chosen bike's first photo (stamped), or the newest bike's. */
 export async function welcomePhotoPath(): Promise<string | null> {
   const s = await getBadgeSettings();

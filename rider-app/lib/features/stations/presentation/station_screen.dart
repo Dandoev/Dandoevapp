@@ -4,12 +4,14 @@ import 'package:go_router/go_router.dart';
 
 import '../../../core/theme/app_colors.dart';
 import '../../../core/theme/app_theme.dart';
+import '../../../core/utils/directions.dart';
 import '../../../core/utils/format.dart';
 import '../../../core/widgets/app_button.dart';
 import '../../../core/widgets/cards.dart';
 import '../../../core/widgets/door_grid.dart';
 import '../../../core/widgets/enter.dart';
 import '../../../core/widgets/status_chip.dart';
+import '../../wallet/data/wallet_api.dart';
 import '../application/station_providers.dart';
 import '../data/station_models.dart';
 
@@ -53,19 +55,22 @@ class _Body extends StatelessWidget {
               StatusChip(s.open ? s.hours : 'Closed now · ${s.hours}', tone: s.open ? ChipTone.good : ChipTone.neutral, dot: true),
               StatusChip('Updated ${Fmt.ago(s.updatedAt)}'),
             ]),
-            const SizedBox(height: 20),
+            const SizedBox(height: 14),
+            AppButton('Directions', kind: AppButtonKind.secondary, icon: Icons.directions_rounded, onPressed: () => openDirections(context, s.lat, s.lng)),
+            const SizedBox(height: 14),
             Enter(
               order: 1,
               child: InfoCard(
                 radius: AppRadius.hero,
                 child: Row(children: [
-                  Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  Expanded(flex: 2, child: FittedBox(fit: BoxFit.scaleDown, alignment: Alignment.centerLeft, child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                     Text('Ready to swap', style: AppText.caption.copyWith(color: c.caption)),
                     Text('${s.ready}', style: AppText.figure.copyWith(fontSize: 64, color: c.brandOnSurface)),
                     Text('of ${s.doors} doors', style: AppText.caption.copyWith(color: c.caption)),
-                  ]),
+                  ]))),
                   const SizedBox(width: 20),
                   Expanded(
+                    flex: 3,
                     child: Container(
                       padding: const EdgeInsets.all(8),
                       decoration: BoxDecoration(color: c.stone, borderRadius: BorderRadius.circular(14)),
@@ -85,6 +90,7 @@ class _Body extends StatelessWidget {
             if (s.prices.isNotEmpty) ...[
               const SizedBox(height: 20),
               Enter(order: 2, child: _PriceCard(s)),
+              _TopUpHint(s.yourPrice),
             ],
           ]),
         ),
@@ -105,6 +111,34 @@ class _Body extends StatelessWidget {
           ]),
         ),
       ]),
+    );
+  }
+}
+
+/// The wallet can't cover this swap: add the difference by card or bank transfer first.
+class _TopUpHint extends ConsumerWidget {
+  const _TopUpHint(this.price);
+  final int? price;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final c = context.colors;
+    final w = ref.watch(walletSummaryProvider).value;
+    final short = w == null || price == null ? 0 : (price! - w.balance).ceil();
+    if (short <= 0) return const SizedBox.shrink();
+    return Padding(
+      padding: const EdgeInsets.only(top: 12),
+      child: InfoCard(
+        padding: EdgeInsets.zero,
+        child: IconRow(
+          icon: Icons.account_balance_wallet_outlined,
+          tileColor: c.warnTint,
+          iconColor: c.warn,
+          title: 'Add ${Fmt.naira(short)} for this swap',
+          subtitle: 'By card or bank transfer',
+          onTap: () => context.push('/wallet/top-up?amount=${short < 100 ? 100 : short}'),
+        ),
+      ),
     );
   }
 }

@@ -2,6 +2,8 @@
 // Rider app sign-in (BRD REG-01–05): chassis number → 6-digit code by SMS to the
 // phone DandoEv already holds → a session bound to that rider and bike.
 //
+// - Or the phone number on the account instead of the chassis number: the code goes to that
+//   phone, and opens the bike the rider got most recently.
 // - Unknown, unassigned, retired or mismatched chassis numbers get one generic
 //   answer, so nobody learns whose bike a chassis belongs to.
 // - One active phone per rider: a new sign-in ends the old session.
@@ -13,6 +15,7 @@ import prisma from '../prisma';
 import { sendSms } from '../termii';
 import logger from '../logger';
 import { currentRiderOf, loanByChassis, normalizeChassis, sha256 } from './common';
+import { normalizeNigerianPhone } from '../phone-verification';
 
 /**
  * The allocated bike unit for a chassis number. Bikes handed over on a loan often aren't
@@ -64,21 +67,52 @@ export async function startRiderSignIn(chassisRaw: string) {
     throw new RiderAuthError('There is no phone number on your DandoEv account. Call DandoEv to add one.', 409, 'no_phone');
   }
 
+  return sendCode(user.id, user.phone, unit.id);
+}
+
+/** The bike unit a customer rides now: their newest receipt or loan that still stands. */
+async function currentBikeOf(userId: string): Promise<string | null> {
+  const receipts = await prisma.receipt.findMany({ where: { userId, status: 'issued' }, orderBy: { issuedAt: 'desc' }, select: { bikeUnitId: true }, take: 10 });
+  for (const r of receipts) {
+    if ((await currentRiderOf(r.bikeUnitId))?.userId === userId) return r.bikeUnitId;
+  }
+  const loans = await prisma.loan.findMany({ where: { userId, status: { in: ['approved', 'active', 'completed'] }, chassisNumber: { not: null } }, orderBy: { createdAt: 'desc' }, select: { chassisNumber: true }, take: 10 });
+  for (const l of loans) {
+    const unit = await bikeUnitForSignIn(normalizeChassis(l.chassisNumber!));
+    if (unit && (await currentRiderOf(unit.id))?.userId === userId) return unit.id;
+  }
+  return null;
+}
+
+/**
+ * Step 1 with a phone number. The answer is the same whether or not the number is a rider's,
+ * so nobody can find out who rides for DandoEv by trying numbers.
+ */
+export async function startRiderSignInByPhone(phoneRaw: string) {
+  const phone = normalizeNigerianPhone(phoneRaw);
+  if (!phone) throw new RiderAuthError('Enter a Nigerian mobile number, like 0803 000 0000.', 400, 'bad_phone');
+  const user = await prisma.user.findFirst({ where: { phone: { in: [phone, phone.slice(1), `0${phone.slice(4)}`] } }, select: { id: true, phone: true } });
+  const unitId = user ? await currentBikeOf(user.id) : null;
+  if (!user?.phone || !unitId) return { requestId: crypto.randomUUID(), maskedPhone: mask(phone) };
+  return sendCode(user.id, user.phone, unitId);
+}
+
+async function sendCode(userId: string, phone: string, bikeUnitId: string) {
   const code = String(crypto.randomInt(0, 1_000_000)).padStart(6, '0');
   const otp = await prisma.opsRiderOtp.create({
-    data: { userId: user.id, bikeUnitId: unit.id, codeHash: sha256(`${code}:${user.id}`), expiresAt: new Date(Date.now() + CODE_TTL_MS) },
+    data: { userId, bikeUnitId, codeHash: sha256(`${code}:${userId}`), expiresAt: new Date(Date.now() + CODE_TTL_MS) },
   });
 
   const devCode = process.env.NODE_ENV !== 'production' ? process.env.RIDER_OTP_DEV_CODE : undefined;
   if (!devCode) {
     try {
-      await sendSms(user.phone, `Your DandoEv Rider code is ${code}. It expires in 10 minutes. Don't share it.`, 'otp');
+      await sendSms(phone, `Your DandoEv Rider code is ${code}. It expires in 10 minutes. Don't share it.`, 'otp');
     } catch (e) {
       logger.error({ error: (e as Error).message }, 'Rider sign-in SMS failed');
       throw new RiderAuthError("We couldn't send the code just now. Try again in a minute.", 502, 'sms_failed');
     }
   }
-  return { requestId: otp.id, maskedPhone: mask(user.phone) };
+  return { requestId: otp.id, maskedPhone: mask(phone) };
 }
 
 /** Step 2: check the code, open a session, end any older one. */
@@ -105,7 +139,7 @@ export async function verifyRiderSignIn(requestId: string, code: string) {
     prisma.opsRiderOtp.update({ where: { id: otp.id }, data: { usedAt: new Date() } }),
     prisma.opsRiderSession.updateMany({ where: { userId: otp.userId, revokedAt: null }, data: { revokedAt: new Date() } }),
     prisma.opsRiderSession.create({ data: { userId: otp.userId, bikeUnitId: otp.bikeUnitId, tokenHash: sha256(token) } }),
-    prisma.auditLog.create({ data: { userId: otp.userId, action: 'rider_app_sign_in', resource: 'bike_unit', resourceId: otp.bikeUnitId, details: 'Signed in to DandoEv Rider with chassis number + SMS code' } }),
+    prisma.auditLog.create({ data: { userId: otp.userId, action: 'rider_app_sign_in', resource: 'bike_unit', resourceId: otp.bikeUnitId, details: 'Signed in to DandoEv Rider with an SMS code' } }),
   ]);
   return { token, userId: otp.userId, bikeUnitId: otp.bikeUnitId };
 }

@@ -16,6 +16,9 @@ import '../../features/profile/presentation/delete_account_screen.dart';
 import '../../features/stations/presentation/station_screen.dart';
 import '../../features/swap/presentation/swap_screen.dart';
 import '../../features/trips/presentation/trips_screen.dart';
+import '../../features/wallet/presentation/top_up_screen.dart';
+import '../../features/wallet/presentation/wallet_screen.dart';
+import '../../features/wallet/presentation/withdraw_screen.dart';
 
 /// Re-runs the router's redirect whenever the sign-in state changes.
 class _AuthListenable extends ChangeNotifier {
@@ -71,6 +74,9 @@ final routerProvider = Provider<GoRouter>((ref) {
       GoRoute(path: '/report', builder: (_, _) => const ReportScreen()),
       GoRoute(path: '/account', builder: (_, _) => const AccountScreen()),
       GoRoute(path: '/account/delete', builder: (_, _) => const DeleteAccountScreen()),
+      GoRoute(path: '/wallet', builder: (_, _) => const WalletScreen()),
+      GoRoute(path: '/wallet/top-up', builder: (_, _) => const TopUpScreen()),
+      GoRoute(path: '/wallet/withdraw', builder: (_, _) => const WithdrawScreen()),
     ],
   );
 });

@@ -27,11 +27,16 @@ class AccountScreen extends ConsumerWidget {
           InfoCard(
             padding: const EdgeInsets.fromLTRB(18, 4, 18, 4),
             child: Column(children: [
-              KeyValueRow('Bike', 'DandoEv ${bike.model}', first: true),
+              KeyValueRow('Bike', bike.displayName, first: true),
               KeyValueRow('Chassis', bike.chassis),
               KeyValueRow('Rider', bike.riderFirstName),
             ]),
           ),
+        const SizedBox(height: 16),
+        InfoCard(
+          padding: EdgeInsets.zero,
+          child: IconRow(icon: Icons.account_balance_wallet_rounded, title: 'Wallet', subtitle: 'Add money, withdraw and see your activity', onTap: () => context.push('/wallet')),
+        ),
         const SizedBox(height: 16),
         InfoCard(
           padding: EdgeInsets.zero,

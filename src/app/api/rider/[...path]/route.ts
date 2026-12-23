@@ -13,6 +13,7 @@
 //   POST /hazards         { type, lat, lng, note, hasPhoto }
 //   POST /push-token      { token, platform: fcm | apns | apns-sandbox }  (this phone's push token)
 //   GET|POST|DELETE /account/deletion-request   (same queue as the DandoEv app: Admin → Account Deletions)
+//   /wallet/* and /banks: the rider's DandoEv wallet (fund, withdraw, history); see lib/ops/rider-wallet.ts
 //
 // Riders get read-only views and swaps. No endpoint here can lock, unlock or
 // configure a bike (BRD BIKE-02), or reveal battery serials or custody (BAT-07).
@@ -27,6 +28,7 @@ import { startSwap, swapView, SwapError } from '@/lib/ops/swap-engine';
 import { getOpsSettings } from '@/lib/ops/settings';
 import { cancelDeletion, deletionStatus, requestDeletion } from '@/lib/account-deletion-requests';
 import { saveRiderPushToken } from '@/lib/ops/rider-push';
+import { riderWallet } from '@/lib/ops/rider-wallet';
 
 type Ctx = { params: Promise<{ path: string[] }> };
 
@@ -47,6 +49,8 @@ export async function GET(req: NextRequest, ctx: Ctx) {
   const rider = await riderFromToken(req.headers.get('authorization'));
   if (!rider) return fail(401, 'Please sign in again.', 'unauthorised');
   try {
+    const wallet = await riderWallet(req, 'GET', path, rider.userId);
+    if (wallet) return wallet;
     switch (path[0]) {
       case 'bike':
         return json(await riderBike(rider.userId, rider.bikeUnitId));
@@ -78,6 +82,17 @@ export async function GET(req: NextRequest, ctx: Ctx) {
 
 export async function POST(req: NextRequest, ctx: Ctx) {
   const path = (await ctx.params).path;
+  // Wallet: the DandoEv app's own handlers, which read the body themselves.
+  if (path[0] === 'wallet' || path[0] === 'banks') {
+    const rider = await riderFromToken(req.headers.get('authorization'));
+    if (!rider) return fail(401, 'Please sign in again.', 'unauthorised');
+    try {
+      return (await riderWallet(req, 'POST', path, rider.userId)) ?? fail(404, 'Not found');
+    } catch (e) {
+      logger.error({ error: (e as Error).message, path }, 'Rider wallet POST failed');
+      return fail(500, 'Something went wrong. Please try again.');
+    }
+  }
   const b = await body(req);
   const ip = getClientIp(req);
 

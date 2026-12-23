@@ -68,7 +68,7 @@ class LinkedScreen extends ConsumerWidget {
                                     Column(
                                       crossAxisAlignment: CrossAxisAlignment.start,
                                       children: [
-                                        Text('My DandoEv', style: AppText.caption.copyWith(color: c.caption)),
+                                        Text('Your bike', style: AppText.caption.copyWith(color: c.caption)),
                                         Text(bike.model, style: AppText.heading.copyWith(fontSize: 20)),
                                       ],
                                     ),

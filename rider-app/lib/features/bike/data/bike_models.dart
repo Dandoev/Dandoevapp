@@ -63,6 +63,9 @@ class BikeStatus {
   }
 
   final String model, chassis, riderFirstName;
+
+  /// "DandoEv X2", without doubling the brand when the model name already has it.
+  String get displayName => model.toLowerCase().startsWith('dandoev') ? model : 'DandoEv $model';
   final Connection connection;
   final DateTime lastSeenAt;
   final int? chargePercent;

@@ -15,10 +15,21 @@ import 'package:dio/dio.dart';
 ///   POST /api/rider/hazards       { type, lat, lng, note }  → { id, status: "in_review" }
 ///   POST /api/rider/push-token     { token, platform: fcm | apns | apns-sandbox } → { ok }
 ///   GET|POST|DELETE /api/rider/account/deletion-request  { reason? } → { request, reviewDays, blockers }
+///   GET  /api/rider/wallet                                  → { success, data: { balance, bonus, withdrawable, heldForPlan, note } }
+///   GET  /api/rider/wallet/transactions                     → { success, data: { items: [{ id, kind, title, subtitle, amount, status, date }] } }
+///   GET  /api/rider/wallet/funding-account                  → { success, data: { available, bankName, accountNumber, accountName } }
+///   GET  /api/rider/wallet/fee?kind&amount                  → { success, data: { charge, ranges? } }
+///   POST /api/rider/wallet/sync                             → { success, data: { credited } }
+///   POST /api/rider/wallet/top-up  { amount }               → { success, data: { authorizationUrl, reference, fee, total } }
+///   GET  /api/rider/wallet/top-up?reference=                → { success, data: { status } }
+///   GET  /api/rider/wallet/withdraw                         → { success, data: { available, bonus, min, savedBank, blocked } }
+///   POST /api/rider/wallet/withdraw { amount, bankCode?, accountNumber? } → { success, message }
+///   GET  /api/rider/banks (?accountNumber&bankCode)         → { success, data: [banks] | { accountName } }
 ///   GET  /api/support-contact     (public, no sign-in)      → { success, data: { phone, whatsapp, email, hours } }
 class MockBackend extends Interceptor {
   final _swapsStartedAt = <String, DateTime>{};
   DateTime? _deletionRequestedAt;
+  num _walletBalance = 12500;
 
   Map<String, dynamic>? _deletion(DateTime now) => _deletionRequestedAt == null
       ? null
@@ -84,6 +95,43 @@ class MockBackend extends Interceptor {
     // Public: set in Admin → Loan Settings → Support contact.
     if (p == '/api/support-contact') {
       return h.resolve(ok({'success': true, 'data': {'phone': '+234 800 326 3638', 'whatsapp': '', 'email': 'support@dandoev.com', 'hours': 'Every day, 7am – 9pm'}}));
+    }
+    if (p.startsWith('/api/rider/wallet') || p == '/api/rider/banks') {
+      final q = o.queryParameters;
+      Response<Map<String, dynamic>> data(Object d) => ok({'success': true, 'data': d});
+      switch ((p, o.method)) {
+        case ('/api/rider/wallet', _):
+          return h.resolve(data({'balance': _walletBalance, 'bonus': 0, 'withdrawable': _walletBalance, 'currency': 'NGN', 'heldForPlan': false, 'note': null}));
+        case ('/api/rider/wallet/transactions', _):
+          return h.resolve(data({'items': [
+            {'id': 't1', 'kind': 'topup', 'title': 'Wallet top‑up', 'subtitle': 'Bank transfer', 'amount': 10000, 'status': 'success', 'date': now.subtract(const Duration(hours: 5)).toIso8601String()},
+            {'id': 't2', 'kind': 'repayment', 'title': 'Repayment', 'subtitle': 'Week 6 of 52', 'amount': -7500, 'status': 'success', 'date': now.subtract(const Duration(days: 2)).toIso8601String()},
+            {'id': 't3', 'kind': 'withdrawal', 'title': 'Withdrawal', 'subtitle': 'To your bank', 'amount': -2000, 'status': 'pending', 'date': now.subtract(const Duration(days: 4)).toIso8601String()},
+          ]}));
+        case ('/api/rider/wallet/funding-account', _):
+          return h.resolve(data({'available': true, 'bankName': 'Wema Bank', 'accountNumber': '7012345678', 'accountName': 'DandoEv / Chinedu Okafor'}));
+        case ('/api/rider/wallet/fee', _):
+          final amount = num.tryParse('${q['amount']}') ?? 0;
+          final charge = switch (q['kind']) { 'card' => (amount * 0.015).ceil(), 'payout' => amount <= 5000 ? 10 : 25, _ => amount <= 5000 ? 50 : 100 };
+          return h.resolve(data({'charge': charge, 'ranges': [{'from': 1, 'upTo': 5000, 'charge': 50}, {'from': 5001, 'upTo': null, 'charge': 100}]}));
+        case ('/api/rider/wallet/sync', _):
+          return h.resolve(data({'credited': 0}));
+        case ('/api/rider/wallet/top-up', 'POST'):
+          final amount = num.tryParse('${body['amount']}') ?? 0;
+          final fee = (amount * 0.015).ceil();
+          return h.resolve(data({'authorizationUrl': 'https://checkout.paystack.com/mock', 'reference': 'mock_ref', 'walletAmount': amount, 'fee': fee, 'total': amount + fee}));
+        case ('/api/rider/wallet/top-up', _):
+          return h.resolve(data({'status': 'success', 'reference': q['reference']}));
+        case ('/api/rider/wallet/withdraw', 'POST'):
+          final amount = num.tryParse('${body['amount']}') ?? 0;
+          _walletBalance -= amount;
+          return h.resolve(ok({'success': true, 'message': '₦${amount.toStringAsFixed(0)} is on its way to GTBank.'}));
+        case ('/api/rider/wallet/withdraw', _):
+          return h.resolve(data({'available': _walletBalance, 'bonus': 0, 'min': 100, 'fee': 25, 'savedBank': {'bankName': 'GTBank', 'accountLast4': '4821', 'accountName': 'CHINEDU OKAFOR'}, 'blocked': null}));
+        case ('/api/rider/banks', _):
+          if (q['accountNumber'] != null) return h.resolve(data({'accountName': 'CHINEDU OKAFOR', 'accountNumber': q['accountNumber']}));
+          return h.resolve(data([{'name': 'Access Bank', 'code': '044'}, {'name': 'GTBank', 'code': '058'}, {'name': 'Opay', 'code': '999992'}, {'name': 'Zenith Bank', 'code': '057'}]));
+      }
     }
     if (p == '/api/rider/hazards') return h.resolve(ok({'id': 'RPT-${now.millisecondsSinceEpoch % 10000}', 'status': 'in_review'}));
 

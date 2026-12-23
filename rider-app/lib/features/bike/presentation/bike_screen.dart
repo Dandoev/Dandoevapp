@@ -8,6 +8,7 @@ import '../../../core/utils/format.dart';
 import '../../../core/widgets/battery_meter.dart';
 import '../../../core/widgets/cards.dart';
 import '../../../core/widgets/enter.dart';
+import '../../wallet/data/wallet_api.dart';
 import '../application/bike_providers.dart';
 import '../data/bike_models.dart';
 
@@ -60,7 +61,11 @@ class _Body extends StatelessWidget {
             child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
               Text(_greeting(b.riderFirstName), style: AppText.caption.copyWith(fontSize: 14, color: c.caption)),
               const SizedBox(height: 2),
-              Text('My DandoEv ${b.model}', style: AppText.title.copyWith(fontSize: 26)),
+              // Catalogue names already start with the brand ("DandoEv X2"): don't say it twice.
+              Text(
+                'My ${b.displayName}',
+                style: AppText.title.copyWith(fontSize: 26),
+              ),
             ]),
           ),
           IconButton.outlined(
@@ -176,6 +181,8 @@ class _Body extends StatelessWidget {
           ]),
         ),
       ),
+      const SizedBox(height: 16),
+      const Enter(order: 3, child: _WalletRow()),
     ]);
   }
 
@@ -198,4 +205,23 @@ class _Stat extends StatelessWidget {
           Text(value, style: AppText.row.copyWith(fontWeight: FontWeight.w600)),
         ]),
       );
+}
+
+/// The DandoEv wallet balance, opening the wallet. Shows the row even if the balance can't load.
+class _WalletRow extends ConsumerWidget {
+  const _WalletRow();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final w = ref.watch(walletSummaryProvider).value;
+    return InfoCard(
+      padding: EdgeInsets.zero,
+      child: IconRow(
+        icon: Icons.account_balance_wallet_rounded,
+        title: w == null ? 'Wallet' : 'Wallet · ${Fmt.naira(w.balance)}',
+        subtitle: 'Add money, withdraw and see your activity',
+        onTap: () => context.push('/wallet'),
+      ),
+    );
+  }
 }

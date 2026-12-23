@@ -143,6 +143,7 @@ void main() {
       String? route,
       bool signedIn = true,
       bool dark = false,
+      int? introPage, // 0–3: the first-run walkthrough instead of sign-in
       Future<void> Function(ProviderContainer c)? before,
       Future<void> Function(ProviderContainer c)? after,
     }) async {
@@ -150,7 +151,7 @@ void main() {
       tester.view.physicalSize = d.size * d.ratio;
       tester.view.devicePixelRatio = d.ratio;
       tester.platformDispatcher.platformBrightnessTestValue = dark ? Brightness.dark : Brightness.light;
-      SharedPreferences.setMockInitialValues({});
+      SharedPreferences.setMockInitialValues(introPage == null ? {'intro_seen': true} : {});
       final prefs = await SharedPreferences.getInstance();
       final session = MemorySession(signedIn ? 'sample-token' : null);
       final c = ProviderContainer(overrides: [
@@ -165,6 +166,12 @@ void main() {
       ));
       for (var i = 0; i < 6; i++) {
         await tester.pump(const Duration(milliseconds: 300));
+      }
+      for (var i = 0; i < (introPage ?? 0); i++) {
+        await tester.tap(find.text('Next'));
+        for (var j = 0; j < 3; j++) {
+          await tester.pump(const Duration(milliseconds: 300));
+        }
       }
       if (route != null) {
         c.read(routerProvider).go(route);
@@ -223,6 +230,9 @@ void main() {
       testWidgets('13 station dark', (t) => shot(t, '13-station-dark', route: '/station/yaba', dark: true));
       testWidgets('14 sign in dark', (t) => shot(t, '14-sign-in-dark', signedIn: false, dark: true));
       testWidgets('15 delete account', (t) => shot(t, '15-delete-account', route: '/account/delete'));
+      for (var p = 0; p < 4; p++) {
+        testWidgets('00 walkthrough ${p + 1}', (t) => shot(t, '00-walkthrough-${p + 1}', signedIn: false, introPage: p));
+      }
     });
   }
 }

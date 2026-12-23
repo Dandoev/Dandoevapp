@@ -9,6 +9,7 @@ import '../../features/auth/presentation/sign_in_screen.dart';
 import '../../features/auth/presentation/verify_screen.dart';
 import '../../features/bike/presentation/bike_screen.dart';
 import '../../features/hazards/presentation/report_screen.dart';
+import '../../features/intro/intro_screen.dart';
 import '../../features/map/presentation/map_screen.dart';
 import '../../features/profile/presentation/account_screen.dart';
 import '../../features/profile/presentation/delete_account_screen.dart';
@@ -20,6 +21,7 @@ import '../../features/trips/presentation/trips_screen.dart';
 class _AuthListenable extends ChangeNotifier {
   _AuthListenable(Ref ref) {
     ref.listen(authProvider, (_, _) => notifyListeners());
+    ref.listen(introSeenProvider, (_, _) => notifyListeners());
   }
 }
 
@@ -27,7 +29,7 @@ final routerProvider = Provider<GoRouter>((ref) {
   final refresh = _AuthListenable(ref);
   ref.onDispose(refresh.dispose);
 
-  const outside = {'/splash', '/signin', '/verify'};
+  const outside = {'/splash', '/intro', '/signin', '/verify'};
 
   return GoRouter(
     initialLocation: '/splash',
@@ -39,7 +41,9 @@ final routerProvider = Provider<GoRouter>((ref) {
         case AuthStatus.restoring:
           return at == '/splash' ? null : '/splash';
         case AuthStatus.signedOut:
-          return at == '/signin' ? null : '/signin';
+          // First run on this phone: the walkthrough, then sign-in.
+          final next = ref.read(introSeenProvider) ? '/signin' : '/intro';
+          return at == next ? null : next;
         case AuthStatus.codeSent:
           return at == '/verify' ? null : '/verify';
         case AuthStatus.signedIn:
@@ -49,6 +53,7 @@ final routerProvider = Provider<GoRouter>((ref) {
     },
     routes: [
       GoRoute(path: '/splash', builder: (_, _) => const _Splash()),
+      GoRoute(path: '/intro', builder: (_, _) => const IntroScreen()),
       GoRoute(path: '/signin', builder: (_, _) => const SignInScreen()),
       GoRoute(path: '/verify', builder: (_, _) => const VerifyScreen()),
       GoRoute(path: '/linked', builder: (_, _) => const LinkedScreen()),

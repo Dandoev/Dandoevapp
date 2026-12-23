@@ -12,7 +12,28 @@ import crypto from 'crypto';
 import prisma from '../prisma';
 import { sendSms } from '../termii';
 import logger from '../logger';
-import { currentRiderOf, sha256 } from './common';
+import { currentRiderOf, loanByChassis, normalizeChassis, sha256 } from './common';
+
+/**
+ * The allocated bike unit for a chassis number. Bikes handed over on a loan often aren't
+ * in the stock register yet (staff type the chassis on the loan), so when an approved,
+ * active or completed loan has this chassis, the unit is added (or marked allocated) here.
+ */
+async function bikeUnitForSignIn(chassis: string) {
+  const unit = await prisma.bikeUnit.findUnique({ where: { chassisNumber: chassis }, select: { id: true, status: true } });
+  if (unit?.status === 'allocated') return unit;
+  if (unit && unit.status !== 'in_stock') return null; // repossessed or retired
+  const loan = await loanByChassis(chassis);
+  if (!loan) return null;
+  const note = `Allocated to application ${loan.id.slice(0, 8)} (rider app sign-in)`;
+  if (unit) return prisma.bikeUnit.update({ where: { id: unit.id }, data: { status: 'allocated', notes: note }, select: { id: true, status: true } });
+  return prisma.bikeUnit.upsert({
+    where: { chassisNumber: chassis },
+    create: { bikeId: loan.bikeId, chassisNumber: chassis, status: 'allocated', notes: note, createdBy: 'rider-app' },
+    update: {},
+    select: { id: true, status: true },
+  });
+}
 
 export class RiderAuthError extends Error {
   constructor(message: string, public status: number, public code: string) {
@@ -31,11 +52,11 @@ const mask = (phone: string) => {
 
 /** Step 1: find the bike and its rider, text them a code. */
 export async function startRiderSignIn(chassisRaw: string) {
-  const chassis = chassisRaw.trim().toUpperCase().replace(/[^A-Z0-9]/g, '');
+  const chassis = normalizeChassis(chassisRaw);
   if (chassis.length < 6) throw new RiderAuthError(NOT_FOUND, 404, 'unknown_chassis');
 
-  const unit = await prisma.bikeUnit.findUnique({ where: { chassisNumber: chassis }, select: { id: true, status: true } });
-  if (!unit || unit.status !== 'allocated') throw new RiderAuthError(NOT_FOUND, 404, 'unknown_chassis');
+  const unit = await bikeUnitForSignIn(chassis);
+  if (!unit) throw new RiderAuthError(NOT_FOUND, 404, 'unknown_chassis');
   const rider = await currentRiderOf(unit.id);
   if (!rider) throw new RiderAuthError(NOT_FOUND, 404, 'unknown_chassis');
   const user = await prisma.user.findUnique({ where: { id: rider.userId }, select: { id: true, phone: true } });

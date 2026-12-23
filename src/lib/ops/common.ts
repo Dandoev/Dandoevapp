@@ -37,9 +37,36 @@ export function connectionOf(lastSeenAt: Date | null | undefined, now = Date.now
 
 export const MODE_NAMES: Record<number, string> = { 1: 'Low', 2: 'Medium', 3: 'High', 4: 'Medium-high', 5: 'Super high', 255: 'Gear 0' };
 
+/** Loans whose rider has (or is about to get) the bike. Rejected and defaulted ones don't count. */
+const RIDING_LOAN_STATUSES = ['approved', 'active', 'completed'] as const;
+
+/** "lgx-ch4 cd0…" → "LGXCH4CD0…": how chassis numbers are compared everywhere. */
+export const normalizeChassis = (raw: string) => raw.trim().toUpperCase().replace(/[^A-Z0-9]/g, '');
+
+/**
+ * The newest approved / active / completed loan with this chassis number, as staff typed it
+ * at approval or handover. Compared ignoring case, spaces and dashes.
+ */
+export async function loanByChassis(chassisRaw: string) {
+  const chassis = normalizeChassis(chassisRaw);
+  if (!chassis) return null;
+  const rows = await prisma.$queryRaw<{ id: string }[]>`
+    SELECT id FROM loans
+    WHERE upper(regexp_replace("chassisNumber", '[^A-Za-z0-9]', '', 'g')) = ${chassis}
+      AND status::text IN ('approved', 'active', 'completed')
+    ORDER BY "approvedAt" DESC NULLS LAST, "createdAt" DESC
+    LIMIT 1`;
+  if (!rows[0]) return null;
+  return prisma.loan.findFirst({
+    where: { id: rows[0].id, status: { in: [...RIDING_LOAN_STATUSES] } },
+    select: { id: true, userId: true, bikeId: true, status: true, approvedAt: true, createdAt: true },
+  });
+}
+
 /**
  * Who rides a bike unit now: the customer on its latest issued receipt (sale, BNPL or
  * ownership transfer). Reassignment in the finance app changes this answer.
+ * With no receipt yet, the customer on the loan that has this chassis number.
  */
 export async function currentRiderOf(bikeUnitId: string) {
   const r = await prisma.receipt.findFirst({
@@ -47,7 +74,16 @@ export async function currentRiderOf(bikeUnitId: string) {
     orderBy: { issuedAt: 'desc' },
     select: { userId: true, issuedAt: true, type: true },
   });
-  return r;
+  if (r) return r;
+  const unit = await prisma.bikeUnit.findUnique({ where: { id: bikeUnitId }, select: { chassisNumber: true, status: true } });
+  if (!unit || unit.status !== 'allocated') return null;
+  const loan = await loanByChassis(unit.chassisNumber);
+  if (!loan) return null;
+  return {
+    userId: loan.userId,
+    issuedAt: loan.approvedAt ?? loan.createdAt,
+    type: (loan.status === 'completed' ? 'ownership_transfer' : 'bnpl_sale') as 'ownership_transfer' | 'bnpl_sale',
+  };
 }
 
 /** SWP-261216-0042 style numbers (Lagos date). */

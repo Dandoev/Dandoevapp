@@ -71,6 +71,10 @@ dev_dependencies:
 flutter:
   uses-material-design: true
 
+  # Walkthrough photos (see assets/intro/README.md).
+  assets:
+    - assets/intro/
+
   fonts:
     - family: InterTight
       fonts:

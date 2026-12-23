@@ -21,7 +21,7 @@ class MemorySession extends SessionStore {
 }
 
 Future<ProviderContainer> makeContainer() async {
-  SharedPreferences.setMockInitialValues({});
+  SharedPreferences.setMockInitialValues({'intro_seen': true}); // past the first-run walkthrough
   final prefs = await SharedPreferences.getInstance();
   return ProviderContainer(overrides: [
     sessionStoreProvider.overrideWithValue(MemorySession()),

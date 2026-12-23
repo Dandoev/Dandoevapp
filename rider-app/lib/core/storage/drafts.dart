@@ -28,6 +28,10 @@ class Drafts {
 
   Future<void> clear(String key) => _prefs.remove('draft:$key');
 
+  /// Whether this phone has seen the first-run walkthrough. Not a draft: kept after sign-out.
+  bool get introSeen => _prefs.getBool('intro_seen') ?? false;
+  Future<void> markIntroSeen() => _prefs.setBool('intro_seen', true);
+
   /// On sign-out nothing from the session stays on the phone.
   Future<void> clearAll() async {
     for (final k in _prefs.getKeys().where((k) => k.startsWith('draft:'))) {

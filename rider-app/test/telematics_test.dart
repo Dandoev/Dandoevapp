@@ -10,6 +10,7 @@ import 'package:dandoev_rider/features/auth/application/auth_controller.dart';
 import 'package:dandoev_rider/features/bike/application/bike_providers.dart';
 import 'package:dandoev_rider/features/bike/data/bike_models.dart';
 import 'package:dandoev_rider/features/map/presentation/map_screen.dart';
+import 'package:dandoev_rider/features/security/presentation/lock_slider.dart';
 import 'package:dandoev_rider/features/plan/data/plan_models.dart';
 import 'package:dandoev_rider/features/trips/data/trip_models.dart';
 import 'package:dandoev_rider/features/trips/presentation/route_map.dart';
@@ -70,14 +71,23 @@ void main() {
 
   testWidgets('dashboard: the lock changes only when the bike confirms', (t) async {
     await open(t, '/bike');
-    await t.tap(find.text('Lock'));
+    await t.tap(find.text('Slide to lock')); // a tap must not lock it
+    await t.drag(find.byType(LockSlider), const Offset(100, 0)); // nor a short slide
+    await settle(t, 2);
+    expect(find.text('Slide to lock'), findsOneWidget);
+    await t.drag(find.byType(LockSlider), const Offset(300, 0));
     await t.pump(const Duration(milliseconds: 100));
     expect(find.text('Locking…'), findsOneWidget);
-    expect(find.text('Unlock'), findsNothing);
+    expect(find.text('Slide to unlock'), findsNothing);
     await settle(t, 14);
-    expect(find.text('Unlock'), findsOneWidget);
+    expect(find.text('Slide to unlock'), findsOneWidget);
     expect(find.text('Your bike is locked.'), findsOneWidget);
     expect(find.text('Locked by you'), findsOneWidget);
+    await t.drag(find.byType(LockSlider), const Offset(-300, 0));
+    await t.pump(const Duration(milliseconds: 100));
+    expect(find.text('Unlocking…'), findsOneWidget);
+    await settle(t, 14);
+    expect(find.text('Slide to lock'), findsOneWidget);
     await close(t);
   });
 
@@ -86,7 +96,11 @@ void main() {
       'model': 'X2', 'chassis': 'DEV24A0018732', 'connection': 'live', 'lastSeenAt': DateTime.now().toUtc().toIso8601String(), 'chargePercent': 60,
       'locked': true, 'lockedBy': 'staff', 'lockBlock': {'code': 'staff_hold', 'message': 'DandoEv locked this bike.'},
     }));
-    await t.tap(find.text('Unlock'));
+    expect(find.text('Call support'), findsOneWidget);
+    await t.drag(find.byType(LockSlider), const Offset(-300, 0));
+    await t.pump(const Duration(milliseconds: 100));
+    expect(find.text('Unlocking…'), findsNothing);
+    await t.tap(find.text('Locked by DandoEv'));
     await t.pump(const Duration(milliseconds: 100));
     expect(find.text('DandoEv locked this bike.'), findsOneWidget);
     expect(find.text('Unlocking…'), findsNothing);

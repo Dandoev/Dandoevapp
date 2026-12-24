@@ -239,6 +239,7 @@ class MockBackend extends Interceptor {
         'chargePercent': 17,
         'rangeKm': 10,
         'odometerKm': 1284,
+        'todayKm': 24.9, // the ride in progress included
         'mode': _mode,
         'modeName': _modes[_mode - 1]['name'],
         'speedLimitKmh': _modes[_mode - 1]['limitKmh'],

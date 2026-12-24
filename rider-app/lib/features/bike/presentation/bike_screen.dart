@@ -1,44 +1,80 @@
+import 'dart:math' as math;
+
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+import 'package:intl/intl.dart';
 
 import '../../../core/settings/app_prefs.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/utils/format.dart';
-import '../../../core/widgets/battery_meter.dart';
 import '../../../core/widgets/cards.dart';
 import '../../../core/widgets/enter.dart';
 import '../../plan/data/plan_models.dart';
 import '../../plan/presentation/plan_screen.dart' show planDay;
-import '../../security/data/bike_control.dart';
 import '../../security/presentation/find_bike_sheet.dart';
+import '../../trips/data/trip_models.dart';
+import '../../trips/data/trip_providers.dart';
 import '../../wallet/data/wallet_api.dart';
 import '../application/bike_providers.dart';
 import '../data/bike_models.dart';
+import 'bike_display.dart';
 
-/// Screen 4: My bike, the rider's dashboard. The battery first and big; then the things riders
-/// do most, their plan and wallet, what the bike is doing now, and the way to everything else.
-/// The bike's photo lives in Bike information.
+/// Screen 4: My bike, the rider's dashboard. A display like the one on the bike (speed, battery,
+/// lock) first; then the things riders do most, their plan and wallet, the last 7 days, and
+/// the way to everything else. The bike's photo lives in Bike information.
 /// Every reading shows its age; offline greys the last known values (BRD BIKE-01, NFR-04).
 /// The lock shows as changed only once the bike confirms it (BIKE-05).
-class BikeScreen extends ConsumerWidget {
+class BikeScreen extends ConsumerStatefulWidget {
   const BikeScreen({super.key});
+  @override
+  ConsumerState<BikeScreen> createState() => _BikeScreenState();
+}
+
+class _BikeScreenState extends ConsumerState<BikeScreen> {
+  // The bike refreshes itself; the plan, wallet and rides are read again on coming back to the app.
+  late final _app = AppLifecycleListener(onResume: _refreshRest);
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  void initState() {
+    super.initState();
+    _app; // start listening
+  }
+
+  @override
+  void dispose() {
+    _app.dispose();
+    super.dispose();
+  }
+
+  void _refreshRest() {
+    ref.invalidate(tripsProvider);
+    ref.invalidate(planProvider);
+    ref.invalidate(walletSummaryProvider);
+  }
+
+  @override
+  Widget build(BuildContext context) {
     final bike = ref.watch(bikeStatusProvider);
+    // A ride just finished: the last 7 days have changed.
+    ref.listen(bikeStatusProvider.select((b) => b.value?.lastTrip?.id), (was, now) {
+      if (was != null && now != was) ref.invalidate(tripsProvider);
+    });
     return Scaffold(
       body: SafeArea(
         bottom: false,
         child: RefreshIndicator(
-          onRefresh: () => ref.refresh(bikeStatusProvider.future),
+          onRefresh: () {
+            _refreshRest();
+            return ref.refresh(bikeStatusProvider.future);
+          },
           child: switch (bike) {
             AsyncData(:final value) => _Body(value),
             AsyncError(:final error) when !bike.hasValue => ListView(children: [
                 StateMessage(title: "Couldn't load your bike", body: error.toString(), onRetry: () => ref.invalidate(bikeStatusProvider)),
               ]),
-            _ => bike.hasValue ? _Body(bike.requireValue) : const Center(child: CircularProgressIndicator()),
+            _ => bike.hasValue ? _Body(bike.requireValue, cutOff: bike.hasError) : const Center(child: CircularProgressIndicator()),
           },
         ),
       ),
@@ -47,12 +83,15 @@ class BikeScreen extends ConsumerWidget {
 }
 
 class _Body extends ConsumerWidget {
-  const _Body(this.b);
+  const _Body(this.b, {this.cutOff = false});
   final BikeStatus b;
+  final bool cutOff;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final c = context.colors;
+    final week = ref.watch(tripsProvider).value;
+    final days = week?.days ?? const [];
     return ListView(padding: const EdgeInsets.fromLTRB(20, 16, 20, 24), children: [
       Enter(
         child: Row(children: [
@@ -64,7 +103,7 @@ class _Body extends ConsumerWidget {
               FittedBox(
                 fit: BoxFit.scaleDown, // one line, so a long name doesn't push the bike down
                 alignment: Alignment.centerLeft,
-                child: Text('My ${b.displayName}', maxLines: 1, style: AppText.title.copyWith(fontSize: 26)),
+                child: Text(b.displayName, maxLines: 1, style: AppText.title.copyWith(fontSize: 26)),
               ),
             ]),
           ),
@@ -99,25 +138,15 @@ class _Body extends ConsumerWidget {
         ),
         const SizedBox(height: 12),
       ],
-      Enter(order: 1, child: _BatteryCard(b)),
+      Enter(order: 1, child: BikeDisplay(b, cutOff: cutOff, todayKm: days.isEmpty ? null : days.last.km)),
       if (b.stolen) ...[
         const SizedBox(height: 12),
         InfoCard(padding: EdgeInsets.zero, child: IconRow(icon: Icons.report_gmailerrorred_rounded, tileColor: c.critTint, iconColor: c.crit, title: 'Reported stolen', subtitle: 'DandoEv is tracking it. Call us when you have it back.', onTap: () => context.push('/security'))),
       ],
-      const SizedBox(height: 16),
-      Enter(
-        order: 2,
-        child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          _LockAction(b),
-          _Action(Icons.location_searching_rounded, 'Find bike', () => showFindBike(context)),
-          _Action(Icons.bolt_rounded, 'Swap battery', () => b.nearestStation == null ? context.go('/map') : context.push('/station/${b.nearestStation!.id}')),
-          _Action(Icons.report_outlined, 'Report hazard', () => context.push('/report')),
-        ]),
-      ),
       if (b.lowCharge && b.nearestStation != null) ...[
         const SizedBox(height: 16),
         Enter(
-          order: 3,
+          order: 2,
           child: Material(
             color: c.warnTint,
             borderRadius: BorderRadius.circular(16),
@@ -138,6 +167,7 @@ class _Body extends ConsumerWidget {
                       style: AppText.caption.copyWith(fontSize: 14, color: c.ink),
                     ),
                   ),
+                  Icon(Icons.chevron_right_rounded, color: c.warn),
                 ]),
               ),
             ),
@@ -145,21 +175,21 @@ class _Body extends ConsumerWidget {
         ),
       ],
       const SizedBox(height: 16),
-      const Enter(order: 3, child: _MoneyCard()),
-      const SizedBox(height: 16),
       Enter(
-        order: 3,
-        child: InfoCard(
-          padding: const EdgeInsets.fromLTRB(18, 16, 10, 16),
-          onTap: () => context.push('/live'),
-          child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            _Stat('Speed', b.speedKmh == null ? '—' : '${b.speedKmh} km/h'),
-            _Stat('Total distance', b.odometerKm == null ? '—' : Fmt.km(b.odometerKm!)),
-            _Stat('Mode', b.modeName ?? '—', b.speedLimitKmh == null ? null : 'Up to ${b.speedLimitKmh} km/h'),
-            Icon(Icons.chevron_right_rounded, color: c.caption),
-          ]),
-        ),
+        order: 2,
+        child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          _Action(Icons.location_searching_rounded, 'Find bike', () => showFindBike(context)),
+          _Action(Icons.bolt_rounded, 'Swap battery', () => b.nearestStation == null ? context.go('/map') : context.push('/station/${b.nearestStation!.id}')),
+          _Action(Icons.shield_outlined, 'Security', () => context.push('/security')),
+          _Action(Icons.report_outlined, 'Report hazard', () => context.push('/report')),
+        ]),
       ),
+      const SizedBox(height: 16),
+      const Enter(order: 3, child: _MoneyCard()),
+      if (week != null && days.isNotEmpty) ...[
+        const SizedBox(height: 16),
+        Enter(child: _WeekCard(week)),
+      ],
       const SizedBox(height: 16),
       Enter(
         order: 4,
@@ -167,12 +197,10 @@ class _Body extends ConsumerWidget {
           padding: EdgeInsets.zero,
           child: Column(children: [
             IconRow(
-              icon: Icons.shield_outlined,
-              title: 'Security',
-              subtitle: b.locked
-                  ? switch (b.lockedBy) { 'staff' => 'Locked by DandoEv', 'rider' => 'Locked by you', 'auto' => 'Locked itself while parked', _ => 'Locked' }
-                  : 'Unlocked · alarm, auto-lock and cards',
-              onTap: () => context.push('/security'),
+              icon: Icons.speed_rounded,
+              title: 'Live ride',
+              subtitle: (b.speedKmh ?? 0) > 0 ? '${b.speedKmh} km/h now' : 'Speed and trip while you ride',
+              onTap: () => context.push('/live'),
             ),
             IconRow(divider: true, icon: Icons.build_outlined, title: 'Bike health', subtitle: 'Service, condition and history', onTap: () => context.push('/service')),
             IconRow(divider: true, icon: Icons.info_outline_rounded, title: 'Bike information', subtitle: 'Photo, battery, motor and chassis details', onTap: () => context.push('/bike-info')),
@@ -185,14 +213,6 @@ class _Body extends ConsumerWidget {
                 title: '${b.nearestStation!.name} · ${b.nearestStation!.distanceKm} km',
                 subtitle: '${b.nearestStation!.ready} batteries ready${b.nearestStation!.openUntil != null ? ' · open until ${b.nearestStation!.openUntil}' : ''}',
                 onTap: () => context.push('/station/${b.nearestStation!.id}'),
-              ),
-            if (b.lastTrip case final t?)
-              IconRow(
-                divider: true,
-                icon: Icons.route_rounded,
-                title: 'Last ride · ${t.km} km',
-                subtitle: '${Fmt.dayTime(t.startedAt)} · ${Fmt.duration(t.minutes)} · ${t.from} to ${t.to}',
-                onTap: () => t.id == null ? context.go('/trips') : context.push('/trips/${t.id}'),
               ),
           ]),
         ),
@@ -207,121 +227,64 @@ class _Body extends ConsumerWidget {
   }
 }
 
-/// The battery: charge, range and the 20-step meter, with its voltage and health below.
-class _BatteryCard extends StatelessWidget {
-  const _BatteryCard(this.b);
-  final BikeStatus b;
+/// The last 7 days: how far, how long and the CO₂ saved, with a bar for each day.
+class _WeekCard extends StatelessWidget {
+  const _WeekCard(this.s);
+  final TripSummary s;
+  static const _height = 122.0;
 
   @override
   Widget build(BuildContext context) {
     final c = context.colors;
-    final (statusText, statusColor) = switch (b.connection) {
-      Connection.live => ('Online', c.pos),
-      Connection.stale => ('Waiting for update', c.warn),
-      Connection.offline => ('Offline', c.caption),
-    };
-    final h = b.batteryHealth;
-    final noRange = b.offline || b.rangeKm == null;
-    final big = b.offline || b.chargePercent == null ? c.caption : c.ink;
-    final label = AppText.caption.copyWith(color: c.caption);
+    final top = math.max(1.0, s.days.map((d) => d.km).reduce(math.max));
+    Widget figure(String label, String value) => Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Text(label, style: AppText.caption.copyWith(color: c.caption)),
+          Text(value, style: AppText.number.copyWith(fontSize: 20, height: 1.3, letterSpacing: -0.3)),
+        ]);
     return InfoCard(
-      radius: AppRadius.hero,
-      onTap: () => context.push('/bike-info'),
+      padding: const EdgeInsets.all(18),
+      onTap: () => context.go('/trips'),
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        SizedBox(
-          width: double.infinity,
-          child: Wrap(alignment: WrapAlignment.spaceBetween, spacing: 12, children: [
-            Row(mainAxisSize: MainAxisSize.min, children: [
-              Container(width: 8, height: 8, decoration: BoxDecoration(color: statusColor, shape: BoxShape.circle)),
-              const SizedBox(width: 8),
-              Flexible(child: Text(statusText, style: AppText.caption.copyWith(fontWeight: FontWeight.w600, color: statusColor))),
-            ]),
-            Text(b.offline ? 'Last seen ${Fmt.dayTime(b.lastSeenAt)}' : 'Updated ${Fmt.ago(b.lastSeenAt)}', style: label),
-          ]),
-        ),
-        const SizedBox(height: 18),
-        // The range drops under the charge when both don't fit (small phone, large text).
-        SizedBox(
-          width: double.infinity,
-          child: Wrap(alignment: WrapAlignment.spaceBetween, crossAxisAlignment: WrapCrossAlignment.end, spacing: 12, runSpacing: 4, children: [
-            Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              Row(mainAxisSize: MainAxisSize.min, children: [
-                Text(b.charging && !b.offline ? 'Charging' : 'Charge', style: label),
-                if (b.charging && !b.offline) Icon(Icons.bolt_rounded, size: 16, color: c.pos),
-              ]),
-              Text.rich(
-                TextSpan(children: [
-                  TextSpan(text: b.chargePercent?.toString() ?? '—'),
-                  if (b.chargePercent != null) TextSpan(text: '%', style: AppText.figure.copyWith(fontSize: 32, letterSpacing: -0.5)),
-                ]),
-                style: AppText.figure.copyWith(color: big),
-              ),
-            ]),
-            Padding(
-              padding: const EdgeInsets.only(bottom: 6),
-              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                Text('Range, estimated', style: label),
-                Text(noRange ? 'Unavailable' : 'About ${Fmt.km(b.rangeKm!)}', style: AppText.number.copyWith(color: noRange ? c.caption : c.ink)),
+        Row(children: [
+          Expanded(child: Text('Last 7 days', style: AppText.heading)),
+          Text('All trips', style: AppText.caption.copyWith(fontSize: 14, fontWeight: FontWeight.w600, color: c.brandOnSurface)),
+        ]),
+        const SizedBox(height: 14),
+        Row(crossAxisAlignment: CrossAxisAlignment.end, children: [
+          Expanded(flex: 4, child: Column(crossAxisAlignment: CrossAxisAlignment.start, spacing: 10, children: [
+            figure('Distance', '${s.km} km'),
+            figure('Riding time', Fmt.duration(s.minutes)),
+            if ((s.co2Kg ?? 0) > 0) figure('CO₂ saved', '${s.co2Kg} kg'),
+          ])),
+          const SizedBox(width: 16),
+          Expanded(
+            flex: 6,
+            child: Semantics(
+              label: 'Kilometres each day: ${s.days.map((d) => '${DateFormat('EEEE').format(d.date)} ${d.km}').join(', ')}',
+              excludeSemantics: true,
+              child: Row(crossAxisAlignment: CrossAxisAlignment.end, spacing: 6, children: [
+                for (final (i, d) in s.days.indexed)
+                  Expanded(
+                    child: Column(children: [
+                      Container(
+                        constraints: const BoxConstraints(maxWidth: 18),
+                        height: d.km == 0 ? 2 : math.max(4, d.km / top * _height),
+                        decoration: BoxDecoration(
+                          color: d.km == 0 ? c.stone : i == s.days.length - 1 ? c.brandOnSurface : c.charging,
+                          borderRadius: const BorderRadius.vertical(top: Radius.circular(4)),
+                        ),
+                      ),
+                      const SizedBox(height: 6),
+                      Text(
+                        DateFormat('EEEEE').format(d.date),
+                        style: AppText.caption.copyWith(fontSize: 12, fontWeight: i == s.days.length - 1 ? FontWeight.w600 : FontWeight.w400, color: i == s.days.length - 1 ? c.ink : c.caption),
+                      ),
+                    ]),
+                  ),
               ]),
             ),
-          ]),
-        ),
-        const SizedBox(height: 16),
-        BatteryMeter(percent: b.chargePercent, offline: b.offline),
-        const SizedBox(height: 18),
-        Divider(color: c.lineSoft),
-        const SizedBox(height: 14),
-        Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          _Stat('Voltage', b.batteryVolts == null ? 'Unavailable' : '${b.batteryVolts!.toStringAsFixed(1)} V'),
-          const SizedBox(width: 12),
-          _Stat('Battery health', h == null ? 'After your next swap' : '${h.percent}% · ${h.label}'),
+          ),
         ]),
-      ]),
-    );
-  }
-}
-
-/// Locks or unlocks from the dashboard. When it can't, tapping says why.
-class _LockAction extends ConsumerWidget {
-  const _LockAction(this.b);
-  final BikeStatus b;
-
-  @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final busy = ref.watch(bikeControlProvider)['lock'];
-    return _Action(
-      b.locked ? Icons.lock_open_rounded : Icons.lock_rounded,
-      busy != null ? (busy.kind == 'lock' ? 'Locking…' : 'Unlocking…') : b.locked ? 'Unlock' : 'Lock',
-      () {
-        if (busy != null) return;
-        final why = !b.canControl ? "Locking isn't available yet. Please try again later." : b.lockBlock?.message;
-        if (why != null) {
-          ScaffoldMessenger.of(context)
-            ..hideCurrentSnackBar()
-            ..showSnackBar(SnackBar(content: Text(why)));
-          return;
-        }
-        toggleLock(context, ref, locked: b.locked);
-      },
-      busy: busy != null,
-    );
-  }
-}
-
-class _Stat extends StatelessWidget {
-  const _Stat(this.label, this.value, [this.note]);
-  final String label, value;
-  final String? note;
-
-  @override
-  Widget build(BuildContext context) {
-    final c = context.colors;
-    return Expanded(
-      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        Text(label, style: AppText.caption.copyWith(fontSize: 12, color: c.caption)),
-        const SizedBox(height: 2),
-        Text(value, style: AppText.row.copyWith(fontWeight: FontWeight.w600)),
-        if (note != null) Text(note!, style: AppText.caption.copyWith(fontSize: 12, color: c.caption)),
       ]),
     );
   }
@@ -329,11 +292,10 @@ class _Stat extends StatelessWidget {
 
 /// One of the things riders do most, one tap away.
 class _Action extends StatelessWidget {
-  const _Action(this.icon, this.label, this.onTap, {this.busy = false});
+  const _Action(this.icon, this.label, this.onTap);
   final IconData icon;
   final String label;
   final VoidCallback onTap;
-  final bool busy;
 
   @override
   Widget build(BuildContext context) {
@@ -349,9 +311,7 @@ class _Action extends StatelessWidget {
               width: 52,
               height: 52,
               decoration: BoxDecoration(color: c.surface, borderRadius: BorderRadius.circular(AppRadius.button), border: Border.all(color: c.line)),
-              child: busy
-                  ? Center(child: SizedBox.square(dimension: 20, child: CircularProgressIndicator(strokeWidth: 2, color: c.brandOnSurface)))
-                  : Icon(icon, size: 22, color: c.brandOnSurface),
+              child: Icon(icon, size: 22, color: c.brandOnSurface),
             ),
             const SizedBox(height: 8),
             Text(label, textAlign: TextAlign.center, style: AppText.caption.copyWith(fontSize: 12, height: 1.25, fontWeight: FontWeight.w500, color: c.ink2)),

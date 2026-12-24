@@ -59,6 +59,7 @@ class BikeStatus {
     this.chargePercent,
     this.rangeKm,
     this.odometerKm,
+    this.todayKm,
     this.modeName,
     this.mode,
     this.speedLimitKmh,
@@ -93,6 +94,7 @@ class BikeStatus {
       chargePercent: j['chargePercent'] as int?,
       rangeKm: (j['rangeKm'] as num?)?.toDouble(),
       odometerKm: (j['odometerKm'] as num?)?.toDouble(),
+      todayKm: (j['todayKm'] as num?)?.toDouble(),
       mode: j['mode'] as int?,
       modeName: j['modeName'] as String?,
       speedLimitKmh: j['speedLimitKmh'] as int?,
@@ -125,6 +127,9 @@ class BikeStatus {
   final DateTime lastSeenAt;
   final int? chargePercent;
   final double? rangeKm, odometerKm;
+
+  /// Ridden since midnight, the ride in progress included. Null from an older server.
+  final double? todayKm;
   final int? mode;
   final String? modeName;
   final int? speedLimitKmh;

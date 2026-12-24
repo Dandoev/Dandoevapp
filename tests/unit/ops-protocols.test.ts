@@ -10,7 +10,8 @@ import { JsonStream } from '@/lib/ops/tower';
 import { parseDoorCode } from '@/lib/ops/swap-engine';
 import { DEFAULT_OPS_SETTINGS, priceFor } from '@/lib/ops/settings';
 import { distanceM, isOpenNow } from '@/lib/ops/common';
-import { healthLabel, speedNow } from '@/lib/ops/rider-views';
+import { healthLabel } from '@/lib/ops/rider-views';
+import { speedNow } from '@/lib/ops/common';
 import { helpText, ridingJustNow } from '@/lib/ops/emergency';
 import { planFigures, type PlanRow } from '@/lib/ops/rider-plan';
 import { autoLockMinutes, controlBlock } from '@/lib/ops/rider-control';
@@ -84,11 +85,16 @@ describe('Helpers', () => {
 describe('Rider dashboard readings', () => {
   it('shows speed only while it is fresh', () => {
     const now = Date.now();
-    expect(speedNow(21.6, new Date(now - 10_000), now)).toBe(22);
-    expect(speedNow(0, new Date(now - 10_000), now)).toBe(0);
-    expect(speedNow(21.6, new Date(now - 90_000), now)).toBeNull();
-    expect(speedNow(null, new Date(now), now)).toBeNull();
-    expect(speedNow(10, null, now)).toBeNull();
+    const ago = (s: number) => new Date(now - s * 1000);
+    expect(speedNow(21.6, ago(10), ago(10), now)).toBe(22);
+    expect(speedNow(0, ago(10), ago(10), now)).toBe(0);
+    // An old speed isn't "now", even when heartbeats keep the bike online.
+    expect(speedNow(21.6, ago(90), ago(5), now)).toBeNull();
+    // Parked: it last reported 0 and is still online. Once it goes quiet we can't say.
+    expect(speedNow(0, ago(3600), ago(60), now)).toBe(0);
+    expect(speedNow(0, ago(3600), ago(3600), now)).toBeNull();
+    expect(speedNow(null, ago(0), ago(0), now)).toBeNull();
+    expect(speedNow(10, null, ago(0), now)).toBeNull();
   });
   it('labels battery health around the level staff stop issuing at', () => {
     expect(healthLabel(85, 75)).toBe('good');

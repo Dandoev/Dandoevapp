@@ -7,7 +7,7 @@
 //   - nothing is shown as done until the bike confirms it (BIKE-05)
 // ============================================================
 import prisma from '../prisma';
-import { connectionOf, currentRiderOf, MODE_NAMES, openIncident } from './common';
+import { connectionOf, currentRiderOf, MODE_NAMES, openIncident, speedNow } from './common';
 import { getOpsSettings, type OpsSettings } from './settings';
 import { alertRider } from './rider-push';
 
@@ -208,11 +208,10 @@ export async function riderLive(userId: string, bikeUnitId: string) {
     getOpsSettings(),
   ]);
   const limits = { ...s.bike.speedLimits, ...((d?.speedLimits as object | null) ?? {}) } as OpsSettings['bike']['speedLimits'];
-  const fresh = !!d?.speedAt && Date.now() - d.speedAt.getTime() < 60_000;
   const range = d?.bikeUnit?.bike.rangeKm;
   return {
     connection: connectionOf(d?.lastSeenAt), lastSeenAt: d?.lastSeenAt?.toISOString() ?? null,
-    speedKmh: fresh && d?.speedKmh != null ? Math.round(d.speedKmh) : null,
+    speedKmh: speedNow(d?.speedKmh, d?.speedAt, d?.lastSeenAt),
     chargePercent: d?.chargePercent ?? null,
     rangeKm: d?.chargePercent != null && range ? Math.round((range * d.chargePercent) / 100) : null,
     locked: d?.locked ?? false,

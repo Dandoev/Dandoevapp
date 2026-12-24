@@ -5,12 +5,12 @@
 // battery serials, custody and other riders' data never leave these functions.
 // ============================================================
 import prisma from '../prisma';
-import { connectionOf, distanceM, hoursLabel, isOpenNow, MODE_NAMES } from './common';
+import { connectionOf, distanceM, hoursLabel, isOpenNow, MODE_NAMES, speedNow } from './common';
 import { getOpsSettings, priceFor } from './settings';
 import { riderPhotoPath } from '../bike-badge';
 import { controlBlock } from './rider-control';
 import { riderEmergencyBrief } from './emergency';
-import { tripView } from './trips';
+import { riddenTodayKm, tripView } from './trips';
 
 type DoorView = 'ready' | 'charging' | 'empty' | 'out';
 
@@ -37,12 +37,6 @@ async function doorViews(cabinetId: string) {
   });
 }
 
-/** Speed is only worth showing while it's fresh: a riding bike reports every 10 s or so. */
-export function speedNow(speedKmh: number | null | undefined, lastSeenAt: Date | null | undefined, now = Date.now()): number | null {
-  if (speedKmh == null || !lastSeenAt || now - lastSeenAt.getTime() > 60_000) return null;
-  return Math.round(speedKmh);
-}
-
 /** Good / fair / poor. Poor is below the health at which staff stop issuing a pack. */
 export function healthLabel(soh: number, minSoh: number): 'good' | 'fair' | 'poor' {
   if (soh < minSoh) return 'poor';
@@ -63,13 +57,14 @@ export async function riderBike(userId: string, bikeUnitId: string) {
   const nearest = d?.lat != null && d?.lng != null ? await nearestStations(d.lat, d.lng, 1) : [];
   const n = nearest[0];
   // Health is measured by a swap cabinet, so it dates from when this pack was last in one.
-  const [settings, pack, lastTrip, photo, emergency, unreadAlerts] = await Promise.all([
+  const [settings, pack, lastTrip, photo, emergency, unreadAlerts, todayKm] = await Promise.all([
     getOpsSettings(),
     prisma.opsBattery.findFirst({ where: { bikeUnitId }, orderBy: { updatedAt: 'desc' }, select: { soh: true, cycles: true, lastReadingAt: true } }),
     prisma.opsTrip.findFirst({ where: { bikeUnitId, userId, endedAt: { not: null }, km: { gte: 0.1 } }, orderBy: { startedAt: 'desc' } }),
     riderPhotoPath(unit.bike).catch(() => null),
     riderEmergencyBrief(userId),
     prisma.opsRiderAlert.count({ where: { userId, readAt: null } }),
+    riddenTodayKm(userId, bikeUnitId, d?.odometerKm ?? null),
   ]);
   const block = d ? controlBlock(d.locked ? 'unlock' : 'lock', d) : null;
   return {
@@ -81,6 +76,7 @@ export async function riderBike(userId: string, bikeUnitId: string) {
     chargePercent: charge,
     rangeKm: charge != null && unit.bike.rangeKm ? Math.round((unit.bike.rangeKm * charge) / 100) : null,
     odometerKm: d?.odometerKm ?? null,
+    todayKm, // the ride in progress included
     mode: d?.mode ?? null,
     modeName: d?.mode ? MODE_NAMES[d.mode] ?? null : null,
     speedLimitKmh: speedLimit ?? null,
@@ -93,7 +89,7 @@ export async function riderBike(userId: string, bikeUnitId: string) {
     unreadAlerts,
     alarmOn: d?.alarmOn ?? null,
     charging: d?.charging ?? false,
-    speedKmh: speedNow(d?.speedKmh, lastSeenAt),
+    speedKmh: speedNow(d?.speedKmh, d?.speedAt, lastSeenAt),
     batteryVolts: d?.batteryVolts || null, // 0 means the controller had no reading
     batteryHealth: pack?.soh != null
       ? { percent: pack.soh, label: healthLabel(pack.soh, settings.battery.readyMinSoh), cycles: pack.cycles, readAt: pack.lastReadingAt?.toISOString() ?? null }

@@ -118,6 +118,16 @@ export function kmByDay(trips: { startedAt: Date; km: number }[], now = Date.now
   return days.map((date) => ({ date, km: round1(trips.filter((t) => day(t.startedAt.getTime()) === date).reduce((a, t) => a + t.km, 0)) }));
 }
 
+/** Kilometres this rider has ridden since midnight in Lagos, the ride in progress included. */
+export async function riddenTodayKm(userId: string, bikeUnitId: string, odometerKm: number | null, now = Date.now()): Promise<number> {
+  const from = new Date(new Date(now + 3600_000).setUTCHours(0, 0, 0, 0) - 3600_000);
+  const trips = await prisma.opsTrip.findMany({ where: { userId, bikeUnitId, startedAt: { gte: from } }, select: { endedAt: true, km: true, startOdoKm: true } });
+  return round1(trips.reduce((sum, t) => {
+    if (t.endedAt) return t.km >= MIN_RIDE_KM ? sum + t.km : sum;
+    return odometerKm != null && t.startOdoKm != null ? sum + Math.max(0, odometerKm - t.startOdoKm) : sum;
+  }, 0));
+}
+
 export async function riderTrips(userId: string, bikeUnitId: string, before?: string | null) {
   const finished = { bikeUnitId, userId, endedAt: { not: null }, km: { gte: MIN_RIDE_KM } };
   const cursor = before ? new Date(before) : null;

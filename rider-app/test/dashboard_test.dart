@@ -6,6 +6,7 @@ import 'package:dandoev_rider/features/alerts/presentation/alerts_screen.dart';
 import 'package:dandoev_rider/features/bike/application/bike_providers.dart';
 import 'package:dandoev_rider/features/bike/data/bike_models.dart';
 import 'package:dandoev_rider/features/bike/presentation/bike_info_screen.dart';
+import 'package:dandoev_rider/features/bike/presentation/bike_photo.dart';
 import 'package:dandoev_rider/features/bike/presentation/bike_screen.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -23,6 +24,14 @@ class _Support extends SupportContactController {
   SupportContact build() => const SupportContact(phone: '+2348003263638');
   @override
   Future<void> call() async => calls++;
+}
+
+/// The sample backend, with the bike's own readings from the test.
+class _Bike extends ApiClient {
+  _Bike(super.session, this.read) : super(mock: true);
+  final Map<String, dynamic> Function() read;
+  @override
+  Future<Map<String, dynamic>> get(String path, {Map<String, dynamic>? query}) async => path == '/api/rider/bike' ? read() : super.get(path, query: query);
 }
 
 /// What an older server sends: none of the new dashboard fields.
@@ -66,20 +75,68 @@ void main() {
     await t.pump(const Duration(minutes: 2));
   }
 
-  testWidgets('dashboard shows the battery, speed and last ride', (t) async {
+  testWidgets('dashboard shows the speed, battery, lock and the last 7 days', (t) async {
     await show(t, const BikeScreen());
+    expect(find.bySemanticsLabel(RegExp('Speed 0 kilometres')), findsOneWidget);
+    expect(find.text('17%'), findsOneWidget);
+    expect(find.text('10 km left'), findsOneWidget);
     expect(find.text('47.8 V'), findsOneWidget);
-    expect(find.text('92% · Good'), findsOneWidget);
-    expect(find.text('0 km/h'), findsOneWidget);
-    expect(find.textContaining('Last ride · 9.4 km'), findsOneWidget);
+    expect(find.text('Slide to lock'), findsOneWidget);
+    expect(find.text('Last 7 days'), findsOneWidget);
+    expect(find.text('CO₂ saved'), findsOneWidget);
+    await close(t);
+  });
+
+  testWidgets('the photo is the one the server sends for this rider’s bike', (t) async {
+    await show(t, const BikeInfoScreen(), bike: BikeStatus.fromJson({..._old(), 'photoUrl': 'https://photos.test/their-bike.png'}));
+    expect(t.widget<BikePhoto>(find.byType(BikePhoto)).url, 'https://photos.test/their-bike.png');
+    t.takeException(); // tests can't download
+    await close(t);
+  });
+
+  testWidgets('riding: shows the speed and won’t lock until it stops', (t) async {
+    await show(t, const BikeScreen(), bike: BikeStatus.fromJson({..._old(), 'speedKmh': 22, 'locked': false, 'lockBlock': {'code': 'moving', 'message': 'Stop the bike first, then lock it.'}}));
+    expect(find.text('22'), findsOneWidget);
+    expect(find.text('Stop the bike to lock it'), findsOneWidget);
+    expect(find.text('Slide to lock'), findsNothing);
+    await close(t);
+  });
+
+  testWidgets('keeps reading the bike, and says so when it can’t', (t) async {
+    var reads = 0;
+    SharedPreferences.setMockInitialValues({});
+    await t.pumpWidget(ProviderScope(
+      retry: (_, _) => null,
+      overrides: [
+        sessionStoreProvider.overrideWithValue(_Session()),
+        apiClientProvider.overrideWith((ref) => _Bike(ref.watch(sessionStoreProvider), () {
+              reads++;
+              if (reads == 3) throw ApiException('No internet connection.');
+              return {..._old(), 'speedKmh': 10 + reads, 'todayKm': 1.5 * reads, 'locked': false, 'lockBlock': null};
+            })),
+      ],
+      child: MaterialApp(theme: AppTheme.light(), home: const BikeScreen()),
+    ));
+    await t.pump(const Duration(seconds: 1));
+    await t.pump(const Duration(seconds: 1));
+    expect(find.text('11'), findsOneWidget);
+    expect(find.text('1.5 km'), findsOneWidget);
+    await t.pump(const Duration(seconds: 10));
+    await t.pump(const Duration(seconds: 1));
+    expect(find.text('12'), findsOneWidget);
+    expect(find.text('3.0 km'), findsOneWidget);
+    await t.pump(const Duration(seconds: 10));
+    await t.pump(const Duration(seconds: 1));
+    expect(find.text('12'), findsNothing); // an old speed is not shown as now
+    expect(find.textContaining('Can’t update'), findsOneWidget);
     await close(t);
   });
 
   testWidgets('missing readings say so, never 0', (t) async {
     await show(t, const BikeScreen(), bike: BikeStatus.fromJson(_old()));
-    expect(find.text('0 km/h'), findsNothing);
-    expect(find.text('Unavailable'), findsNWidgets(2)); // range and voltage
-    expect(find.text('After your next swap'), findsOneWidget);
+    expect(find.text('0'), findsNothing);
+    expect(find.bySemanticsLabel(RegExp('Speed unavailable')), findsOneWidget);
+    expect(find.text('Range unavailable'), findsOneWidget);
     await close(t);
     await show(t, const BikeInfoScreen(), bike: BikeStatus.fromJson(_old(connection: 'offline')));
     expect(find.textContaining('Offline. Last seen'), findsOneWidget);

@@ -35,6 +35,17 @@ export function connectionOf(lastSeenAt: Date | null | undefined, now = Date.now
   return age < 5 * 60_000 ? 'live' : age < 60 * 60_000 ? 'stale' : 'offline';
 }
 
+/**
+ * The bike's speed now, or null when we can't say. A riding bike reports every few seconds, so a
+ * speed over a minute old isn't "now". A parked one sends only heartbeats: if it last reported 0
+ * and is still online, it is still standing.
+ */
+export function speedNow(speedKmh: number | null | undefined, speedAt: Date | null | undefined, lastSeenAt: Date | null | undefined, now = Date.now()): number | null {
+  if (speedKmh == null || !speedAt) return null;
+  if (now - speedAt.getTime() <= 60_000) return Math.round(speedKmh);
+  return speedKmh === 0 && connectionOf(lastSeenAt, now) === 'live' ? 0 : null;
+}
+
 export const MODE_NAMES: Record<number, string> = { 1: 'Low', 2: 'Medium', 3: 'High', 4: 'Medium-high', 5: 'Super high', 255: 'Gear 0' };
 
 /**

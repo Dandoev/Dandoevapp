@@ -95,6 +95,31 @@ class AppColors extends ThemeExtension<AppColors> {
     isDark: true,
   );
 
+  /// The bike display on My bike: a dark panel in both themes, like the one on the handlebar.
+  static const display = AppColors(
+    paper: Color(0xFF15162B),
+    surface: Color(0xFF15162B),
+    stone: Color(0xFF2C2E4C),
+    line: Color(0xFF2C2E4C),
+    lineSoft: Color(0xFF2C2E4C),
+    ink: Color(0xFFFFFFFF),
+    ink2: Color(0xFFC3C4DA),
+    caption: Color(0xFFA9AAC4),
+    brand: Color(0xFF5458E0),
+    brandOnSurface: Color(0xFFA3A6FF),
+    primaryButton: Color(0xFF5458E0),
+    tint: Color(0xFF23264F),
+    charging: Color(0xFF3B3E7A),
+    pos: Color(0xFF4CC38A),
+    posTint: Color(0xFF14301F),
+    warn: Color(0xFFE3A64C),
+    warnTint: Color(0xFF372A12),
+    crit: Color(0xFFF07866),
+    critTint: Color(0xFF3A1C18),
+    scan: Color(0xFF0B0B0D),
+    isDark: true,
+  );
+
   @override
   AppColors copyWith() => this;
 

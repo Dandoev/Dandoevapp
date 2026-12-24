@@ -21,7 +21,8 @@ import { initializeAuthorization, PaystackDebitError } from './paystack-direct-d
 import { mandateView, refreshMandate } from './mandate-service';
 import { enqueueNotification } from './queue';
 
-export const LIVE_LOAN = ['pending', 'under_review', 'approved', 'active'] as const;
+/** Plans a direct debit can be set up for. Defaulted ones too: they are still collected, and those riders are sent the link. */
+export const LIVE_LOAN = ['pending', 'under_review', 'approved', 'active', 'defaulted'] as const;
 const REQUIRE_KEY = 'direct_debit_required';
 const SENT_PREFIX = 'direct_debit_link_sent:';
 const LINK_DAYS = 14;

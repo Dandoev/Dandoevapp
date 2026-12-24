@@ -26,6 +26,10 @@ export default function DirectDebitPage() {
         if (q.has('expired') || q.has('error')) {
             setLinkProblem(q.has('expired')
                 ? 'This link has expired. Open the DandoEV app → Payments → "Pay automatically from your bank", or ask us to send a new link.'
+                : q.get('error') === 'plan'
+                ? 'There is no current plan on your account to set up direct debit for. If you think this is wrong, please contact us.'
+                : q.get('error') === 'limit'
+                ? 'This link has been opened too many times today. Please try again tomorrow, or use the DandoEV app → Payments.'
                 : 'We couldn’t open the direct-debit page just now. Please try the link again in a few minutes, or use the DandoEV app → Payments.');
             return;
         }

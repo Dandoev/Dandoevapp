@@ -20,7 +20,7 @@ export async function GET(req: NextRequest) {
   const userId = req.nextUrl.searchParams.get('u');
   if (!verifyDirectDebitLink(userId, req.nextUrl.searchParams.get('t'))) return page(req, 'expired=1');
   const limited = await checkRateLimit(`mandate-link:${userId}`, { maxRequests: 10, windowSeconds: 86_400 });
-  if (!limited.allowed) return page(req, 'error=1');
+  if (!limited.allowed) return page(req, 'error=limit');
   try {
     if (await hasApprovedOrReadyDirectDebit(userId!)) return page(req, 'done=1');
     const { url } = await startDirectDebit(userId!);
@@ -28,6 +28,10 @@ export async function GET(req: NextRequest) {
     return NextResponse.redirect(url, 302);
   } catch (err) {
     if (err instanceof DirectDebitError && err.status === 409) return page(req, 'done=1');
+    if (err instanceof DirectDebitError && err.status === 412) {
+      logger.warn({ userId }, 'Direct-debit link opened by a customer with no current plan');
+      return page(req, 'error=plan');
+    }
     logger.error({ error: (err as Error).message, userId }, 'Direct-debit link could not start a mandate');
     return page(req, 'error=1');
   }

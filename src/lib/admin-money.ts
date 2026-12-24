@@ -13,6 +13,7 @@ import prisma from './prisma';
 import logger from './logger';
 import { postLedgerEntries } from './ledger';
 import { verifyPaystackTransaction } from './paystack';
+import { walletPosition } from './wallet-owed';
 
 export type Payer = { name: string | null; bank: string | null; account: string | null; narration: string | null; method: string };
 
@@ -294,9 +295,11 @@ export async function walletStatement(userId: string) {
   const moneyIn = round2(entries.filter((e) => e.pot === 'Main wallet').reduce((s, e) => s + e.moneyIn, 0));
   const moneyOut = round2(entries.filter((e) => e.pot === 'Main wallet').reduce((s, e) => s + e.moneyOut, 0));
   const walletMain = Number(user.wallet?.mainBalance ?? 0);
+  const position = await walletPosition(prisma, userId);
   return {
     customer: { id: user.id, name: customerName(user), phone: user.phone, email: user.email?.endsWith('@deleted.invalid') ? null : user.email },
-    balances: { main: walletMain, locked: Number(user.wallet?.lockedSaving ?? 0) },
+    // `shown`: what the customer sees, the wallet less what they owe now (can be a minus).
+    balances: { shown: position.balance, owed: position.owed, main: walletMain, locked: Number(user.wallet?.lockedSaving ?? 0) },
     totals: { moneyIn, moneyOut, topUps: entries.filter((e) => e.type === 'Top-up').length },
     // The balance kept on the wallet should equal what the entries add up to.
     matches: Math.abs(main - walletMain) < 0.01,

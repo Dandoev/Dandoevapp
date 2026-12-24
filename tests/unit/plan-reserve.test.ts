@@ -3,9 +3,10 @@ import { describe, it, expect, vi } from 'vitest';
 vi.mock('@/lib/prisma', () => ({ default: {} }));
 vi.mock('@/lib/loan-settings', () => ({ getWalletReserveInstalments: async () => 2 }));
 const balance = { main: 50_000, bonus: 0, withdrawable: 50_000 };
-vi.mock('@/lib/wallet', () => ({ withdrawableBalance: async () => balance }));
+vi.mock('@/lib/wallet', () => ({ withdrawableBalance: async () => balance, ensureWallet: async () => ({ mainBalance: balance.main }) }));
 
 import { keptForPlan, withdrawableWithPlan } from '@/lib/plan-reserve';
+import { walletPosition } from '@/lib/wallet-owed';
 import type { TxClient } from '@/lib/prisma-types';
 
 const now = new Date('2026-12-23T12:00:00Z');
@@ -36,12 +37,14 @@ describe('what a plan keeps in the wallet', () => {
   });
 });
 
-function fakeDb(plans: { id: string; status: string; monthlyRepayment: number }[], rows: (ReturnType<typeof row> & { loanId: string })[], customerStatus = 'registered') {
+function fakeDb(plans: { id: string; status: string; monthlyRepayment: number }[], rows: (ReturnType<typeof row> & { loanId: string })[], customerStatus = 'registered', savings = 0) {
   return {
     user: { findUnique: async () => ({ customerStatus }) },
     loan: { findMany: async () => plans },
+    savingsContribution: { aggregate: async () => ({ _sum: { amount: savings || null } }) },
+    paymentTransaction: { findMany: async () => [] },
     repayment: {
-      findMany: async () => rows.filter((r) => r.status !== 'paid'),
+      findMany: async ({ where }: any) => rows.filter((r) => (where.status.in ? where.status.in.includes(r.status) && r.dueDate <= now : r.status !== 'paid')),
       count: async ({ where }: { where: { loanId: string } }) => rows.filter((r) => r.loanId === where.loanId).length,
     },
   } as unknown as TxClient;
@@ -81,6 +84,16 @@ describe('withdrawing with a plan open', () => {
     const w = await withdrawableWithPlan(fakeDb([{ id: 'L', status: 'defaulted', monthlyRepayment: 10_000 }], [{ ...row(-20), loanId: 'L' }]), 'u', now);
     expect(w.withdrawable).toBe(0);
     expect(w.blocked).toMatch(/default/);
+  });
+
+  it('in minus: the balance shows it and nothing can be withdrawn', async () => {
+    Object.assign(balance, { main: 500, withdrawable: 500 });
+    const w = await withdrawableWithPlan(fakeDb([], [], 'registered', 2_000), 'u', now);
+    expect(w).toMatchObject({ main: 500, balance: -1_500, withdrawable: 0 });
+    expect(w.blocked).toMatch(/minus.*₦1,500/);
+    const late = await walletPosition(fakeDb([], [{ ...row(-3, { status: 'overdue', amount: 2_000, lateFee: 40 }), loanId: 'L' }], 'registered', 1_000), 'u', now);
+    expect(late).toEqual({ main: 500, owed: { payments: 2_040, savings: 1_000, total: 3_040 }, balance: -2_540 });
+    Object.assign(balance, { main: 50_000, withdrawable: 50_000 });
   });
 
   it('owes more than the wallet: nothing, never negative', async () => {

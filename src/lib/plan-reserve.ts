@@ -8,6 +8,7 @@
 import { type TxClient } from './prisma-types';
 import { getWalletReserveInstalments } from './loan-settings';
 import { withdrawableBalance } from './wallet';
+import { repaymentsOwed, savingsOwed } from './wallet-owed';
 
 /** A suspended customer can still sign in, but can't send wallet money to a bank. */
 export const FROZEN_WALLET_MESSAGE = 'Your wallet is frozen, so you can\'t withdraw from it. Call DandoEv to sort it out.';
@@ -72,6 +73,8 @@ export async function planReserve(db: Db, userId: string, now = new Date()): Pro
 
 export interface WithdrawableWithPlan {
   main: number;
+  /** What the customer sees: main less what they owe now. Below zero when they owe more. */
+  balance: number;
   bonus: number;
   /** What can be sent to the bank now. */
   withdrawable: number;
@@ -89,17 +92,22 @@ const naira = (n: number) => `₦${n.toLocaleString('en-NG', { maximumFractionDi
  * so it counts towards what's kept: withdrawable = main − max(bonus, kept).
  */
 export async function withdrawableWithPlan(db: Db, userId: string, now = new Date()): Promise<WithdrawableWithPlan> {
-  const [bal, reserve, user] = await Promise.all([
+  const [money, reserve, user, paymentsDue, savingsDue] = await Promise.all([
     withdrawableBalance(db, userId),
     planReserve(db, userId, now),
     db.user.findUnique({ where: { id: userId }, select: { customerStatus: true } }),
+    repaymentsOwed(db, userId, now),
+    savingsOwed(db, userId),
   ]);
+  const bal = { ...money, balance: r2(money.main - paymentsDue - savingsDue) };
   if (user?.customerStatus === 'suspended') return { ...bal, withdrawable: 0, reserve, blocked: FROZEN_WALLET_MESSAGE, note: null };
-  if (!reserve.hasPlan) return { ...bal, reserve, blocked: null, note: null };
+  const inMinus = bal.balance < 0 ? `Your wallet is in minus: you owe ${naira(-bal.balance)}. Top up to clear it before you withdraw.` : null;
+  if (inMinus && !reserve.defaulted) return { ...bal, withdrawable: 0, reserve, blocked: inMinus, note: null };
+  if (!reserve.hasPlan) return { ...bal, withdrawable: Math.max(0, r2(bal.withdrawable - savingsDue)), reserve, blocked: null, note: null };
   if (reserve.defaulted) {
     return { ...bal, withdrawable: 0, reserve, blocked: 'Your plan is in default, so your wallet money goes to what you owe. Call DandoEv to sort it out.', note: null };
   }
-  const withdrawable = Math.max(0, r2(bal.main - Math.max(bal.bonus, reserve.kept)));
+  const withdrawable = Math.max(0, r2(bal.main - Math.max(bal.bonus, reserve.kept) - savingsDue));
   const what = [
     reserve.overdue > 0 ? `${naira(reserve.overdue)} you owe now` : null,
     reserve.payments > 0 ? `your next ${reserve.payments === 1 ? 'payment' : `${reserve.payments} payments`}` : null,

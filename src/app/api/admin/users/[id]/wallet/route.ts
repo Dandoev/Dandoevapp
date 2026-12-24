@@ -18,7 +18,7 @@ export const GET = withRoles(['super_admin', 'finance_admin', 'operations_admin'
       {
         title: `Wallet statement: ${data.customer.name} (${data.customer.phone ?? ''})`,
         header: ['Item', 'Amount (₦)'],
-        rows: [['Main wallet balance', data.balances.main], ['Locked savings', data.balances.locked], ['Total money in', data.totals.moneyIn], ['Total money out', data.totals.moneyOut]],
+        rows: [['Balance the customer sees', data.balances.shown], ['Owed: plan payments', data.balances.owed.payments], ['Owed: savings', data.balances.owed.savings], ['Money in the main wallet', data.balances.main], ['Locked savings', data.balances.locked], ['Total money in', data.totals.moneyIn], ['Total money out', data.totals.moneyOut]],
       },
       {
         header: ['Date', 'Wallet', 'Type', 'Details', 'Money in (₦)', 'Money out (₦)', 'Balance after (₦)', 'Paid by', 'Payer bank', 'Payer account', 'Method', 'Narration', 'Paystack fee (₦)', 'Reference'],

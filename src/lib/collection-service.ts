@@ -203,8 +203,8 @@ export async function runRepaymentCollectionSweep(targetDate: Date = new Date())
                 type: 'payment_failed',
                 title: "We couldn't take your payment",
                 message: t.count === 1
-                    ? `We couldn't collect your ${naira(t.total)} payment. Top up your wallet, or check your bank account or card in the app, to avoid a late fee.`
-                    : `We couldn't collect ${naira(t.total)} for your ${t.count} payments due. Top up your wallet with at least that amount, or check your bank account or card in the app, to avoid late fees.`,
+                    ? `We couldn't collect ${naira(t.total)} for your payment. It shows as a minus in your wallet. Top up, or check your bank account or card in the app, to avoid a late fee.`
+                    : `We couldn't collect ${naira(t.total)} for your ${t.count} payments due. It shows as a minus in your wallet. Top up with at least that amount, or check your bank account or card in the app, to avoid late fees.`,
                 channels: ['push', 'email', 'whatsapp', 'sms'],
             }).catch((e: any) => log.warn({ error: e.message, userId }, 'Could not queue the missed-payment message'));
         }
@@ -229,9 +229,10 @@ export async function runRepaymentCollectionSweep(targetDate: Date = new Date())
 }
 
 /** Mark a repayment paid in full and move its compulsory savings to locked savings. */
-async function markRepaymentCollected(tx: TxClient, repayment: any, amount: number, reference: string, label: string) {
+async function markRepaymentCollected(tx: TxClient, repayment: any, amount: number, reference: string, label: string, onlyIfUnchanged = false) {
     const claimed = await tx.repayment.updateMany({
-        where: { id: repayment.id, status: { not: 'paid' } },
+        // onlyIfUnchanged: a top-up may have just paid part of it, so `amount` would be too much.
+        where: { id: repayment.id, status: { not: 'paid' }, ...(onlyIfUnchanged ? { amountPaid: repayment.amountPaid ?? 0 } : {}) },
         data: { status: 'paid', paidDate: new Date(), amountPaid: { increment: amount }, paymentReference: reference },
     });
     if (claimed.count === 0) return false;
@@ -241,8 +242,9 @@ async function markRepaymentCollected(tx: TxClient, repayment: any, amount: numb
 }
 
 /**
- * Collect one repayment: wallet first, then each bank account with a direct debit (Paystack or
- * Mono), then the saved card. A bank debit can finish later (webhook); while it is processing
+ * Collect one repayment: the wallet pays what it can, then only the rest is taken from each bank
+ * account with a direct debit (Paystack or Mono) in turn, then the saved card. What is left after
+ * all of them shows as a minus in the customer's wallet (wallet-owed.ts). A bank debit can finish later (webhook); while it is processing
  * nothing else is tried.
  */
 /**
@@ -251,7 +253,7 @@ async function markRepaymentCollected(tx: TxClient, repayment: any, amount: numb
  */
 export async function collectRepaymentById(repayment: any, opts: { notify?: boolean } = {}) {
     const user = repayment.loanRelation.user;
-    const amount = Number(repayment.amount) + Number(repayment.lateFee) - Number(repayment.amountPaid ?? 0);
+    let amount = r2(Number(repayment.amount) + Number(repayment.lateFee) - Number(repayment.amountPaid ?? 0));
     const log = logger.child({ service: 'repayment-collection', repaymentId: repayment.id });
 
     try {
@@ -272,12 +274,12 @@ export async function collectRepaymentById(repayment: any, opts: { notify?: bool
         }
 
         // --- Try Wallet Debit ---
-        const walletBalance = user.wallet ? Number(user.wallet.mainBalance) : 0;
+        let walletBalance = user.wallet ? Number(user.wallet.mainBalance) : 0;
         if (walletBalance >= amount) {
             const ref = `WAL-${repayment.id}-${Date.now()}`;
             await prisma.$transaction(async (tx) => {
                 // Claim it first: if it was just paid another way, take nothing from the wallet.
-                if (!(await markRepaymentCollected(tx, repayment, amount, ref, 'wallet'))) throw new Error('ALREADY_PAID');
+                if (!(await markRepaymentCollected(tx, repayment, amount, ref, 'wallet', true))) throw new Error('ALREADY_PAID');
                 await debitWalletForRepayment(tx, user.id, amount, repayment.id, `Loan Repayment #${repayment.installmentNumber} (Wallet)`);
             });
             await enqueueNotification({
@@ -288,6 +290,24 @@ export async function collectRepaymentById(repayment: any, opts: { notify?: bool
                 channels: ['push', 'email', 'whatsapp']
             });
             return { success: true, method: 'wallet' };
+        }
+        // Not enough for all of it: take what there is, and ask the bank for only the rest.
+        if (walletBalance > 0) {
+            const part = r2(walletBalance);
+            const partPaid = r2(Number(repayment.amountPaid ?? 0) + part);
+            const status = repayment.status === 'overdue' ? 'overdue' : 'partial';
+            await prisma.$transaction(async (tx) => {
+                const claimed = await tx.repayment.updateMany({
+                    where: { id: repayment.id, status: { not: 'paid' }, amountPaid: repayment.amountPaid ?? 0 },
+                    data: { amountPaid: { increment: part }, status },
+                });
+                if (claimed.count === 0) throw new Error('ALREADY_PAID');
+                await debitWalletForRepayment(tx, user.id, part, repayment.id, `Loan Repayment #${repayment.installmentNumber} (Wallet, part payment)`);
+            });
+            log.info({ part }, 'Part of a repayment taken from the wallet');
+            repayment = { ...repayment, amountPaid: partPaid, status };
+            amount = r2(amount - part);
+            walletBalance = 0;
         }
 
         // --- Try each bank account with a working direct debit (Paystack or Mono), oldest first ---
@@ -325,7 +345,7 @@ export async function collectRepaymentById(repayment: any, opts: { notify?: bool
                 const charge = await chargePaystackAuthorization({
                     authorization_code: user.paystackAuthCode,
                     email: user.email,
-                    amount: amount * 100,
+                    amount: Math.round(amount * 100),
                     reference: `RPY-${repayment.id}-${Date.now()}`,
                     metadata: { repayment_id: repayment.id, type: 'loan_repayment' }
                 });
@@ -353,7 +373,7 @@ export async function collectRepaymentById(repayment: any, opts: { notify?: bool
         const wasOverdue = repayment.status === 'overdue';
         // Only the overdue sweep marks a payment overdue (and adds the late fee, after the grace
         // period). Here it stays "failed" so the sweep picks it up.
-        const newStatus = wasOverdue ? 'overdue' : 'failed';
+        const newStatus = wasOverdue ? 'overdue' : Number(repayment.amountPaid ?? 0) > 0 ? 'partial' : 'failed';
 
         await prisma.repayment.update({
             where: { id: repayment.id },
@@ -369,7 +389,7 @@ export async function collectRepaymentById(repayment: any, opts: { notify?: bool
             userId: user.id,
             type: 'payment_failed',
             title: "We couldn't take your payment",
-            message: `We couldn't collect your ${naira(amount)} payment. Top up your wallet, or check your bank account or card in the app, to avoid a late fee.`,
+            message: `We couldn't collect ${naira(amount)} for your payment. It shows as a minus in your wallet. Top up, or check your bank account or card in the app, to avoid a late fee.`,
             channels: ['push', 'email', 'whatsapp', 'sms']
         });
 
@@ -382,6 +402,8 @@ export async function collectRepaymentById(repayment: any, opts: { notify?: bool
         throw err;
     }
 }
+
+const r2 = (n: number) => Math.round(n * 100) / 100;
 
 type DebitResult = 'success' | 'processing' | 'failed';
 type MandateRow = NonNullable<Awaited<ReturnType<typeof prisma.debitMandate.findFirst>>>;

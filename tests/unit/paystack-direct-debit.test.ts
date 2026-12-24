@@ -53,7 +53,7 @@ vi.mock('@/lib/loan-settings', () => ({ getLoanTerms: async () => ({ collectionR
 import { collectRepaymentById } from '@/lib/collection-service';
 import { debitOutcome, mandateEventFields, paystackMandateStatus, PaystackDebitError } from '@/lib/paystack-direct-debit';
 
-const user = { id: 'u1', email: 'rider@x', paystackAuthCode: 'AUTH_card', wallet: { mainBalance: 100 } };
+const user = { id: 'u1', email: 'rider@x', paystackAuthCode: 'AUTH_card', wallet: { mainBalance: 0 } };
 const repayment = () => ({
   id: 'r1', installmentNumber: 3, amount: 3812, lateFee: 0, amountPaid: 0, retryCount: 0, status: 'upcoming', userId: 'u1', loanId: 'l1',
   loanRelation: { user, savingsPerDay: 0, repaymentIntervalDays: 7, repaymentDayOfWeek: null },

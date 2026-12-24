@@ -700,7 +700,7 @@ model SavingsGoal {
   userId              String
   frequency           String // daily | weekly | monthly | custom
   intervalDays        Int // days between contributions
-  source              String                @default("wallet") // wallet | bank (direct debit, wallet as fallback)
+  source              String                @default("wallet") // wallet | bank (wallet first, direct debit for the rest)
   amount              Decimal               @db.Decimal(15, 2) // per contribution
   interestRatePercent Decimal               @db.Decimal(5, 2) // % per month, fixed when started
   savedAmount         Decimal               @default(0) @db.Decimal(15, 2)
@@ -726,7 +726,7 @@ model SavingsContribution {
   goalId    String
   userId    String
   amount    Decimal     @db.Decimal(15, 2)
-  status    String // collected | missed | pending (a bank debit on its way)
+  status    String // collected | owed (wallet and bank both short) | missed (never collected) | pending (a bank debit on its way)
   reference String?     @unique
   createdAt DateTime    @default(now())
   goal      SavingsGoal @relation(fields: [goalId], references: [id])

@@ -3,10 +3,11 @@
 export function naira(value: number | string | null | undefined, opts: { kobo?: boolean } = {}): string {
   const n = Number(value ?? 0);
   if (!Number.isFinite(n)) return '₦0';
-  const fixed = opts.kobo ? n.toFixed(2) : Math.round(n).toString();
+  const abs = Math.abs(n);
+  const fixed = opts.kobo ? abs.toFixed(2) : Math.round(abs).toString();
   const [whole, frac] = fixed.split('.');
   const withCommas = whole.replace(/\B(?=(\d{3})+(?!\d))/g, ',');
-  return `₦${withCommas}${frac ? `.${frac}` : ''}`;
+  return `${n < 0 && Number(fixed) !== 0 ? '−' : ''}₦${withCommas}${frac ? `.${frac}` : ''}`;
 }
 
 /** Splits an amount into its whole part and ".00" so the kobo can be styled quieter. */

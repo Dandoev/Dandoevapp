@@ -91,8 +91,8 @@ export default function SavingsGoals() {
   /** A running plan paid from the wallet moves to the bank (linking it first if needed). */
   const switchToBank = (goalId: string) => {
     Alert.alert(
-      'Pay this plan from your bank?',
-      'Each saving will be taken from your bank by direct debit, and your wallet only stands in if the bank can’t pay. The amount, how often and the release date stay the same.',
+      'Use your bank when your wallet is short?',
+      'Each saving is taken from your wallet first, and only what is missing comes from your bank by direct debit. The amount, how often and the release date stay the same.',
       [
         { text: 'Not now', style: 'cancel' },
         {
@@ -106,7 +106,7 @@ export default function SavingsGoals() {
               }
               await api('/api/savings/goals', { method: 'PATCH', body: { goalId, source: 'bank' } });
               q.reload();
-              Alert.alert('Done', 'Your savings will now be taken from your bank.');
+              Alert.alert('Done', 'Your savings will come from your wallet first, then your bank for anything missing.');
             } catch (e) {
               Alert.alert("Couldn't change it", (e as Error).message);
             } finally {
@@ -121,7 +121,7 @@ export default function SavingsGoals() {
   const start = () => {
     if (amount < d.options.minContribution) { Alert.alert('Choose an amount', `The smallest amount is ${naira(d.options.minContribution)}.`); return; }
     const release = new Date(Date.now() + months * 30 * 86_400_000);
-    const fromText = from === 'bank' ? 'your bank account by direct debit (your wallet if the bank can’t)' : 'your wallet';
+    const fromText = from === 'bank' ? 'your wallet first, then your bank account by direct debit for anything missing' : 'your wallet';
     // A plan is locked in once started: make sure first.
     Alert.alert(
       'Lock in this savings plan?',
@@ -140,7 +140,7 @@ export default function SavingsGoals() {
       setOpen(false); setAmountText('');
       q.reload();
       Alert.alert('Savings plan locked in', from === 'bank'
-        ? `We'll take ${naira(amount)} from your bank every ${f.every} until ${dayMonthYear(release)}, then pay it all back with interest.`
+        ? `We'll save ${naira(amount)} every ${f.every} until ${dayMonthYear(release)}, from your wallet first and your bank for anything missing, then pay it all back with interest.`
         : `We'll move ${naira(amount)} from your wallet every ${f.every} until ${dayMonthYear(release)}, then pay it all back with interest. Keep your wallet topped up.`);
     } catch (e) {
       if (e instanceof ApiError && e.status === 412) { q.reload(); Alert.alert('Link your bank first', e.message); }
@@ -164,16 +164,16 @@ export default function SavingsGoals() {
             </View>
             <T v="caption" style={{ marginTop: 2 }}>{g.status === 'stopped' ? 'Stopped by DandoEV' : `${naira(g.amount)} every ${every}`}</T>
             <View style={{ marginTop: 10, gap: 2 }}>
-              <Row label="Paid from" value={g.source === 'bank' ? 'Bank (direct debit)' : 'Wallet'} />
+              <Row label="Paid from" value={g.source === 'bank' ? 'Wallet, then bank' : 'Wallet'} />
               {g.status === 'active' && new Date(g.nextDueAt) <= new Date(g.releaseDate) ? <Row label="Next saving" value={dayMonthYear(g.nextDueAt)} /> : null}
               <Row label="Interest so far" value={naira(g.interestSoFar)} />
               <Row label="Released on" value={dayMonthYear(g.releaseDate)} bold />
               <Row label="Rate" value={`${g.interestRatePercent}% a month`} />
-              {g.missedCount ? <Row label="Missed savings" value={String(g.missedCount)} /> : null}
+              {g.missedCount ? <Row label="Savings not paid" value={String(g.missedCount)} /> : null}
             </View>
             <T v="caption" style={{ marginTop: 10 }}>Locked in: this plan can’t be changed or stopped. Everything saved is paid back with interest on the release date.</T>
             {g.status === 'active' && g.source !== 'bank' && bankOffered ? (
-              <Button small variant="secondary" icon={Landmark} title="Pay from my bank instead" onPress={() => switchToBank(g.id)} loading={linking}
+              <Button small variant="secondary" icon={Landmark} title="Use my bank when my wallet is short" onPress={() => switchToBank(g.id)} loading={linking}
                 style={{ alignSelf: 'flex-start', marginTop: 12 }} />
             ) : null}
           </Card>
@@ -218,11 +218,11 @@ export default function SavingsGoals() {
 
           <T v="caption" style={{ marginTop: 14, marginBottom: 6 }}>Pay from</T>
           {bankOffered ? (
-            <SourceCard selected={from === 'bank'} onPress={() => setSource('bank')} icon={Landmark} title="My bank account (direct debit)"
-              subtitle={d.bank?.linked ? 'Taken from your linked bank automatically. Your wallet stands in if the bank can’t.' : 'Link your bank once; each saving is then taken automatically.'} />
+            <SourceCard selected={from === 'bank'} onPress={() => setSource('bank')} icon={Landmark} title="My wallet, then my bank"
+              subtitle={d.bank?.linked ? 'Your wallet pays first. Only what is missing is taken from your linked bank.' : 'Link your bank once. Your wallet pays first, and only what is missing is taken from your bank.'} />
           ) : null}
-          <SourceCard selected={from === 'wallet'} onPress={() => setSource('wallet')} icon={Wallet} title="My wallet"
-            subtitle="Taken from your wallet balance. Keep it topped up." style={{ marginTop: bankOffered ? 8 : 0 }} />
+          <SourceCard selected={from === 'wallet'} onPress={() => setSource('wallet')} icon={Wallet} title="My wallet only"
+            subtitle="Taken from your wallet. If it’s short, the rest shows as a minus until you top up." style={{ marginTop: bankOffered ? 8 : 0 }} />
 
           {est ? (
             <View style={{ marginTop: 14, gap: 2 }}>

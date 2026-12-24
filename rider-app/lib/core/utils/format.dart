@@ -5,8 +5,8 @@ abstract final class Fmt {
   static final _naira = NumberFormat.decimalPattern('en_NG');
   static const _lagos = Duration(hours: 1);
 
-  /// ₦2,000
-  static String naira(num amount) => '₦${_naira.format(amount.round())}';
+  /// ₦2,000, or −₦2,000 for a minus
+  static String naira(num amount) => '${amount.round() < 0 ? '−' : ''}₦${_naira.format(amount.round().abs())}';
 
   /// Stands in for an amount the rider has hidden.
   static const hidden = '₦••••';

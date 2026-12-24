@@ -105,7 +105,7 @@ class _BalanceCard extends ConsumerWidget {
         ]),
         Text(hidden ? Fmt.hidden : Fmt.naira(w.balance), style: AppText.figure.copyWith(fontSize: 44, color: Colors.white, letterSpacing: -1.5)),
         const SizedBox(height: 12),
-        if (w.heldForPlan && w.note != null)
+        if ((w.heldForPlan || w.balance < 0) && w.note != null)
           Text(w.note!, style: AppText.caption.copyWith(color: Colors.white.withValues(alpha: 0.85)))
         else if (!hidden)
           Text(

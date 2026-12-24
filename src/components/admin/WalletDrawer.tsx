@@ -13,7 +13,7 @@ type Entry = {
 };
 type Statement = {
     customer: { id: string; name: string; phone: string | null; email: string | null };
-    balances: { main: number; locked: number };
+    balances: { shown: number; owed: { payments: number; savings: number; total: number }; main: number; locked: number };
     totals: { moneyIn: number; moneyOut: number; topUps: number };
     matches: boolean;
     entries: Entry[];
@@ -62,6 +62,8 @@ export default function WalletDrawer({ userId, name, onClose }: { userId: string
                     <>
                         <div className="grid" style={{ gridTemplateColumns: 'repeat(auto-fit, minmax(150px, 1fr))', gap: 'var(--space-3)', marginBottom: '1rem' }}>
                             {stat('Main wallet balance', formatNaira(data.balances.main))}
+                            {data.balances.owed.total > 0 && stat('Owed now', formatNaira(data.balances.owed.total), 'var(--danger)')}
+                            {data.balances.owed.total > 0 && stat('Balance the customer sees', formatNaira(data.balances.shown), data.balances.shown < 0 ? 'var(--danger)' : undefined)}
                             {stat('Locked savings', formatNaira(data.balances.locked))}
                             {stat(`Money in (${data.totals.topUps} top-up${data.totals.topUps === 1 ? '' : 's'})`, formatNaira(data.totals.moneyIn), 'var(--success)')}
                             {stat('Money out', formatNaira(data.totals.moneyOut), 'var(--danger)')}

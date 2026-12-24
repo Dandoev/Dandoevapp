@@ -172,7 +172,8 @@ export default function DashboardPage() {
                     <div className="card" style={card}>
                         <h2 style={{ fontSize: 'var(--text-lg)', fontWeight: 700, marginBottom: '1rem', display: 'flex', alignItems: 'center', gap: 8 }}><Wallet size={20} /> Wallet</h2>
                         <div style={muted}>Balance</div>
-                        <div style={{ fontWeight: 800, fontSize: 'var(--text-3xl)' }}>{formatNaira(n(wallet?.mainBalance))}</div>
+                        <div style={{ fontWeight: 800, fontSize: 'var(--text-3xl)', color: n(wallet?.mainBalance) < 0 ? 'var(--danger)' : undefined }}>{formatNaira(n(wallet?.mainBalance))}</div>
+                        {n(wallet?.mainBalance) < 0 && <div style={muted}>This is what you owe. Top up to clear it.</div>}
                         {n(wallet?.lockedSaving) > 0 && <div style={muted}>Plus {formatNaira(n(wallet?.lockedSaving))} in savings, released when your plan is finished.</div>}
                         {withdraw && withdraw.bonus > 0 && <div style={muted}>{formatNaira(withdraw.bonus)} of it is a DandoEv bonus: it pays instalments and can’t be withdrawn.</div>}
 

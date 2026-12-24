@@ -3,6 +3,7 @@ import { withAuth, type ApiContext } from '@/lib/api-handler';
 import prisma from '@/lib/prisma';
 import logger from '@/lib/logger';
 import { ensureWallet } from '@/lib/wallet';
+import { walletPosition } from '@/lib/wallet-owed';
 
 /**
  * GET /api/wallet/savings
@@ -52,7 +53,7 @@ export const GET = withAuth(
       return NextResponse.json({
         success: true,
         data: {
-          mainBalance: Number(wallet.mainBalance),
+          mainBalance: (await walletPosition(prisma, ctx.user.sub)).balance, // less what they owe; can be a minus
           lockedSaving: Number(wallet.lockedSaving),
           savedSoFar: Number(wallet.lockedSaving), // Helper mapping name
           lockedUntil: nextUnlockDate ? nextUnlockDate.toISOString() : 'No active restriction',

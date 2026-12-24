@@ -6,14 +6,13 @@
 //            and where it comes from: the customer's bank by direct debit ("bank", the default
 //            when they have one set up) or their wallet.
 //   each due day (the daily run, and straight away when it starts):
-//            bank:   each bank account with a working direct debit is tried in turn. A debit the
-//                    bank is still processing leaves the contribution "pending" until it settles
-//                    (payment-settlement.ts puts it in the plan). Every account fails: the wallet
-//                    is tried instead.
-//            wallet: the amount moves from the main wallet into the plan. Bonus money from
-//                    DandoEV can't be saved.
-//            Neither has it: that contribution is missed (the customer is told) and the next one
-//            is tried.
+//            1. the main wallet pays what it can (bonus money from DandoEV can't be saved);
+//            2. a "bank" plan debits only the rest from the bank: each account with a working
+//               direct debit in turn. A debit the bank is still processing leaves the contribution
+//               "pending" until it settles (payment-settlement.ts puts it in the plan);
+//            3. what neither has is "owed": the customer is told, it shows as a minus in their
+//               wallet (wallet-owed.ts), and every daily run and top-up tries it again.
+//            A "wallet" plan never debits the bank: the customer chose that when starting it.
 //   release date: everything saved goes back to the main wallet with the interest:
 //            each contribution × monthly rate × days it was saved ÷ 30.
 //   once chosen, a plan is locked: one at a time, no changing or stopping it; it runs until its
@@ -26,7 +25,8 @@ import crypto from 'crypto';
 import prisma from './prisma';
 import logger from './logger';
 import { postLedgerEntries } from './ledger';
-import { ensureWallet, withdrawableBalance } from './wallet';
+import { ensureWallet } from './wallet';
+import { markContributionOwed, payContributionFromWallet } from './savings-owed';
 import { getLoanTerms } from './loan-settings';
 import { enqueueNotification } from './queue';
 import { naira } from './customer-notice';
@@ -35,12 +35,15 @@ import { chargeAuthorization, debitOutcome, DIRECT_DEBIT_SERVICE_CHARGE, Paystac
 import { debitMandate, monoPaymentReference, MONO_MIN_DEBIT } from './mono-direct-debit';
 import { settleSuccessfulCharge } from './payment-settlement';
 import { checkPaystackDebit } from './collection-service';
+import type { TxClient } from './prisma-types';
 
 export type GoalSource = 'bank' | 'wallet';
 /** Admin → Loan Settings: add the direct-debit service charge to savings debits (default off). */
 const SAVINGS_DEBIT_CHARGE_KEY = 'savings_direct_debit_charge';
-/** A bank debit with no answer after this long is given up on, and the wallet is tried. */
+/** A bank debit with no answer after this long is given up on: the wallet is tried, then it is owed. */
 const PENDING_GIVE_UP_MS = 3 * 86_400_000;
+/** A bank account that refused a contribution isn't asked for it again until the next day's run. */
+const BANK_RETRY_MS = 20 * 3_600_000;
 
 export type GoalFrequency = 'daily' | 'weekly' | 'monthly' | 'custom';
 const INTERVAL: Record<Exclude<GoalFrequency, 'custom'>, number> = { daily: 1, weekly: 7, monthly: 30 };
@@ -125,79 +128,69 @@ export async function bikePlanSavings(userId: string): Promise<{ type: string; l
 type Outcome = 'collected' | 'missed' | 'pending' | 'skipped';
 type Goal = NonNullable<Awaited<ReturnType<typeof prisma.savingsGoal.findUnique>>>;
 
-/** Take one contribution: from the bank (wallet if that fails) or the wallet, or record it missed. */
-async function contribute(goalId: string, now = new Date()): Promise<Outcome> {
+/** Start today's contribution and collect it. `useBank` false: the bank has just refused this plan. */
+async function contribute(goalId: string, now = new Date(), useBank = true): Promise<Outcome> {
   const goal = await prisma.savingsGoal.findUnique({ where: { id: goalId } });
   if (!goal || goal.status !== 'active' || goal.nextDueAt > now) return 'skipped';
-  const amount = Number(goal.amount);
-  // The next due day after now (a missed run doesn't pile up contributions).
+  // The next due day after now (days the run didn't happen don't pile up).
   let next = new Date(goal.nextDueAt);
   while (next <= now) next = new Date(next.getTime() + goal.intervalDays * DAY);
   if (next > goal.releaseDate) next = new Date(goal.releaseDate.getTime() + DAY); // none after release
 
   const reference = `SAVE-${goal.id.slice(0, 8)}-${goal.nextDueAt.toISOString().slice(0, 10)}`;
   // Claim this due day once, so a second run the same day does nothing. The contribution starts
-  // "pending" and becomes collected or missed below.
+  // "pending" and becomes collected or owed below.
   const claimed = await prisma.$transaction(async (tx) => {
     const c = await tx.savingsGoal.updateMany({ where: { id: goal.id, status: 'active', nextDueAt: goal.nextDueAt }, data: { nextDueAt: next } });
     if (c.count === 0) return false;
-    await tx.savingsContribution.create({ data: { goalId: goal.id, userId: goal.userId, amount, status: 'pending', reference } });
+    await tx.savingsContribution.create({ data: { goalId: goal.id, userId: goal.userId, amount: goal.amount, status: 'pending', reference } });
     return true;
   });
   if (!claimed) return 'skipped';
-
-  if (goal.source === 'bank') {
-    const r = await debitBank(goal, amount, reference).catch((e) => {
-      logger.warn({ error: (e as Error).message, goalId: goal.id }, 'Savings bank debit errored; trying the wallet');
-      return 'failed' as const;
-    });
-    if (r === 'success') return 'collected';
-    if (r === 'processing') return 'pending';
-  }
-  return fromWallet(goal, amount, reference);
+  return (await collectContribution(goal, reference, 'pending', { useBank, tell: true })).outcome;
 }
 
 /**
- * The wallet pays a contribution still pending (a wallet plan, or the bank couldn't). Records it
- * missed, and tells the customer, if the wallet is short too.
+ * Collect one contribution: the wallet first, then the bank for only what the wallet didn't have.
+ * What is left after both is owed. `bankFailed`: a debit was tried just now and refused.
  */
-async function fromWallet(goal: Goal, amount: number, reference: string): Promise<Outcome> {
-  const result = await prisma.$transaction(async (tx) => {
-    const { withdrawable } = await withdrawableBalance(tx, goal.userId);
-    const wallet = await ensureWallet(tx, goal.userId);
-    const taken = withdrawable >= amount
-      ? await tx.wallet.updateMany({ where: { id: wallet.id, mainBalance: { gte: amount } }, data: { mainBalance: { decrement: amount } } })
-      : { count: 0 };
-    const status = taken.count === 0 ? 'missed' : 'collected';
-    // Only if still pending: a bank debit may have just settled it.
-    const c = await tx.savingsContribution.updateMany({ where: { reference, status: 'pending' }, data: { status } });
-    if (c.count === 0) throw new AlreadySettled();
-    if (status === 'missed') {
-      await tx.savingsGoal.update({ where: { id: goal.id }, data: { missedCount: { increment: 1 } } });
-      return 'missed' as const;
+async function collectContribution(goal: Goal, reference: string, status: 'pending' | 'owed', opts: { useBank: boolean; tell: boolean }): Promise<{ outcome: Outcome; bankFailed: boolean }> {
+  const wallet = await payContributionFromWallet(reference);
+  if (!wallet) return { outcome: 'skipped', bankFailed: false };
+  if (wallet.remaining <= 0) return { outcome: 'collected', bankFailed: false };
+
+  let bankFailed = false;
+  if (goal.source === 'bank' && opts.useBank) {
+    // An owed one goes back to "pending" while the bank is asked, so a top-up can't pay it too.
+    if (status === 'owed') {
+      const claimed = await prisma.$transaction(async (tx) => {
+        const c = await tx.savingsContribution.updateMany({ where: { reference, status: 'owed' }, data: { status: 'pending', createdAt: new Date() } });
+        if (c.count > 0) await tx.savingsGoal.update({ where: { id: goal.id }, data: { missedCount: { decrement: 1 } } });
+        return c.count > 0;
+      });
+      if (!claimed) return { outcome: 'skipped', bankFailed: false };
     }
-    await postLedgerEntries(tx, [
-      { account: `wallet_main:${goal.userId}`, debit: amount, credit: 0, reference, details: 'Savings plan contribution' },
-      { account: `savings_goal:${goal.id}`, debit: 0, credit: amount, reference, details: 'Savings plan contribution' },
-    ], crypto.randomUUID());
-    await tx.savingsGoal.update({ where: { id: goal.id }, data: { savedAmount: { increment: amount } } });
-    return 'collected' as const;
-  }).catch((e) => {
-    if (e instanceof AlreadySettled) return 'skipped' as const;
-    throw e;
-  });
-  if (result === 'missed') {
-    await enqueueNotification({
-      userId: goal.userId, type: 'savings_missed', title: 'Savings not added today',
-      message: goal.source === 'bank'
-        ? `We couldn't take ${naira(amount)} for your savings plan from your bank or your wallet, so this saving was missed. Check your bank account has the money, or top up your wallet, to keep it going.`
-        : `Your wallet didn't have ${naira(amount)} for your savings plan, so today's saving was missed. Top up your wallet to keep it going.`,
-      channels: ['push'],
-    }).catch(() => null);
+    const r = await debitBank(goal, wallet.remaining, reference).catch((e) => {
+      logger.warn({ error: (e as Error).message, goalId: goal.id }, 'Savings bank debit errored');
+      return 'failed' as const;
+    });
+    if (r === 'success') return { outcome: 'collected', bankFailed: false };
+    if (r === 'processing') return { outcome: 'pending', bankFailed: false };
+    bankFailed = r === 'failed';
   }
-  return result;
+
+  await markContributionOwed(goal.id, reference);
+  if (opts.tell) await tellOwed(goal, wallet.taken, wallet.remaining);
+  return { outcome: 'missed', bankFailed };
 }
-class AlreadySettled extends Error {}
+
+async function tellOwed(goal: Goal, taken: number, owed: number) {
+  await enqueueNotification({
+    userId: goal.userId, type: 'savings_missed', title: taken > 0 ? 'Part of your saving is still owed' : 'Your saving is still owed',
+    message: `${taken > 0 ? `We took ${naira(taken)} from your wallet for your savings plan, but ` : ''}${naira(owed)} ${taken > 0 ? 'is' : 'for your savings plan is'} still owed because ${goal.source === 'bank' ? "your wallet and bank didn't have enough" : "your wallet didn't have enough"}. It shows as a minus in your wallet. Top up to clear it.`,
+    channels: ['push'],
+  }).catch(() => null);
+}
 
 async function savingsDebitCharge(): Promise<number> {
   const row = await prisma.systemConfig.findUnique({ where: { key: SAVINGS_DEBIT_CHARGE_KEY } }).catch(() => null);
@@ -207,9 +200,10 @@ async function savingsDebitCharge(): Promise<number> {
 /**
  * Debit a contribution from the customer's bank: each account with a working direct debit in
  * turn, oldest first. 'processing': the bank is still working on it (don't try anything else).
+ * 'none': no account could be asked (none linked, under Mono's minimum, or refused today already).
  */
-async function debitBank(goal: Goal, amount: number, contributionRef: string): Promise<'success' | 'processing' | 'failed'> {
-  const [user, mandates, charge] = await Promise.all([
+async function debitBank(goal: Goal, amount: number, contributionRef: string): Promise<'success' | 'processing' | 'failed' | 'none'> {
+  const [user, mandates, charge, earlier] = await Promise.all([
     prisma.user.findUnique({ where: { id: goal.userId }, select: { id: true, email: true } }),
     prisma.debitMandate.findMany({
       where: {
@@ -219,12 +213,20 @@ async function debitBank(goal: Goal, amount: number, contributionRef: string): P
       orderBy: { createdAt: 'asc' },
     }),
     savingsDebitCharge(),
+    prisma.paymentTransaction.findMany({
+      where: { userId: goal.userId, status: 'failed', createdAt: { gte: new Date(Date.now() - BANK_RETRY_MS) }, metadata: { path: ['contributionRef'], equals: contributionRef } },
+      select: { metadata: true },
+    }),
   ]);
-  if (!user) return 'failed';
+  if (!user) return 'none';
+  const refused = new Set(earlier.map((t) => (t.metadata as Record<string, unknown> | null)?.mandateId));
+  let asked = false;
   const log = logger.child({ service: 'savings-debit', goalId: goal.id });
   for (const m of mandates) {
     const paystack = m.provider === 'paystack';
+    if (refused.has(m.id)) continue;
     if (!paystack && amount < MONO_MIN_DEBIT) continue;
+    asked = true;
     const serviceCharge = paystack ? charge : 0;
     const total = amount + serviceCharge;
     const reference = monoPaymentReference(paystack ? PAYSTACK_DEBIT_PREFIX : 'DDS');
@@ -263,12 +265,12 @@ async function debitBank(goal: Goal, amount: number, contributionRef: string): P
       log.warn({ error: (err as Error).message, mandateId: m.id }, 'Savings bank debit failed; trying the next account');
     }
   }
-  return 'failed';
+  return asked ? 'failed' : 'none';
 }
 
 /**
  * Bank debits still pending from earlier runs: ask Paystack about them, and once one has failed
- * (or had no answer for days), let the wallet pay that contribution instead.
+ * (or had no answer for days), let the wallet pay that contribution; what it can't is owed.
  */
 async function resolvePending(now: Date): Promise<number> {
   const pending = await prisma.savingsContribution.findMany({
@@ -293,8 +295,10 @@ async function resolvePending(now: Date): Promise<number> {
         if (state === 'settled') { resolved++; open = []; break; }
         if (state === 'failed') open = open.filter((o) => o.id !== t.id);
       }
-      if (open.length && now.getTime() - c.createdAt.getTime() < PENDING_GIVE_UP_MS) continue; // still waiting on the bank
-      if (await fromWallet(c.goal, Number(c.amount), c.reference) !== 'skipped') resolved++;
+      const lastAsked = Math.max(...open.map((t) => t.createdAt.getTime()));
+      if (open.length && now.getTime() - lastAsked < PENDING_GIVE_UP_MS) continue; // still waiting on the bank
+      const r = await collectContribution(c.goal, c.reference, 'pending', { useBank: false, tell: true });
+      if (r.outcome !== 'skipped') resolved++;
     } catch (e) {
       log.warn({ error: (e as Error).message, reference: c.reference }, 'Could not resolve a pending savings debit');
     }
@@ -312,6 +316,7 @@ async function release(goalId: string, now = new Date()): Promise<boolean> {
   const done = await prisma.$transaction(async (tx) => {
     const claimed = await tx.savingsGoal.updateMany({ where: { id: goal.id, status: { in: ['active', 'stopped'] } }, data: { status: 'released', releasedAt: now, interestPaid: interest } });
     if (claimed.count === 0) return false;
+    await dropOwed(tx, goal.id);
     const total = saved + interest;
     if (total > 0) {
       const wallet = await ensureWallet(tx, goal.userId);
@@ -334,13 +339,35 @@ async function release(goalId: string, now = new Date()): Promise<boolean> {
   return done;
 }
 
-/** The daily run: contributions due today, then plans whose release date has come. */
+/** A plan that has ended collects nothing more, so its unpaid savings are no longer owed. */
+async function dropOwed(tx: TxClient, goalId: string) {
+  await tx.savingsContribution.updateMany({ where: { goalId, status: 'owed' }, data: { status: 'missed' } });
+}
+
+/** The daily run: savings owed from before, contributions due today, then plans whose release date has come. */
 export async function runSavingsGoals(now = new Date()) {
   const due = await prisma.savingsGoal.findMany({ where: { status: 'active', nextDueAt: { lte: now } }, select: { id: true } });
   let collected = 0, missed = 0;
+  // Oldest first. Once the bank refuses a plan's debit, the rest of that plan's aren't sent to it
+  // in this run (each refused debit can cost the customer a bank fee).
+  const owed = await prisma.savingsContribution.findMany({
+    where: { status: 'owed', goal: { status: 'active', releaseDate: { gt: now } } },
+    include: { goal: true }, orderBy: { reference: 'asc' },
+  });
+  const bankRefused = new Set<string>();
+  for (const c of owed) {
+    if (!c.reference) continue;
+    try {
+      const r = await collectContribution(c.goal, c.reference, 'owed', { useBank: !bankRefused.has(c.goalId), tell: false });
+      if (r.bankFailed) bankRefused.add(c.goalId);
+      if (r.outcome === 'collected') collected++;
+    } catch (e) {
+      logger.error({ error: (e as Error).message, reference: c.reference }, 'Owed savings could not be collected');
+    }
+  }
   for (const g of due) {
     try {
-      const r = await contribute(g.id, now);
+      const r = await contribute(g.id, now, !bankRefused.has(g.id));
       if (r === 'collected') collected++; else if (r === 'missed') missed++;
     } catch (e) {
       logger.error({ error: (e as Error).message, goalId: g.id }, 'Savings contribution failed');
@@ -370,7 +397,11 @@ export async function switchGoalToBank(userId: string, goalId: string) {
 
 /** Staff only (e.g. a closed account): end future contributions. Customers can't stop a plan. */
 export async function stopGoal(userId: string, goalId: string) {
-  const r = await prisma.savingsGoal.updateMany({ where: { id: goalId, userId, status: 'active' }, data: { status: 'stopped' } });
+  const r = await prisma.$transaction(async (tx) => {
+    const stopped = await tx.savingsGoal.updateMany({ where: { id: goalId, userId, status: 'active' }, data: { status: 'stopped' } });
+    if (stopped.count > 0) await dropOwed(tx, goalId);
+    return stopped;
+  });
   if (r.count === 0) throw new SavingsGoalError('This savings plan is not running.', 404);
 }
 

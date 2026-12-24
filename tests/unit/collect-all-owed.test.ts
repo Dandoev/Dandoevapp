@@ -6,7 +6,7 @@ const h = vi.hoisted(() => ({
   reps: [] as Record<string, any>[],
   query: null as any,
   mandates: [] as Record<string, unknown>[],
-  debits: [] as string[],
+  debits: [] as number[],
   told: [] as Record<string, any>[],
 }));
 
@@ -18,7 +18,7 @@ vi.mock('@/lib/prisma', () => {
         return h.reps.filter((r) => q.where.status.in.includes(r.status))
           .map((r) => ({ ...r, loanRelation: { savingsPerDay: 0, repaymentIntervalDays: 1, repaymentDayOfWeek: null, user: { id: 'u1', firstName: 'Ada', lastName: 'Obi', email: 'r@x', paystackAuthCode: null, wallet: { mainBalance: h.wallet } } } }));
       },
-      updateMany: async ({ where, data }: any) => { Object.assign(h.reps.find((r) => r.id === where.id)!, { status: data.status }); return { count: 1 }; },
+      updateMany: async ({ where, data }: any) => { const r = h.reps.find((x) => x.id === where.id)!; if (where.amountPaid !== undefined && where.amountPaid !== r.amountPaid) return { count: 0 }; r.status = data.status; r.amountPaid += data.amountPaid.increment; return { count: 1 }; },
       update: async ({ where, data }: any) => { Object.assign(h.reps.find((r) => r.id === where.id)!, data); return {}; },
     },
     wallet: { findUnique: async () => ({ mainBalance: h.wallet }) },
@@ -42,7 +42,7 @@ vi.mock('@/lib/wallet', () => ({
 }));
 vi.mock('@/lib/paystack-direct-debit', async (orig) => ({
   ...(await orig<typeof import('@/lib/paystack-direct-debit')>()),
-  chargeAuthorization: async (i: any) => { h.debits.push(i.metadata?.repayment_id ?? String(i.amountNaira)); return { status: 'pending' }; },
+  chargeAuthorization: async (i: any) => { h.debits.push(i.amountNaira); return { status: 'pending' }; },
 }));
 vi.mock('@/lib/payment-settlement', () => ({ settleSuccessfulCharge: async () => ({ applied: true }) }));
 vi.mock('@/lib/paystack', () => ({ chargePaystackAuthorization: async () => ({ status: 'failed' }) }));
@@ -79,8 +79,10 @@ describe('collecting everything owed in one run', () => {
     h.mandates = [{ id: 'm1', provider: 'paystack', authorizationCode: 'AUTH', monoMandateId: null }];
     await runRepaymentCollectionSweep();
     expect(statuses()[0]).toBe('paid');
-    expect(h.debits).toHaveLength(3);
-    expect(h.wallet).toBe(188);
+    // The ₦188 left goes towards the second; the bank is asked for only the rest (+ ₦50 charge).
+    expect(h.debits).toEqual([2624 + 50, 2812 + 50, 2812 + 50]);
+    expect(h.reps[1]).toMatchObject({ status: 'partial', amountPaid: 188 });
+    expect(h.wallet).toBe(0);
   });
 
   it('with no money and no bank link: one message with everything owed, and none once all are past the message limit', async () => {
@@ -89,6 +91,7 @@ describe('collecting everything owed in one run', () => {
     expect(failed).toHaveLength(1);
     expect(failed[0].message).toContain('₦11,248');
     expect(failed[0].message).toContain('4 payments');
+    expect(failed[0].message).toContain('minus');
     h.told = [];
     h.reps = [rep(5, 3), rep(6, 5)];
     await runRepaymentCollectionSweep();

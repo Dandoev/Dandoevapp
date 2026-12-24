@@ -3,6 +3,7 @@ import { withAuth, type ApiContext } from '@/lib/api-handler';
 import prisma from '@/lib/prisma';
 import { savingsInPayments } from '@/lib/loan-engine';
 import logger from '@/lib/logger';
+import { walletPosition } from '@/lib/wallet-owed';
 import { viewableUrl } from '@/lib/storage';
 
 /**
@@ -59,6 +60,9 @@ export const GET = withAuth(async (req: NextRequest, ctx: ApiContext) => {
       return NextResponse.json({ error: 'User not found' }, { status: 404 });
     }
 
+    // The balance shown is the wallet less what they owe now, so it can be a minus.
+    const position = await walletPosition(prisma, userId);
+
     // Calculate loan progress or other stats
     let loanSummary = null;
     if (activeLoan) {
@@ -86,7 +90,7 @@ export const GET = withAuth(async (req: NextRequest, ctx: ApiContext) => {
         customerStatus: user.customerStatus,
         // Gave their work details before we asked where they ride.
         needsWorkAreas: user.riderVerifications.length > 0 && user.workAreas.length === 0,
-        wallet: user.wallet,
+        wallet: { ...user.wallet, mainBalance: position.balance, moneyInWallet: position.main, owed: position.owed },
         photoUrl: await viewableUrl(user.profileImageUrl, 3600).catch(() => null),
       },
       loan: loanSummary,

@@ -1,7 +1,7 @@
 import { describe, it, expect, vi } from 'vitest';
 
 const { sent, reps } = vi.hoisted(() => {
-  const user = { id: 'u1', firstName: 'Chisom', lastName: 'U', email: 'c@x', paystackAuthCode: null, wallet: { mainBalance: 1564 } };
+  const user = { id: 'u1', firstName: 'Chisom', lastName: 'U', email: 'c@x', paystackAuthCode: null, wallet: { mainBalance: 0 } };
   const loanRelation = { user, savingsPerDay: 0, repaymentIntervalDays: 1, repaymentDayOfWeek: null };
   const reps = [
     { id: 'r4', installmentNumber: 4, amount: 2812, lateFee: 0, amountPaid: 0, retryCount: 1, status: 'failed', userId: 'u1', loanId: 'l1', loanRelation },
@@ -14,7 +14,7 @@ vi.mock('@/lib/prisma', () => ({
   default: {
     repayment: { findMany: async () => reps, update: async () => ({}) },
     paymentTransaction: { findFirst: async () => null, findMany: async () => [], count: async () => 0 },
-    wallet: { findUnique: async () => ({ mainBalance: 1564 }) },
+    wallet: { findUnique: async () => ({ mainBalance: 0 }) },
     debitMandate: { findFirst: async () => null, findMany: async () => [] },
   },
 }));

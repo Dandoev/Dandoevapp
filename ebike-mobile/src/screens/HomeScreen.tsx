@@ -105,6 +105,9 @@ export default function HomeScreen() {
                 <Text style={{ fontFamily: font.semibold, fontSize: 14, color: '#14142B' }}>Top up</Text>
               </Pressable>
             </View>
+            {(a?.walletBalance ?? 0) < 0 && !hidden ? (
+              <Text style={{ fontFamily: font.regular, fontSize: 12.5, color: 'rgba(255,255,255,0.75)', marginTop: 6 }}>This is what you owe. Top up to clear it.</Text>
+            ) : null}
             <Pressable onPress={() => nav.push('Withdraw')} accessibilityRole="button" accessibilityLabel="Withdraw to your bank"
               style={({ pressed }) => ({ flexDirection: 'row', alignItems: 'center', gap: 4, alignSelf: 'flex-start', marginTop: 8, opacity: pressed ? 0.6 : 1 })}>
               <ArrowUpRight size={14} color="rgba(255,255,255,0.7)" strokeWidth={2} />
@@ -220,7 +223,7 @@ function PlanCard({ a, onPay, onOpen }: { a: Account; onPay: () => void; onOpen:
           </Banner>
         </View>
         <Button title={`Pay ${naira(amount)} now`} onPress={onPay} style={{ marginTop: 16, height: 50 }} />
-        {shortfall > 0 && shortfall < amount ? <T v="caption" style={{ marginTop: 8, textAlign: 'center' }}>Your wallet covers {naira(a.walletBalance)} of it.</T> : null}
+        {a.walletBalance > 0 && shortfall > 0 ? <T v="caption" style={{ marginTop: 8, textAlign: 'center' }}>Your wallet covers {naira(a.walletBalance)} of it.</T> : null}
       </Card>
     );
   }

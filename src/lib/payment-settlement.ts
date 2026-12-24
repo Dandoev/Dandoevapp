@@ -102,19 +102,24 @@ export async function settleSuccessfulCharge(charge: PaystackCharge): Promise<Se
         tx.savingsContribution.findUnique({ where: { reference } }),
         tx.savingsGoal.findUnique({ where: { id: meta.goalId }, select: { id: true, status: true } }),
       ]);
-      // Claim the contribution: still waiting, or marked missed because the bank was slow to answer.
+      // Claim the contribution: still waiting, or marked owed/missed because the bank was slow to answer.
+      // The wallet may have paid some of it since the debit started: only the rest goes in the plan.
+      const wasUnpaid = contribution?.status === 'missed' || contribution?.status === 'owed';
+      const intoPlan = Math.min(toSavings, Number(contribution?.amount ?? 0));
       const claimed = contribution && goal && ['active', 'stopped'].includes(goal.status)
-        ? await tx.savingsContribution.updateMany({ where: { reference, status: contribution.status === 'missed' ? 'missed' : 'pending' }, data: { status: 'collected', amount: toSavings } })
+        ? await tx.savingsContribution.updateMany({ where: { reference, status: wasUnpaid ? contribution.status : 'pending', amount: contribution.amount }, data: { status: 'collected', amount: intoPlan, ...(contribution.status === 'owed' ? { createdAt: new Date() } : {}) } })
         : { count: 0 };
       if (claimed.count === 1) {
         await postLedgerEntries(tx, [
-          { account: 'platform_cash:paystack', debit: toSavings, credit: 0, reference: transaction.id, details: 'Savings plan contribution (bank)' },
-          { account: `savings_goal:${goal!.id}`, debit: 0, credit: toSavings, reference: transaction.id, details: 'Savings plan contribution (bank)' },
+          { account: 'platform_cash:paystack', debit: intoPlan, credit: 0, reference: transaction.id, details: 'Savings plan contribution (bank)' },
+          { account: `savings_goal:${goal!.id}`, debit: 0, credit: intoPlan, reference: transaction.id, details: 'Savings plan contribution (bank)' },
         ], crypto.randomUUID());
         await tx.savingsGoal.update({
           where: { id: goal!.id },
-          data: { savedAmount: { increment: toSavings }, ...(contribution!.status === 'missed' ? { missedCount: { decrement: 1 } } : {}) },
+          data: { savedAmount: { increment: intoPlan }, ...(wasUnpaid ? { missedCount: { decrement: 1 } } : {}) },
         });
+        const extra = Math.round((toSavings - intoPlan) * 100) / 100;
+        if (extra > 0) await creditMainWallet(tx, transaction.userId, extra, transaction.id, 'Savings debit from your bank: put in the wallet');
       } else {
         // Already saved another way (the wallet stood in), or the plan has ended: never lose it.
         await creditMainWallet(tx, transaction.userId, toSavings, transaction.id, 'Savings debit from your bank: put in the wallet');

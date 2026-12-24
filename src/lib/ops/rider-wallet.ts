@@ -44,7 +44,7 @@ async function summary(userId: string) {
   return NextResponse.json({
     success: true,
     data: {
-      balance: bal.main,
+      balance: bal.balance, // below zero when they owe more than they have
       bonus: bal.bonus,
       withdrawable: bal.withdrawable,
       currency: 'NGN',

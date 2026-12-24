@@ -19,8 +19,8 @@ import { normalizeNigerianPhone } from '../phone-verification';
 
 /**
  * The allocated bike unit for a chassis number. Bikes handed over on a loan often aren't
- * in the stock register yet (staff type the chassis on the loan), so when an approved,
- * active or completed loan has this chassis, the unit is added (or marked allocated) here.
+ * in the stock register yet (staff type the chassis on the loan), so when a loan whose rider
+ * has the bike (see loanByChassis) has this chassis, the unit is added (or marked allocated) here.
  */
 async function bikeUnitForSignIn(chassis: string) {
   const unit = await prisma.bikeUnit.findUnique({ where: { chassisNumber: chassis }, select: { id: true, status: true } });
@@ -76,7 +76,7 @@ async function currentBikeOf(userId: string): Promise<string | null> {
   for (const r of receipts) {
     if ((await currentRiderOf(r.bikeUnitId))?.userId === userId) return r.bikeUnitId;
   }
-  const loans = await prisma.loan.findMany({ where: { userId, status: { in: ['approved', 'active', 'completed'] }, chassisNumber: { not: null } }, orderBy: { createdAt: 'desc' }, select: { chassisNumber: true }, take: 10 });
+  const loans = await prisma.loan.findMany({ where: { userId, status: { in: ['approved', 'active', 'completed', 'defaulted'] }, chassisNumber: { not: null } }, orderBy: { createdAt: 'desc' }, select: { chassisNumber: true }, take: 10 });
   for (const l of loans) {
     const unit = await bikeUnitForSignIn(normalizeChassis(l.chassisNumber!));
     if (unit && (await currentRiderOf(unit.id))?.userId === userId) return unit.id;

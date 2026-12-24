@@ -37,15 +37,20 @@ export function connectionOf(lastSeenAt: Date | null | undefined, now = Date.now
 
 export const MODE_NAMES: Record<number, string> = { 1: 'Low', 2: 'Medium', 3: 'High', 4: 'Medium-high', 5: 'Super high', 255: 'Gear 0' };
 
-/** Loans whose rider has (or is about to get) the bike. Rejected and defaulted ones don't count. */
-const RIDING_LOAN_STATUSES = ['approved', 'active', 'completed'] as const;
+/**
+ * Loans whose rider has (or is about to get) the bike. A defaulted one counts once the bike was
+ * handed over: they still have it, and need the app to pay and to call for help. Taking the bike
+ * back (its unit is no longer 'allocated') is what ends their access.
+ */
+const RIDING_LOAN_STATUSES = ['approved', 'active', 'completed', 'defaulted'] as const;
 
 /** "lgx-ch4 cd0…" → "LGXCH4CD0…": how chassis numbers are compared everywhere. */
 export const normalizeChassis = (raw: string) => raw.trim().toUpperCase().replace(/[^A-Z0-9]/g, '');
 
 /**
  * The newest approved / active / completed loan with this chassis number, as staff typed it
- * at approval or handover. Compared ignoring case, spaces and dashes.
+ * at approval or handover, or else a defaulted one that was handed over. Compared ignoring
+ * case, spaces and dashes.
  */
 export async function loanByChassis(chassisRaw: string) {
   const chassis = normalizeChassis(chassisRaw);
@@ -53,8 +58,8 @@ export async function loanByChassis(chassisRaw: string) {
   const rows = await prisma.$queryRaw<{ id: string }[]>`
     SELECT id FROM loans
     WHERE upper(regexp_replace("chassisNumber", '[^A-Za-z0-9]', '', 'g')) = ${chassis}
-      AND status::text IN ('approved', 'active', 'completed')
-    ORDER BY "approvedAt" DESC NULLS LAST, "createdAt" DESC
+      AND (status::text IN ('approved', 'active', 'completed') OR (status::text = 'defaulted' AND "disbursedAt" IS NOT NULL))
+    ORDER BY (status::text = 'defaulted'), "approvedAt" DESC NULLS LAST, "createdAt" DESC
     LIMIT 1`;
   if (!rows[0]) return null;
   return prisma.loan.findFirst({

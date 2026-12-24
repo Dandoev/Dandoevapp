@@ -15,6 +15,7 @@ import logger from './logger';
 import { getSetting } from './integration-settings';
 import { postLedgerEntries } from './ledger';
 import { ensureWallet } from './wallet';
+import { FROZEN_WALLET_MESSAGE } from './plan-reserve';
 import { enqueueNotification } from './queue';
 import { naira } from './customer-notice';
 import { alertPayoutUnfunded, checkPayoutBalanceSoon, isUnfundedError } from './paystack-balance';
@@ -111,6 +112,11 @@ export async function payoutFromWallet(opts: { userId: string; amount: number; b
 
   // 1. Take it off the wallet, only if it's there.
   const txn = await prisma.$transaction(async (tx) => {
+    // A frozen (suspended) customer can't withdraw. Staff payouts and closure refunds still go out.
+    if (opts.purpose === 'withdrawal') {
+      const user = await tx.user.findUnique({ where: { id: opts.userId }, select: { customerStatus: true } });
+      if (user?.customerStatus === 'suspended') throw new PayoutError(FROZEN_WALLET_MESSAGE, 403);
+    }
     const wallet = await ensureWallet(tx, opts.userId);
     const taken = await tx.wallet.updateMany({ where: { id: wallet.id, mainBalance: { gte: amount + fee } }, data: { mainBalance: { decrement: amount + fee } } });
     if (taken.count === 0) throw new PayoutError('There is not enough money in the wallet for this.');

@@ -36,8 +36,9 @@ describe('what a plan keeps in the wallet', () => {
   });
 });
 
-function fakeDb(plans: { id: string; status: string; monthlyRepayment: number }[], rows: (ReturnType<typeof row> & { loanId: string })[]) {
+function fakeDb(plans: { id: string; status: string; monthlyRepayment: number }[], rows: (ReturnType<typeof row> & { loanId: string })[], customerStatus = 'registered') {
   return {
+    user: { findUnique: async () => ({ customerStatus }) },
     loan: { findMany: async () => plans },
     repayment: {
       findMany: async () => rows.filter((r) => r.status !== 'paid'),
@@ -51,6 +52,13 @@ describe('withdrawing with a plan open', () => {
     const w = await withdrawableWithPlan(fakeDb([], []), 'u', now);
     expect(w.withdrawable).toBe(50_000);
     expect(w.note).toBeNull();
+  });
+
+  it('suspended customer: nothing, even without a plan', async () => {
+    const w = await withdrawableWithPlan(fakeDb([], [], 'suspended'), 'u', now);
+    expect(w.withdrawable).toBe(0);
+    expect(w.main).toBe(50_000);
+    expect(w.blocked).toMatch(/frozen/);
   });
 
   it('active plan: the wallet less the next 2 payments', async () => {

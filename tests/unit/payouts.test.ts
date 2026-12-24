@@ -2,8 +2,9 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 // A tiny wallet + payment store, enough for payoutFromWallet.
 const { state, tx } = vi.hoisted(() => {
-const state = { balance: 0, txns: [] as any[] };
+const state = { balance: 0, customerStatus: 'registered', txns: [] as any[] };
 const tx = {
+  user: { findUnique: async () => ({ customerStatus: state.customerStatus }) },
   wallet: {
     updateMany: async ({ where, data }: any) => {
       if (state.balance < where.mainBalance.gte) return { count: 0 };
@@ -29,7 +30,7 @@ import { bankCodeForName, nameMatches, payoutFromWallet, PayoutError } from '@/l
 const reply = (data: unknown, ok = true) => ({ ok, status: ok ? 200 : 400, json: async () => ({ status: ok, message: ok ? 'ok' : 'Insufficient balance', data }) });
 const bank = { code: '058', name: 'GTBank', accountNumber: '0123456789', accountName: 'ADA OBI' };
 
-beforeEach(() => { state.balance = 5000; state.txns = []; vi.restoreAllMocks(); });
+beforeEach(() => { state.balance = 5000; state.customerStatus = 'registered'; state.txns = []; vi.restoreAllMocks(); });
 
 describe('payouts', () => {
   it('only pays an account in the customer\'s own name', () => {
@@ -52,6 +53,18 @@ describe('payouts', () => {
     expect(r.status).toBe('pending');
     expect(state.balance).toBe(3000);
     expect(state.txns[0].status).toBe('pending');
+  });
+
+  it('a suspended customer cannot withdraw, but a closure refund still goes out', async () => {
+    state.customerStatus = 'suspended';
+    const fetchSpy = vi.spyOn(globalThis, 'fetch')
+      .mockResolvedValueOnce(reply({ recipient_code: 'RCP_1' }) as any)
+      .mockResolvedValueOnce(reply({ status: 'pending', transfer_code: 'TRF_1' }) as any);
+    await expect(payoutFromWallet({ userId: 'u1', amount: 2000, bank, purpose: 'withdrawal', reason: 'test' })).rejects.toThrow(/frozen/);
+    expect(state.balance).toBe(5000);
+    expect(fetchSpy).not.toHaveBeenCalled();
+    await payoutFromWallet({ userId: 'u1', amount: 2000, bank, purpose: 'account_closure_refund', reason: 'test' });
+    expect(state.balance).toBe(3000);
   });
 
   it('puts the money back when Paystack refuses', async () => {

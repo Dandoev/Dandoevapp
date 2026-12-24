@@ -9,6 +9,9 @@ import { type TxClient } from './prisma-types';
 import { getWalletReserveInstalments } from './loan-settings';
 import { withdrawableBalance } from './wallet';
 
+/** A suspended customer can still sign in, but can't send wallet money to a bank. */
+export const FROZEN_WALLET_MESSAGE = 'Your wallet is frozen, so you can\'t withdraw from it. Call DandoEv to sort it out.';
+
 /** Plans that hold wallet money (same list as before this rule). */
 export const HOLDING_PLAN_STATUSES = ['active', 'approved', 'under_review', 'pending', 'defaulted'] as const;
 
@@ -86,7 +89,12 @@ const naira = (n: number) => `₦${n.toLocaleString('en-NG', { maximumFractionDi
  * so it counts towards what's kept: withdrawable = main − max(bonus, kept).
  */
 export async function withdrawableWithPlan(db: Db, userId: string, now = new Date()): Promise<WithdrawableWithPlan> {
-  const [bal, reserve] = await Promise.all([withdrawableBalance(db, userId), planReserve(db, userId, now)]);
+  const [bal, reserve, user] = await Promise.all([
+    withdrawableBalance(db, userId),
+    planReserve(db, userId, now),
+    db.user.findUnique({ where: { id: userId }, select: { customerStatus: true } }),
+  ]);
+  if (user?.customerStatus === 'suspended') return { ...bal, withdrawable: 0, reserve, blocked: FROZEN_WALLET_MESSAGE, note: null };
   if (!reserve.hasPlan) return { ...bal, reserve, blocked: null, note: null };
   if (reserve.defaulted) {
     return { ...bal, withdrawable: 0, reserve, blocked: 'Your plan is in default, so your wallet money goes to what you owe. Call DandoEv to sort it out.', note: null };

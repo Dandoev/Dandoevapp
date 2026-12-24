@@ -183,6 +183,11 @@ export const POST = withAuth(
           if (data.monthlyIncome && data.monthlyIncome < terms.minMonthlyIncome) {
             return NextResponse.json({ error: 'Your monthly income is below the minimum for a plan.' }, { status: 400 });
           }
+          // A frozen account can't apply; applying would also overwrite its suspended status.
+          const account = await prisma.user.findUnique({ where: { id: ctx.user.sub }, select: { customerStatus: true } });
+          if (account?.customerStatus === 'suspended') {
+            return NextResponse.json({ error: 'Your account is frozen, so you can\'t apply for a plan. Call DandoEv to sort it out.' }, { status: 403 });
+          }
           const deliveryFee = deliveryFeeFor(data.deliveryType, data.deliveryState, terms);
           const savingsQuote = quoteSavingsPlan(
             data.savingsPlan ?? { type: 'none' },

@@ -31,6 +31,8 @@ export const GET = withRoles(REVIEWER_ROLES, async (req: NextRequest, ctx: ApiCo
             lastName: true,
             email: true,
             phone: true,
+            employmentStatus: true,
+            workAreas: true,
             bvnVerified: true,
             bvnVerifications: {
               where: { status: { in: ['verified', 'review'] } },
@@ -59,6 +61,8 @@ export const GET = withRoles(REVIEWER_ROLES, async (req: NextRequest, ctx: ApiCo
             name: `${user.firstName} ${user.lastName}`.trim(),
             email: user.email,
             phone: user.phone,
+            workType: user.employmentStatus,
+            workAreas: user.workAreas,
             bvnVerified: user.bvnVerified,
             bvnName: user.bvnVerifications[0]?.bvnFullName ?? null,
             selfieUrl: await viewableUrl(user.kycDocuments[0]?.fileUrl),

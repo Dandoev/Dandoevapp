@@ -39,6 +39,7 @@ export type Routes = {
   SetNewPassword: { email?: string } | undefined;
   // Account
   VerifyIdentity: { bike?: Bike } | undefined;
+  WorkDetails: undefined;
   KycRider: { bike?: Bike } | undefined;
   KycLevel1: { kind?: 'bvn' | 'nin'; withSelfie?: boolean; bike?: Bike } | undefined;
   KycLevel2: { bike?: Bike } | undefined;

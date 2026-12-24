@@ -70,7 +70,7 @@ await check('security policy allows Google Maps and Smile ID only where needed',
 
 // ---- Private APIs refuse anonymous callers ----
 const privateApis = [
-  ['GET', '/api/kyc/status'], ['GET', '/api/kyc/bvn'], ['GET', '/api/receipts'], ['GET', '/api/rider-platforms'],
+  ['GET', '/api/kyc/status'], ['GET', '/api/kyc/bvn'], ['GET', '/api/receipts'], ['GET', '/api/rider-platforms'], ['GET', '/api/user/work-details'], ['PATCH', '/api/user/work-details'],
   ['GET', '/api/rider-verification'], ['GET', '/api/user/account/deletion-request'], ['GET', '/api/wallet/savings'],
   ['GET', '/api/loans'], ['GET', '/api/orders'], ['POST', '/api/kyc/bvn/start'], ['POST', '/api/kyc/smile/session'],
   ['POST', '/api/kyc/address'], ['POST', '/api/kyc/documents/upload'], ['POST', '/api/payments/initialize'],

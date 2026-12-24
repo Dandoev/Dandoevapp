@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { Image, Pressable, RefreshControl, Text, View } from 'react-native';
 import * as Notifications from 'expo-notifications';
-import { ArrowUpRight, Bell, Check, ChevronRight, CircleHelp, Eye, EyeOff, Lock, List, Truck, WifiOff, Plus, ShieldCheck, ShoppingCart } from 'lucide-react-native';
+import { ArrowUpRight, Bell, Check, ChevronRight, CircleHelp, Eye, EyeOff, Lock, List, MapPin, Truck, WifiOff, Plus, ShieldCheck, ShoppingCart } from 'lucide-react-native';
 import { api } from '../lib/api';
 import { askForNotificationsOnce } from '../lib/usePushNotifications';
 import { useCart } from '../lib/cart';
@@ -136,6 +136,12 @@ export default function HomeScreen() {
             {a.loan ? <PlanCard a={a} onPay={() => nav.push('PayNow', { loan: a.loan!, repayment: a.nextDue! })} onOpen={() => setTab('Payments')} />
               : a.application ? <ApplicationCard a={a} onOpen={() => nav.push('ApplicationStatus', { loanId: a.application!.id })} />
               : <NewCustomer onBrowse={() => setTab('Shop')} />}
+
+            {a.needsWorkAreas ? (
+              <Group>
+                <Cell icon={MapPin} tone="warn" title="Where do you ride?" subtitle="Add the areas you work in, e.g. Ikeja or Lekki" chevron onPress={() => nav.push('WorkDetails')} />
+              </Group>
+            ) : null}
 
             {a.order && a.order.status !== 'delivered' ? (
               <Group>

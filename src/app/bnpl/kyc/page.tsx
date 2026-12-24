@@ -3,6 +3,7 @@
 import { useState, useEffect, useCallback } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
+import { useWorkDetails, WorkAreaField, WorkTypeField } from '@/components/WorkDetails';
 import { KYC_DOCUMENT_TYPES, NIGERIAN_STATES } from '@/lib/constants';
 import { CheckCircle2 } from 'lucide-react';
 import BvnVerification, { type BvnStatus } from '@/components/bnpl/BvnVerification';
@@ -75,6 +76,7 @@ export default function KYCPage() {
     const [riderId, setRiderId] = useState('');
     const [startedAt, setStartedAt] = useState('');
     const [activityShot, setActivityShot] = useState<File | null>(null);
+    const work = useWorkDetails();
     const [riderConfirmed, setRiderConfirmed] = useState(false);
     const [savingRider, setSavingRider] = useState(false);
     const [riderError, setRiderError] = useState('');
@@ -184,13 +186,15 @@ export default function KYCPage() {
 
     const submitRider = async () => {
         const plat = platforms.find(p => p.id === platformId);
-        if (!plat || !activityShot || !startedAt || !riderConfirmed) return;
+        if (!plat || !activityShot || !startedAt || !work.complete || !riderConfirmed) return;
         setSavingRider(true);
         setRiderError('');
         const body = new FormData();
         body.set('platformId', plat.id);
         if (riderId.trim()) body.set('riderId', riderId.trim());
         body.set('startedAt', startedAt);
+        body.set('workType', work.workType);
+        body.set('workAreas', JSON.stringify(work.areas));
         body.set('activityScreenshot', activityShot);
         try {
             const r = await fetch('/api/rider-verification', { method: 'POST', body, credentials: 'same-origin' });
@@ -358,12 +362,16 @@ export default function KYCPage() {
                                 </div>
                             ) : (
                                 <div className="flex flex-col gap-3">
-                                    <div className="form-group">
-                                        <label className="form-label" htmlFor="kyc-platform">Delivery platform</label>
-                                        <select id="kyc-platform" className="form-input" value={platformId} onChange={e => setPlatformId(e.target.value)}>
-                                            <option value="">Select company</option>
-                                            {platforms.map(p => <option key={p.id} value={p.id}>{p.name}</option>)}
-                                        </select>
+                                    <WorkTypeField work={work} />
+                                    <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(150px, 1fr))', gap: '0.75rem' }}>
+                                        <div className="form-group">
+                                            <label className="form-label" htmlFor="kyc-platform">Delivery platform</label>
+                                            <select id="kyc-platform" className="form-input" value={platformId} onChange={e => setPlatformId(e.target.value)}>
+                                                <option value="">Select company</option>
+                                                {platforms.map(p => <option key={p.id} value={p.id}>{p.name}</option>)}
+                                            </select>
+                                        </div>
+                                        <WorkAreaField work={work} />
                                     </div>
                                     {selectedPlatform && (
                                         <>
@@ -385,7 +393,7 @@ export default function KYCPage() {
                                             </label>
                                             {riderError && <div style={{ fontSize: 'var(--text-sm)', color: 'var(--danger)' }}>{riderError}</div>}
                                             <button type="button" className="btn btn-primary"
-                                                disabled={savingRider || !activityShot || !startedAt || !riderConfirmed || (selectedPlatform.requiresRiderId && !riderId.trim())}
+                                                disabled={savingRider || !activityShot || !startedAt || !work.complete || !riderConfirmed || (selectedPlatform.requiresRiderId && !riderId.trim())}
                                                 onClick={submitRider}>
                                                 {savingRider ? 'Uploading…' : 'Submit & Continue →'}
                                             </button>

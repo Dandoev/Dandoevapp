@@ -3,6 +3,7 @@
 import { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
+import { useWorkDetails, WorkAreaField, WorkDetailsCard, WorkTypeField } from '@/components/WorkDetails';
 import { Bike, CheckCircle2, Clock, AlertTriangle, ImageIcon, Video } from 'lucide-react';
 
 const BNPL_STEPS = ['Rider', 'Personal Info', 'Identity (KYC)', 'Financial', 'Loan Terms', 'Guarantor', 'Submit'];
@@ -73,6 +74,7 @@ export default function RiderVerificationPage() {
     const [activityShot, setActivityShot] = useState<File | null>(null);
     // Month they started on the platform, YYYY-MM (Level 1)
     const [startedAt, setStartedAt] = useState('');
+    const work = useWorkDetails();
     const [recording, setRecording] = useState<File | null>(null);
     const [confirmed, setConfirmed] = useState(false);
     const [submitting, setSubmitting] = useState(false);
@@ -102,7 +104,7 @@ export default function RiderVerificationPage() {
 
     const tooBig = (f: File | null, mb: number) => !!f && f.size > mb * 1024 * 1024;
     const startedOk = /^\d{4}-\d{2}$/.test(startedAt) && startedAt <= new Date().toISOString().slice(0, 7);
-    const formValid = !!platform && !!activityShot && startedOk && confirmed && (!platform.requiresRiderId || riderId.trim().length > 0)
+    const formValid = !!platform && !!activityShot && startedOk && work.complete && confirmed && (!platform.requiresRiderId || riderId.trim().length > 0)
         && !tooBig(profileShot, IMAGE_MAX_MB) && !tooBig(activityShot, IMAGE_MAX_MB) && !tooBig(recording, VIDEO_MAX_MB);
 
     const submit = async () => {
@@ -116,6 +118,8 @@ export default function RiderVerificationPage() {
         if (profileShot) body.set('profileScreenshot', profileShot);
         body.set('activityScreenshot', activityShot!);
         body.set('startedAt', startedAt);
+        body.set('workType', work.workType);
+        body.set('workAreas', JSON.stringify(work.areas));
         if (recording) body.set('recording', recording);
         try {
             const res = await fetch('/api/rider-verification', { method: 'POST', body, credentials: 'same-origin' });
@@ -183,6 +187,9 @@ export default function RiderVerificationPage() {
                     </div>
                 )}
 
+                {/* Already sent their work details: add or change the kind of work and areas here */}
+                {!loading && verifications.length > 0 && !(showForm && platform) && <WorkDetailsCard work={work} />}
+
                 {/* ---- Submission form ---- */}
                 {!loading && showForm && (
                     <>
@@ -220,6 +227,8 @@ export default function RiderVerificationPage() {
                                 </p>
 
                                 <div className="flex flex-col gap-4">
+                                    <WorkTypeField work={work} />
+                                    <WorkAreaField work={work} />
                                     <div className="form-group">
                                         <label className="form-label" htmlFor="rider-id">
                                             {platform.riderIdLabel || 'Rider ID'} {platform.requiresRiderId ? <span style={{ color: 'var(--danger)' }}>*</span> : <span style={{ color: 'var(--gray-400)', fontWeight: 400 }}>(if you have one)</span>}

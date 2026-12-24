@@ -1841,6 +1841,7 @@ export default function AdminDashboard() {
                                                         ? `${new Date(v.startedWorkingAt).toLocaleDateString('en-GB', { month: 'long', year: 'numeric', timeZone: 'UTC' })} (${workedFor(v.startedWorkingAt)})`
                                                         : 'Not given'}</strong>
                                                 </div>
+                                                <div>Type of work: <strong>{v.customer.workType || 'Not given'}</strong> · Operational area: <strong>{v.customer.workAreas?.join(', ') || 'Not given'}</strong></div>
                                                 <div>
                                                     Name on BVN: <strong>{v.customer.bvnName || (v.customer.bvnVerified ? 'Verified' : 'Not verified yet')}</strong>
                                                 </div>

@@ -3,7 +3,8 @@ import { Alert, KeyboardAvoidingView, Platform, View } from 'react-native';
 import { Lightbulb } from 'lucide-react-native';
 import { Button, ErrorState, Field, Note, Pad, Screen, Skeleton, T, TopBar } from '../components/ui';
 import { Select } from '../components/Select';
-import { ChoiceTile, PhotoSlot, StepDots } from '../components/kyc';
+import { useWorkDetails, WorkAreaSelect, WorkTypeChoice } from '../components/WorkDetails';
+import { PhotoSlot, StepDots } from '../components/kyc';
 import { useNav, useParams } from '../navigation';
 import { api, apiForm } from '../lib/api';
 import { useAsync } from '../lib/useAsync';
@@ -25,10 +26,11 @@ export default function KycRiderScreen() {
   const [platform, setPlatform] = useState<RiderPlatform | null>(null);
   const [riderId, setRiderId] = useState('');
   const [activity, setActivity] = useState<Photo | null>(null);
+  const work = useWorkDetails();
   const [sending, setSending] = useState(false);
 
   const submit = async () => {
-    if (!platform || !activity) return;
+    if (!platform || !activity || !work.complete) return;
     const m = MONTHS.indexOf(month) + 1;
     if (!m || !year) { Alert.alert('One more thing', 'Choose the month and year you started.'); return; }
     const startedAt = `${year}-${String(m).padStart(2, '0')}`;
@@ -44,6 +46,8 @@ export default function KycRiderScreen() {
       form.append('platformId', platform.id);
       if (riderId.trim()) form.append('riderId', riderId.trim());
       form.append('startedAt', startedAt);
+      form.append('workType', work.workType);
+      form.append('workAreas', JSON.stringify(work.areas));
       form.append('activityScreenshot', { uri: activity.uri, name: activity.name, type: activity.type } as any);
       await apiForm('/api/rider-verification', form);
       await advanceKyc(nav.replace, bike);
@@ -57,17 +61,26 @@ export default function KycRiderScreen() {
   if (step === 0) {
     return (
       <Screen topBar={<TopBar title="KYC · Your work" onBack={nav.back} />}
-        footer={<Button title="Continue" disabled={!platform} onPress={() => setStep(1)} />}>
+        footer={<Button title="Continue" disabled={!platform || !work.complete} onPress={() => setStep(1)} />}>
         <Pad>
           <StepDots total={5} current={1} />
-          <T v="title1">Which company do you ride for?</T>
-          <T v="body" style={{ marginTop: 8, marginBottom: 20 }}>Tap one. If you ride for more than one, pick the one you use most.</T>
+          <T v="title1">What describes your work?</T>
+          <T v="body" style={{ marginTop: 8, marginBottom: 20 }}>Tap one, then choose who you ride for and where.</T>
+          <WorkTypeChoice work={work} />
           {q.loading && !q.data ? (
-            <View style={{ gap: 10 }}>{[0, 1, 2, 3, 4].map(i => <Skeleton key={i} w="100%" h={58} r={12} />)}</View>
+            <Skeleton w="100%" h={56} r={15} style={{ marginTop: 12 }} />
           ) : !q.data ? (
             <ErrorState title="Couldn't load the list" message={q.error?.message ?? ''} onRetry={q.refresh} />
           ) : (
-            q.data.map(p => <ChoiceTile key={p.id} label={p.name} selected={platform?.id === p.id} onPress={() => setPlatform(p)} />)
+            <>
+              <View style={{ flexDirection: 'row', gap: 10, marginTop: 12 }}>
+                <View style={{ flex: 1 }}>
+                  <Select label="Platform" value={platform?.name ?? ''} options={q.data.map(p => p.name)} onChange={name => setPlatform(q.data?.find(p => p.name === name) ?? null)} />
+                </View>
+                <View style={{ flex: 1 }}><WorkAreaSelect work={work} /></View>
+              </View>
+              <T v="caption">If you ride for more than one company, pick the one you use most. You can choose more than one area.</T>
+            </>
           )}
         </Pad>
       </Screen>

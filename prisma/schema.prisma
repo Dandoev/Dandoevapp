@@ -190,7 +190,8 @@ model User {
   address           String?
   city              String?
   state             String?
-  employmentStatus  String?
+  employmentStatus  String?        // kind of work, e.g. "Logistics rider" (src/lib/work-details.ts)
+  workAreas         String[]       @default([]) // areas they ride in, e.g. "Ikeja"
   monthlyIncome     Decimal?       @db.Decimal(15, 2)
   employerName      String?
   employerAddress   String?

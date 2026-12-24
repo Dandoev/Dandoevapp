@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { withAuth, getClientIp, type ApiContext } from '@/lib/api-handler';
 import { uploadPrivateFile, deletePrivateFiles, UploadRejectedError } from '@/lib/storage';
+import { cleanWorkAreas, isWorkType } from '@/lib/work-details';
 import { checkRateLimit, rateLimitResponse } from '@/lib/rate-limiter';
 import prisma from '@/lib/prisma';
 import logger from '@/lib/logger';
@@ -40,6 +41,7 @@ export const GET = withAuth(async (req: NextRequest, ctx: ApiContext) => {
  *   riderId             required when the platform uses rider IDs
  *   platformPhone       phone number registered on the platform (optional)
  *   startedAt           required — month they started on the platform, YYYY-MM
+ *   workType, workAreas kind of work, and areas as a JSON list (older app versions don't send them)
  *   activityScreenshot  required — dashboard work activity (trips or earnings, last 30 days)
  *   profileScreenshot   optional — platform profile showing name and photo
  *   recording           optional — short screen recording of the rider app
@@ -88,6 +90,19 @@ export const POST = withAuth(async (req: NextRequest, ctx: ApiContext) => {
   }
   if (!activityScreenshot) {
     return NextResponse.json({ error: 'Please add a screenshot of your dashboard work activity.' }, { status: 400 });
+  }
+
+  const work: { employmentStatus?: string; workAreas?: string[] } = {};
+  if (text('workType')) {
+    if (!isWorkType(text('workType'))) return NextResponse.json({ error: 'Choose what describes your work.' }, { status: 400 });
+    work.employmentStatus = text('workType');
+  }
+  if (text('workAreas')) {
+    let sent: unknown = null;
+    try { sent = JSON.parse(text('workAreas')); } catch { /* refused below */ }
+    const checked = cleanWorkAreas(sent);
+    if (!checked.areas) return NextResponse.json({ error: checked.error }, { status: 400 });
+    work.workAreas = checked.areas;
   }
 
   const open = await prisma.riderVerification.findFirst({
@@ -142,6 +157,7 @@ export const POST = withAuth(async (req: NextRequest, ctx: ApiContext) => {
     }
 
     stage = 'saving the details';
+    if (Object.keys(work).length) await prisma.user.update({ where: { id: userId }, data: work });
     const verification = await prisma.riderVerification.create({
       data: {
         userId,

@@ -24,7 +24,7 @@ export function Select({ label, value, options, onChange, error, search }: { lab
       <Label>{label}</Label>
       <Pressable onPress={() => setOpen(true)} accessibilityRole="button" accessibilityLabel={`${label}: ${value || 'not chosen'}`}
         style={{ height: 56, borderRadius: 15, backgroundColor: c.surface, borderWidth: error ? 1.5 : 1, borderColor: error ? c.crit : c.line, flexDirection: 'row', alignItems: 'center', paddingHorizontal: 16 }}>
-        <Text style={{ flex: 1, fontFamily: font.regular, fontSize: 16, color: value ? c.ink : c.ink3 }}>{value || 'Choose'}</Text>
+        <Text numberOfLines={1} style={{ flex: 1, fontFamily: font.regular, fontSize: 16, color: value ? c.ink : c.ink3 }}>{value || 'Choose'}</Text>
         <ChevronDown size={20} color={c.ink3} strokeWidth={STROKE} />
       </Pressable>
       {error ? <Text style={{ fontFamily: font.regular, fontSize: 13, color: c.crit, marginTop: 7 }}>{error}</Text> : null}

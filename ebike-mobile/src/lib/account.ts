@@ -11,6 +11,8 @@ export type Account = {
   photoUrl: string | null;
   firstName: string;
   kycStatus: string;
+  /** Gave their work details before we asked which areas they ride in. */
+  needsWorkAreas: boolean;
   walletBalance: number;
   notifications: Notification[];
   unread: number;
@@ -54,6 +56,7 @@ export function summarise(dashboard: any, loans: Loan[], orders: Order[], saving
     photoUrl: profile.photoUrl ?? null,
     firstName: name.split(' ')[0] || '',
     kycStatus: profile.kycStatus ?? 'pending',
+    needsWorkAreas: !!profile.needsWorkAreas,
     walletBalance: Number(profile.wallet?.mainBalance ?? savings?.mainBalance ?? 0),
     notifications,
     unread: typeof dashboard?.unreadCount === 'number' ? dashboard.unreadCount : notifications.filter(n => !n.isRead).length,

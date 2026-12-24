@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { ActivityIndicator, Alert, Pressable, RefreshControl, Switch, View } from 'react-native';
 import {
-  ArrowLeftRight, ArrowUpRight, Bell, Headset, Camera, BellRing, FileText, Fingerprint, History, IdCard, KeyRound, LogOut, Plus, ScanFace, Smartphone, Trash2, Truck, User, UserPen,
+  ArrowLeftRight, ArrowUpRight, Bell, Headset, Camera, BellRing, FileText, Fingerprint, History, IdCard, KeyRound, LogOut, MapPin, Plus, ScanFace, Smartphone, Trash2, Truck, User, UserPen,
 } from 'lucide-react-native';
 import { Avatar, Card, Cell, Chip, Group, LargeTitle, Pad, SafeTop, Screen, Skeleton, T } from '../components/ui';
 import { useTheme } from '../theme';
@@ -139,6 +139,10 @@ export default function ProfileScreen() {
           <Cell icon={UserPen} tone={missingDetails(me).length ? 'warn' : 'neu'} title="Personal details"
             subtitle={missingDetails(me).length ? `Not complete: add your ${missingDetails(me).join(' and ')}` : 'Date of birth and home address'}
             chevron onPress={() => nav.push('EditProfile')} />
+          {me?.workAreas ? (
+            <Cell icon={MapPin} tone={me.workAreas.length ? 'neu' : 'warn'} title="Your work and operational area"
+              subtitle={me.workAreas.join(', ') || 'Add the areas you ride in'} chevron onPress={() => nav.push('WorkDetails')} />
+          ) : null}
           <Cell icon={IdCard} tone="neu" title="KYC verification" subtitle="Required for Buy Now, Pay Later" chevron onPress={() => nav.push('VerifyIdentity')} />
           {q.data?.order ? <Cell icon={Truck} tone="neu" title="My order" subtitle={q.data.order.bike.name} chevron onPress={() => nav.push('Order', { order: q.data!.order! })} /> : null}
         </Group>

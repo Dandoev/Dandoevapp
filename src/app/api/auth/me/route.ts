@@ -45,6 +45,7 @@ export async function GET(req: NextRequest) {
         address: true,
         city: true,
         state: true,
+        workAreas: true,
         bankName: true,
         bankAccountName: true,
         bvnVerified: true,

@@ -27,7 +27,7 @@ export const GET = withRoles(['super_admin', 'finance_admin', 'compliance_office
       user: {
         select: {
           id: true, firstName: true, lastName: true, middleName: true, email: true, phone: true, isPhoneVerified: true, dateOfBirth: true,
-          address: true, city: true, state: true, createdAt: true, bvnVerified: true, ninVerified: true, bankName: true, bankAccountName: true, monoAccountId: true,
+          address: true, city: true, state: true, employmentStatus: true, workAreas: true, createdAt: true, bvnVerified: true, ninVerified: true, bankName: true, bankAccountName: true, monoAccountId: true,
         },
       },
     },
@@ -69,7 +69,7 @@ export const GET = withRoles(['super_admin', 'finance_admin', 'compliance_office
       applicant: {
         id: u.id, name: [u.firstName, u.middleName, u.lastName].filter(Boolean).join(' '), email: isPlaceholderEmail(u.email) ? null : u.email, phone: u.phone,
         phoneVerified: u.isPhoneVerified, dateOfBirth: u.dateOfBirth, address: [u.address, u.city, u.state].filter(Boolean).join(', ') || null,
-        joined: u.createdAt, bvnVerified: u.bvnVerified, ninVerified: u.ninVerified,
+        workType: u.employmentStatus, workAreas: u.workAreas, joined: u.createdAt, bvnVerified: u.bvnVerified, ninVerified: u.ninVerified,
         bank: u.bankName ? `${u.bankName}${u.bankAccountName ? ` · ${u.bankAccountName}` : ''}` : null,
         // Mono fills the bank details in when the customer links; otherwise they were typed in.
         bankFromMono: !!u.monoAccountId,

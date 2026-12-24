@@ -14,7 +14,7 @@ type Step = { label: string; state: string };
 type Details = {
     loan: { id: string; status: string; createdAt: string; tenure: number; repaymentIntervalDays: number; repaymentDayOfWeek: number | null; loanAmount: number; installment: number; totalRepayable: number; payments: number | null; deliveryFee: number; insurance: number; rejectionReason: string | null; guarantorsVerified: boolean; savings?: { each: number; overPlan: number; savedSoFar: number } };
     bike: { name: string; brand: string; price: number; image: string | null } | null;
-    applicant: { id: string; name: string; email: string | null; phone: string | null; phoneVerified: boolean; dateOfBirth: string | null; address: string | null; joined: string; bvnVerified: boolean; ninVerified: boolean; bank: string | null; bankFromMono?: boolean };
+    applicant: { id: string; name: string; email: string | null; phone: string | null; phoneVerified: boolean; dateOfBirth: string | null; address: string | null; workType: string | null; workAreas: string[]; joined: string; bvnVerified: boolean; ninVerified: boolean; bank: string | null; bankFromMono?: boolean };
     kyc: { nextStep: string; completed: boolean; verified: boolean; steps: Step[] };
     faceCheck: { provider: string; status: string; reason: string | null; at: string; ninLast4: string | null } | null;
     work: { platform: string; status: string; startedWorkingAt: string | null; riderId: string | null; flags: string[]; activityScreenshot: string | null; profileScreenshot: string | null; recording: string | null }[];
@@ -181,6 +181,8 @@ export default function ApplicationDetails({ loanId, onClose, onAccountAction, s
                         </Section>
 
                         <Section title="Work">
+                            <Row k="Type of work" v={data.applicant.workType || 'Not given'} />
+                            <Row k="Operational area" v={data.applicant.workAreas.join(', ') || 'Not given'} />
                             {data.work.length === 0 && <div style={{ fontSize: 'var(--text-sm)', color: 'var(--gray-500)' }}>No work details submitted.</div>}
                             {data.work.map((w, i) => (
                                 <div key={i} style={{ marginBottom: '0.5rem' }}>

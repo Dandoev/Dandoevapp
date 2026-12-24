@@ -25,6 +25,8 @@ export const GET = withAuth(async (req: NextRequest, ctx: ApiContext) => {
           kycStatus: true,
           customerStatus: true,
           profileImageUrl: true,
+          workAreas: true,
+          riderVerifications: { select: { id: true }, take: 1 },
           wallet: true,
         },
       }),
@@ -82,6 +84,8 @@ export const GET = withAuth(async (req: NextRequest, ctx: ApiContext) => {
         name: `${user.firstName} ${user.lastName}`,
         kycStatus: user.kycStatus,
         customerStatus: user.customerStatus,
+        // Gave their work details before we asked where they ride.
+        needsWorkAreas: user.riderVerifications.length > 0 && user.workAreas.length === 0,
         wallet: user.wallet,
         photoUrl: await viewableUrl(user.profileImageUrl, 3600).catch(() => null),
       },

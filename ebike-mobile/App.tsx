@@ -44,6 +44,7 @@ import ActivityScreen from './src/screens/ActivityScreen';
 import OrderScreen from './src/screens/OrderScreen';
 import VerifyIdentityScreen from './src/screens/VerifyIdentityScreen';
 import VerifyBvnScreen from './src/screens/VerifyBvnScreen';
+import WorkDetailsScreen from './src/screens/WorkDetailsScreen';
 import KycRiderScreen from './src/screens/KycRiderScreen';
 import KycLevel1Screen from './src/screens/KycLevel1Screen';
 import KycLevel2Screen from './src/screens/KycLevel2Screen';
@@ -84,6 +85,7 @@ const SCREENS: Record<RouteName, React.ComponentType> = {
   ContactSupport: ContactSupportScreen,
   VerifyIdentity: VerifyIdentityScreen,
   VerifyBvn: VerifyBvnScreen,
+  WorkDetails: WorkDetailsScreen,
   KycRider: KycRiderScreen,
   KycLevel1: KycLevel1Screen,
   KycLevel2: KycLevel2Screen,

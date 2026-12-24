@@ -132,6 +132,8 @@ export default function CompliancePanel({ bvn, address, face, docs, guarantorPro
           <Field label={x.platform?.riderIdLabel || 'Rider ID'}><strong>{x.riderIdOnPlatform || '—'}</strong></Field>
           <Field label="Platform phone"><strong>{x.platformPhone || '—'}</strong></Field>
           <Field label="Started working"><strong>{x.startedWorkingAt ? new Date(x.startedWorkingAt).toLocaleDateString('en-GB', { month: 'long', year: 'numeric', timeZone: 'UTC' }) : 'Not given'}</strong></Field>
+          <Field label="Type of work"><strong>{x.customer?.workType || 'Not given'}</strong></Field>
+          <Field label="Operational area"><strong>{x.customer?.workAreas?.join(', ') || 'Not given'}</strong></Field>
           <Field label="Name on BVN"><strong>{x.customer?.bvnName || (x.customer?.bvnVerified ? 'Verified' : 'Not verified yet')}</strong></Field>
           {x.flags?.length ? <Field label="Flags">{x.flags.map((f: string) => <Mismatch key={f}>{f}</Mismatch>)}</Field> : null}
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(150px, 1fr))', gap: '0.75rem', margin: '0.75rem 0' }}>

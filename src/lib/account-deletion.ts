@@ -188,6 +188,7 @@ export async function performAccountDeletion(
         city: null,
         state: null,
         employmentStatus: null,
+        workAreas: [],
         monthlyIncome: null,
         employerName: null,
         employerAddress: null,

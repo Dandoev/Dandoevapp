@@ -105,6 +105,8 @@ export type Me = {
   address?: string | null;
   city?: string | null;
   state?: string | null;
+  /** Areas they ride in. Missing on older servers. */
+  workAreas?: string[];
   bankName?: string | null;
   bankAccountName?: string | null;
   bvnVerified?: boolean;

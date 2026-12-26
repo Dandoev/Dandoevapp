@@ -1,4 +1,4 @@
-// Firebase settings for the DandoEv Rider app (project "dandoev"), the same
+// Firebase settings for the DandoEv Riders app (project "dandoev"), the same
 // values as android/app/google-services.json and ios/Runner/GoogleService-Info.plist.
 // These are app identifiers, not secrets. Regenerate if the Firebase apps change.
 import 'package:firebase_core/firebase_core.dart';

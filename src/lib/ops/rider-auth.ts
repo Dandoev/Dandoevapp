@@ -106,7 +106,7 @@ async function sendCode(userId: string, phone: string, bikeUnitId: string) {
   const devCode = process.env.NODE_ENV !== 'production' ? process.env.RIDER_OTP_DEV_CODE : undefined;
   if (!devCode) {
     try {
-      await sendSms(phone, `Your DandoEv Rider code is ${code}. It expires in 10 minutes. Don't share it.`, 'otp');
+      await sendSms(phone, `Your DandoEv Riders code is ${code}. It expires in 10 minutes. Don't share it.`, 'otp');
     } catch (e) {
       logger.error({ error: (e as Error).message }, 'Rider sign-in SMS failed');
       throw new RiderAuthError("We couldn't send the code just now. Try again in a minute.", 502, 'sms_failed');
@@ -139,7 +139,7 @@ export async function verifyRiderSignIn(requestId: string, code: string) {
     prisma.opsRiderOtp.update({ where: { id: otp.id }, data: { usedAt: new Date() } }),
     prisma.opsRiderSession.updateMany({ where: { userId: otp.userId, revokedAt: null }, data: { revokedAt: new Date() } }),
     prisma.opsRiderSession.create({ data: { userId: otp.userId, bikeUnitId: otp.bikeUnitId, tokenHash: sha256(token) } }),
-    prisma.auditLog.create({ data: { userId: otp.userId, action: 'rider_app_sign_in', resource: 'bike_unit', resourceId: otp.bikeUnitId, details: 'Signed in to DandoEv Rider with an SMS code' } }),
+    prisma.auditLog.create({ data: { userId: otp.userId, action: 'rider_app_sign_in', resource: 'bike_unit', resourceId: otp.bikeUnitId, details: 'Signed in to DandoEv Riders with an SMS code' } }),
   ]);
   return { token, userId: otp.userId, bikeUnitId: otp.bikeUnitId };
 }

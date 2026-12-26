@@ -9,7 +9,7 @@ const ALLOWED = ['kyc-selfie-done', 'bank-linked', 'kyc-address-done', 'direct-d
 /**
  * Mono Prove, Mono Connect or Paystack (payments started in the app) sends the customer here when they finish.
  * The in-app browser closes as soon as we hand over to dandoev://.
- * The DandoEv Rider app (?app=rider) has no app link: the rider closes the page and the app checks the payment.
+ * The DandoEv Riders app (?app=rider) has no app link: the rider closes the page and the app checks the payment.
  */
 function AppReturn() {
   const q = useSearchParams();
@@ -25,7 +25,7 @@ function AppReturn() {
       <div style={{ maxWidth: 420, textAlign: 'center' }}>
         <h1 style={{ fontSize: 24, fontWeight: 700, color: '#1C1C1F', margin: 0 }}>All done</h1>
         <p style={{ color: '#5B5D76', marginTop: 12, lineHeight: 1.5 }}>
-          {rider ? 'Close this page to go back to the DandoEv Rider app.' : 'You can go back to the DandoEV app now.'}
+          {rider ? 'Close this page to go back to the DandoEv Riders app.' : 'You can go back to the DandoEV app now.'}
         </p>
       </div>
     </main>

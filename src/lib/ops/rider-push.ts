@@ -1,5 +1,5 @@
 // ============================================================
-// Rider alerts + push notifications for the DandoEv Rider app.
+// Rider alerts + push notifications for the DandoEv Riders app.
 // Every rider alert is saved (the app's Alerts tab) and pushed to each phone the
 // rider is signed in on: FCM for Android, APNs straight to Apple for iPhone (the
 // same .p8 key as the DandoEv app, sent with the Rider app's bundle ID).

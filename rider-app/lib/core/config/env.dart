@@ -10,7 +10,7 @@ abstract final class Env {
   static const useMock = bool.fromEnvironment('USE_MOCK', defaultValue: false);
 
   /// Shown in support and crash reports.
-  static const appName = 'DandoEv Rider';
+  static const appName = 'DandoEv Riders';
 
   /// Fallback support line, used only until the admin's number has loaded once.
   /// Normally set in Admin → Loan Settings → Support contact (see core/support).

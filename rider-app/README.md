@@ -1,4 +1,4 @@
-# DandoEv Rider
+# DandoEv Riders
 
 The rider app for DandoEv bikes: charge and status, the map of swap stations,
 battery swaps at the cabinet, lock and alarm, live speed, trips, service, road-hazard reports

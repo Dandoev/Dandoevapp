@@ -4,7 +4,7 @@ import { useEffect, useState } from 'react';
 
 type Contact = { phone: string; whatsapp: string; email: string; hours: string };
 
-/** Admin → Loan Settings: how customers reach support (customer app Profile → Contact support, and the DandoEv Rider app's sign-in, account and swap-help screens). */
+/** Admin → Loan Settings: how customers reach support (customer app Profile → Contact support, and the DandoEv Riders app's sign-in, account and swap-help screens). */
 export default function SupportContactSettings({ canEdit }: { canEdit: boolean }) {
     const [saved, setSaved] = useState<Contact | null>(null);
     const [form, setForm] = useState<Contact | null>(null);

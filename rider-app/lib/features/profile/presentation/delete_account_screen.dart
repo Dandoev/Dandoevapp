@@ -29,7 +29,7 @@ const _blockerText = {
 };
 
 const _deleted = [
-  'Your login: you will no longer be able to sign in to DandoEv or DandoEv Rider',
+  'Your login: you will no longer be able to sign in to DandoEv or DandoEv Riders',
   'Your profile, contact, employment and bank details',
   'Your BVN, NIN and identity documents not linked to a plan',
   'Your alerts, notifications and sign-in sessions',
@@ -264,7 +264,7 @@ class _DeleteAccountScreenState extends ConsumerState<DeleteAccountScreen> {
               ]),
             ),
             const SizedBox(height: 16),
-            Text('You can keep using DandoEv Rider until then.', style: AppText.caption.copyWith(color: c.caption)),
+            Text('You can keep using DandoEv Riders until then.', style: AppText.caption.copyWith(color: c.caption)),
           ]),
         ),
         Padding(

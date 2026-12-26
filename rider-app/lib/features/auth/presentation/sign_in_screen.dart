@@ -80,7 +80,7 @@ class _SignInScreenState extends ConsumerState<SignInScreen> {
               const SizedBox(width: 10),
               Text.rich(TextSpan(children: [
                 const TextSpan(text: 'DandoEv '),
-                TextSpan(text: 'Rider', style: TextStyle(color: c.caption, fontWeight: FontWeight.w500)),
+                TextSpan(text: 'Riders', style: TextStyle(color: c.caption, fontWeight: FontWeight.w500)),
               ]), style: AppText.row.copyWith(fontWeight: FontWeight.w600)),
             ])),
             const SizedBox(height: 40),

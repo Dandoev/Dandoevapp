@@ -1,6 +1,6 @@
 // ============================================================
 // Account deletion requests, as the customer sees them. Shared by the DandoEv
-// app (/api/user/account/deletion-request) and the DandoEv Rider app
+// app (/api/user/account/deletion-request) and the DandoEv Riders app
 // (/api/rider/account/deletion-request): one queue, reviewed by staff in
 // Admin → Account Deletions, approved with performAccountDeletion().
 // ============================================================
@@ -52,7 +52,7 @@ export async function requestDeletion(userId: string, rawReason: unknown, source
       resource: 'account_deletion_request',
       resourceId: request.id,
       details: source === 'rider_app'
-        ? 'User requested account deletion from the DandoEv Rider app; awaiting admin review.'
+        ? 'User requested account deletion from the DandoEv Riders app; awaiting admin review.'
         : 'User requested account deletion; awaiting admin review.',
       ipAddress: meta.ip ?? null,
       userAgent: meta.userAgent ?? null,

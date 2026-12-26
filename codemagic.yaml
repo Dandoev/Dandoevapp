@@ -301,7 +301,7 @@ workflows:
           - Team A
 
   # ================================================================
-  # DandoEv Rider (Flutter, rider-app/)
+  # DandoEv Riders (Flutter, rider-app/)
   #
   # One-time setup:
   #   - "prod" group: MAPS_API_KEY (Google Maps), RIDER_API_URL=https://api.dandoev.com
@@ -367,7 +367,7 @@ workflows:
     scripts:
       - name: Settings and next build number (TestFlight's latest + 1)
         script: |
-          [ -n "$RIDER_APP_STORE_APPLE_ID" ] || { echo "Missing RIDER_APP_STORE_APPLE_ID: the Apple ID of the DandoEv Rider app in App Store Connect."; exit 1; }
+          [ -n "$RIDER_APP_STORE_APPLE_ID" ] || { echo "Missing RIDER_APP_STORE_APPLE_ID: the Apple ID of the DandoEv Riders app in App Store Connect."; exit 1; }
           echo "RIDER_API_URL=${RIDER_API_URL:-${EXPO_PUBLIC_API_URL:-$NEXT_PUBLIC_APP_URL}}" >> "$CM_ENV"
           echo "RIDER_USE_MOCK=${RIDER_USE_MOCK:-false}" >> "$CM_ENV"
           # Highest build number Apple already has (TestFlight or App Store), + 1.

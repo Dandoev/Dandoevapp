@@ -1,5 +1,5 @@
 // ============================================================
-// DandoEv Rider app API (/api/rider/*). Contract: rider-app/lib/core/network/mock_backend.dart
+// DandoEv Riders app API (/api/rider/*). Contract: rider-app/lib/core/network/mock_backend.dart
 //
 //   POST /auth/start      { chassis } | { phone }  → { requestId, maskedPhone }
 //   POST /auth/verify     { requestId, code }      → { token, bike }

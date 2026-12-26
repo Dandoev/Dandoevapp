@@ -163,7 +163,7 @@ export async function performAccountDeletion(
     await tx.riderVerification.deleteMany({ where: { userId } });
     await tx.notification.deleteMany({ where: { userId } });
     await tx.refreshToken.deleteMany({ where: { userId } });
-    // DandoEv Rider app: sign the phone out, drop codes and alerts.
+    // DandoEv Riders app: sign the phone out, drop codes and alerts.
     await tx.opsRiderSession.updateMany({ where: { userId, revokedAt: null }, data: { revokedAt: new Date() } });
     await tx.opsRiderOtp.deleteMany({ where: { userId } });
     await tx.opsRiderAlert.deleteMany({ where: { userId } });

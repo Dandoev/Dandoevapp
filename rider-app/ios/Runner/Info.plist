@@ -3,19 +3,19 @@
 <plist version="1.0">
 <dict>
 	<key>NSBluetoothAlwaysUsageDescription</key>
-	<string>DandoEv Rider connects to your bike's display to read its charge and status.</string>
+	<string>DandoEv Riders connects to your bike's display to read its charge and status.</string>
 	<key>NSCameraUsageDescription</key>
 	<string>Scan the code on your bike's chassis plate or on a swap cabinet door.</string>
 	<key>NSLocationWhenInUseUsageDescription</key>
 	<string>Used to place a road hazard you report, so riders nearby can be warned.</string>
 	<key>NSLocationAlwaysAndWhenInUseUsageDescription</key>
-	<string>Used to show swap stations near you and to place a road hazard you report. DandoEv Rider only uses your location while you have the app open.</string>
+	<string>Used to show swap stations near you and to place a road hazard you report. DandoEv Riders only uses your location while you have the app open.</string>
 	<key>NSLocationAlwaysUsageDescription</key>
-	<string>Used to show swap stations near you and to place a road hazard you report. DandoEv Rider only uses your location while you have the app open.</string>
+	<string>Used to show swap stations near you and to place a road hazard you report. DandoEv Riders only uses your location while you have the app open.</string>
 	<key>NSPhotoLibraryUsageDescription</key>
 	<string>Add a photo to a road hazard report.</string>
 	<key>NSFaceIDUsageDescription</key>
-	<string>Open DandoEv Rider with Face ID.</string>
+	<string>Open DandoEv Riders with Face ID.</string>
 	<key>GMSApiKey</key>
 	<string>$(MAPS_API_KEY)</string>
 	<key>CADisableMinimumFrameDurationOnPhone</key>
@@ -23,7 +23,7 @@
 	<key>CFBundleDevelopmentRegion</key>
 	<string>$(DEVELOPMENT_LANGUAGE)</string>
 	<key>CFBundleDisplayName</key>
-	<string>DandoEv Rider</string>
+	<string>DandoEv Riders</string>
 	<key>CFBundleExecutable</key>
 	<string>$(EXECUTABLE_NAME)</string>
 	<key>CFBundleIdentifier</key>

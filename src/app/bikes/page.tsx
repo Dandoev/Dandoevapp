@@ -8,8 +8,9 @@ import { formatNaira, capitalize } from '@/lib/utils';
 import { APP_NAME, BIKE_CATEGORIES } from '@/lib/constants';
 import { quotePlan, perPaymentLabel } from '@/lib/loan-terms';
 import { useLoanTerms } from '@/lib/use-loan-terms';
-import { Zap, Battery, Gauge, Star, ShoppingCart } from 'lucide-react';
+import { Info, Zap, Battery, Gauge, Star, ShoppingCart } from 'lucide-react';
 import { useCart } from '@/lib/cart';
+import { BikeQuickView } from '@/components/bikes/BikeSpecs';
 import type { BikeFilters } from '@/lib/types';
 
 export default function BikeCatalogPage() {
@@ -18,6 +19,9 @@ export default function BikeCatalogPage() {
     const [filters, setFilters] = useState<BikeFilters>({});
     const [showFilters, setShowFilters] = useState(false);
     const catalogue = useCatalogue();
+    const [quickId, setQuickId] = useState<string | null>(null);
+    const quick = catalogue.data.find(b => b.id === quickId);
+    const perPayment = (price: number) => `${formatNaira(quotePlan(price, terms.defaultTenure, terms).installmentAmount)} ${perPaymentLabel(terms.repaymentIntervalDays)} for ${terms.defaultTenure} months`;
 
     const filteredBikes = useMemo(() => {
         let bikes = [...catalogue.data];
@@ -105,7 +109,8 @@ export default function BikeCatalogPage() {
                         const loanAmount = bike.price * (1 - bike.bnplMinDownPayment / 100);
                         const emi = quotePlan(loanAmount, terms.defaultTenure, terms).installmentAmount;
                         return (
-                            <Link href={`/bikes/${bike.id}`} key={bike.id} className="card animate-fade-in-up" style={{ borderRadius: 'var(--radius-2xl)' }}>
+                            <div key={bike.id} className="card animate-fade-in-up" style={{ borderRadius: 'var(--radius-2xl)', display: 'flex', flexDirection: 'column' }}>
+                            <Link href={`/bikes/${bike.id}`} style={{ flex: 1 }}>
                                 <div style={{
                                     height: '200px', display: 'flex', alignItems: 'center', justifyContent: 'center',
                                     background: 'var(--gray-100)',
@@ -154,9 +159,15 @@ export default function BikeCatalogPage() {
                                     </div>
                                 </div>
                             </Link>
+                            <div style={{ padding: '0 var(--space-5) var(--space-5)' }}>
+                                <button type="button" className="btn btn-outline btn-sm btn-full" onClick={() => setQuickId(bike.id)} aria-label={`Quick view of ${bike.name}`} style={{ minHeight: 44, display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '0.4rem' }}><Info size={16} /> Quick view</button>
+                            </div>
+                            </div>
                         );
                     })}
                 </div>
+
+                {quick && <BikeQuickView key={quick.id} bike={quick} perPayment={quick.bnplEligible ? perPayment(quick.price) : null} onClose={() => setQuickId(null)} />}
 
                 {!catalogue.loading && filteredBikes.length === 0 && (
                     <div className="text-center" style={{ padding: '4rem 0' }}>

@@ -7,6 +7,7 @@
 // ============================================================
 import { useEffect, useState } from 'react';
 import type { Bike, BikeAvailability } from './types';
+import { bikeSpecs } from './bike-specs';
 import { supabase } from './supabase';
 
 type StockUpdate = {
@@ -74,6 +75,7 @@ export function toWebBike(b: ApiBike): Bike {
     category: b.category ?? '',
     motorPower: num(b.motorPower),
     batteryCapacity: num(b.batteryCapacity),
+    specs: b.specs ?? bikeSpecs(b),
     range: num(b.rangeKm),
     topSpeed: num(b.topSpeed),
     weight: num(b.weight),

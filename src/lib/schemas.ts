@@ -181,7 +181,12 @@ export const createBikeSchema = z.object({
   colors: z.array(z.string().trim().max(40)).max(20).optional(),
   // Specifications shown on the bike pages
   motorPower: z.number().int().min(0).max(100_000).optional(),      // watts
-  batteryCapacity: z.number().int().min(0).max(100_000).optional(), // Wh
+  batteryCapacity: z.number().int().min(0).max(100_000).optional(), // Ah
+  batteryVolts: z.number().int().min(0).max(200).nullable().optional(),
+  tyres: z.string().trim().max(120).nullable().optional(),
+  brakes: z.string().trim().max(120).nullable().optional(),
+  dashboard: z.string().trim().max(120).nullable().optional(),
+  maxLoadKg: z.number().int().min(0).max(2_000).nullable().optional(),
   rangeKm: z.number().int().min(0).max(2_000).optional(),
   topSpeed: z.number().int().min(0).max(300).optional(),            // km/h
   weight: z.number().min(0).max(1_000).optional(),                  // kg

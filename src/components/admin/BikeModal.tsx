@@ -24,7 +24,7 @@ export default function BikeModal({ bike, onClose, onSave }: BikeModalProps) {
     const [form, setForm] = useState({
         name: '', brand: '', model: '', description: '', price: '', category: '',
         stockQuantity: '0', availability: 'in_stock', bnplEligible: true, bnplMinDownPayment: '0',
-        motorPower: '', batteryCapacity: '', rangeKm: '', topSpeed: '', weight: '', chargingTime: '',
+        motorPower: '', batteryCapacity: '', batteryVolts: '', tyres: '', brakes: '', dashboard: '', maxLoadKg: '', rangeKm: '', topSpeed: '', weight: '', chargingTime: '',
         warranty: '', colors: '', features: '',
     });
 
@@ -51,6 +51,11 @@ export default function BikeModal({ bike, onClose, onSave }: BikeModalProps) {
                 bnplMinDownPayment: toStr(bike.bnplMinDownPayment ?? 0),
                 motorPower: toStr(bike.motorPower),
                 batteryCapacity: toStr(bike.batteryCapacity),
+                batteryVolts: toStr(bike.batteryVolts),
+                tyres: toStr(bike.tyres),
+                brakes: toStr(bike.brakes),
+                dashboard: toStr(bike.dashboard),
+                maxLoadKg: toStr(bike.maxLoadKg),
                 rangeKm: toStr(bike.rangeKm),
                 topSpeed: toStr(bike.topSpeed),
                 weight: toStr(bike.weight),
@@ -177,6 +182,12 @@ export default function BikeModal({ bike, onClose, onSave }: BikeModalProps) {
             bnplMinDownPayment: parseInt(form.bnplMinDownPayment, 10),
             motorPower: optInt(form.motorPower),
             batteryCapacity: optInt(form.batteryCapacity),
+            // null clears a box that was emptied
+            batteryVolts: optInt(form.batteryVolts) ?? null,
+            maxLoadKg: optInt(form.maxLoadKg) ?? null,
+            tyres: form.tyres.trim() || null,
+            brakes: form.brakes.trim() || null,
+            dashboard: form.dashboard.trim() || null,
             rangeKm: optInt(form.rangeKm),
             topSpeed: optInt(form.topSpeed),
             weight: optNum(form.weight),
@@ -359,11 +370,16 @@ export default function BikeModal({ bike, onClose, onSave }: BikeModalProps) {
                         <span className="form-label">Specifications</span>
                         <div className="grid grid-3" style={{ gap: '1rem' }}>
                             {field('motorPower', 'Motor (W)', { type: 'number', min: 0, placeholder: '1500' })}
-                            {field('batteryCapacity', 'Battery (Wh)', { type: 'number', min: 0, placeholder: '2400' })}
+                            {field('batteryVolts', 'Battery voltage (V)', { type: 'number', min: 0, max: 200, placeholder: '48' })}
+                            {field('batteryCapacity', 'Battery size (Ah)', { type: 'number', min: 0, placeholder: '10' })}
                             {field('rangeKm', 'Range (km)', { type: 'number', min: 0, placeholder: '90' })}
                             {field('topSpeed', 'Top speed (km/h)', { type: 'number', min: 0, placeholder: '55' })}
                             {field('weight', 'Weight (kg)', { type: 'number', min: 0, step: '0.1', placeholder: '75' })}
                             {field('chargingTime', 'Charging (hours)', { type: 'number', min: 0, step: '0.5', placeholder: '5' })}
+                            {field('maxLoadKg', 'Maximum load (kg)', { type: 'number', min: 0, placeholder: '150' })}
+                            {field('tyres', 'Tyres', { maxLength: 120, placeholder: '29 inch all-terrain' })}
+                            {field('brakes', 'Brakes', { maxLength: 120, placeholder: 'Front and rear disc' })}
+                            {field('dashboard', 'Dashboard', { maxLength: 120, placeholder: 'Digital, with NFC card' })}
                         </div>
                     </div>
                     <div className="grid grid-2" style={{ gap: '1rem' }}>

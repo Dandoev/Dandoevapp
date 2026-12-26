@@ -3,6 +3,8 @@
 // ============================================================
 
 // ---- User & Auth ----
+import type { BikeSpecs } from './bike-specs';
+
 export type UserRole = 'customer' | 'guarantor' | 'super_admin' | 'finance_admin' | 'compliance_officer' | 'operations_admin';
 export type CustomerStatus = 'guest' | 'registered' | 'bnpl_applicant' | 'active_bnpl' | 'defaulted' | 'suspended';
 export type KYCStatus = 'pending' | 'verified' | 'failed' | 'expired';
@@ -70,7 +72,8 @@ export interface Bike {
   images: string[];
   category: string;
   motorPower: number;       // watts
-  batteryCapacity: number;  // Wh
+  batteryCapacity: number;  // Ah: show `specs` instead
+  specs: BikeSpecs;
   range: number;            // km
   topSpeed: number;         // km/h
   weight: number;           // kg

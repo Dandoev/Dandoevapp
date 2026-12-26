@@ -268,7 +268,12 @@ model Bike {
   images             String[]
   category           String?
   motorPower         Int?             // watts
-  batteryCapacity    Int?             // Wh
+  batteryCapacity    Int?             // Ah (over 200 is read as Wh): see src/lib/bike-specs.ts
+  batteryVolts       Int?
+  tyres              String?
+  brakes             String?
+  dashboard          String?
+  maxLoadKg          Int?
   rangeKm            Int?
   topSpeed           Int?             // km/h
   weight             Decimal?         @db.Decimal(5, 1)
@@ -1553,6 +1558,9 @@ model OpsTrip {
   maxKmh      Float?
   startCharge Int?
   endCharge   Int?
+  chargeUsed  Int? // percent of a full battery, swaps and charging on the way allowed for
+  areas       String[]  @default([]) // areas passed through, in order
+  placedAt    DateTime? // when the area names were filled in
 
   @@index([bikeUnitId, startedAt])
   @@index([userId, startedAt])
@@ -1654,6 +1662,15 @@ model OpsTripPoint {
 
   @@index([tripId, at])
   @@map("ops_trip_points")
+}
+
+/// The area name of one map square about 550 m wide, looked up once (src/lib/ops/places.ts).
+model OpsPlace {
+  cell      String   @id
+  name      String?
+  createdAt DateTime @default(now())
+
+  @@map("ops_places")
 }
 
 /// Every alarm a bike raised, and what the rider said it was.

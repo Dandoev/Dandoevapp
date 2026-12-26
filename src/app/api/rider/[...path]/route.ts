@@ -9,6 +9,7 @@
 //   POST /swaps           { stationId?, doorCode } (Idempotency-Key header)
 //   GET  /swaps           GET /swaps/:id
 //   GET  /trips?before=   GET /trips/:id           (one ride, with its route)
+//   GET  /trips/history?month=2026-12               (a month of rides: battery used, places, totals)
 //   GET  /live                                     (speed, mode and the ride under way)
 //   POST /commands        { kind: lock | unlock | locate | alarm | mode, value? }   GET /commands/:id
 //   GET  /security        POST /security/auto-lock { minutes }  /security/stolen { note }  /security/alarms/:id/dismiss
@@ -31,7 +32,7 @@ import { checkRateLimit, rateLimitResponse } from '@/lib/rate-limiter';
 import logger from '@/lib/logger';
 import { RiderAuthError, riderFromToken, signOutRider, startRiderSignIn, startRiderSignInByPhone, verifyRiderSignIn } from '@/lib/ops/rider-auth';
 import { createHazard, markAlertsRead, riderAlerts, riderBike, riderStation, riderStations, riderSwaps } from '@/lib/ops/rider-views';
-import { riderTrip, riderTrips } from '@/lib/ops/trips';
+import { riderHistory, riderTrip, riderTrips } from '@/lib/ops/trips';
 import { dismissAlarm, reportStolen, requestRiderCommand, riderCommand, RiderControlError, riderLive, riderSecurity, setAutoLock } from '@/lib/ops/rider-control';
 import { askForHelp, removeContact, riderEmergency, saveContact, sayImOk } from '@/lib/ops/emergency';
 import { payPlan, riderPlan } from '@/lib/ops/rider-plan';
@@ -80,6 +81,7 @@ export async function GET(req: NextRequest, ctx: Ctx) {
       }
       case 'trips': {
         if (!path[1]) return json(await riderTrips(rider.userId, rider.bikeUnitId, req.nextUrl.searchParams.get('before')));
+        if (path[1] === 'history') return json(await riderHistory(rider.userId, rider.bikeUnitId, req.nextUrl.searchParams.get('month')));
         const t = await riderTrip(rider.userId, rider.bikeUnitId, path[1]);
         return t ? json(t) : fail(404, 'Ride not found');
       }

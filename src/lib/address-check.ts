@@ -16,7 +16,7 @@ import { getSetting } from './integration-settings';
 const GEOCODING_KEY_NAMES = [
   'GOOGLE_GEOCODING_API_KEY', 'NEXT_PUBLIC_GOOGLE_MAPS_API_KEY', 'GOOGLE_MAPS_API_KEY', 'NEXT_PUBLIC_GOOGLE_MAPS_KEY', 'GOOGLE_MAPS_KEY', 'GOOGLE_API_KEY',
 ];
-async function geocodingKey(): Promise<string | undefined> {
+export async function geocodingKey(): Promise<string | undefined> {
   for (const n of GEOCODING_KEY_NAMES) {
     const v = await getSetting(n);
     if (v) return v;

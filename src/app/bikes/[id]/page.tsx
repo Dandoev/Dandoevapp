@@ -12,7 +12,8 @@ import { DEFAULT_SAVINGS_PLANS, quoteSavingsPlan, type SavingsSelection } from '
 import SavingsPlanSheet from '@/components/bnpl/SavingsPlanSheet';
 import { addToCart, useCart } from '@/lib/cart';
 import SiteHeader from '@/components/layout/SiteHeader';
-import { Zap, Battery, Activity, Gauge, Clock, Scale, ShieldCheck, Truck, PiggyBank, ShoppingCart } from 'lucide-react';
+import { SpecTable, SpecTiles } from '@/components/bikes/BikeSpecs';
+import { ShieldCheck, Truck, PiggyBank, ShoppingCart } from 'lucide-react';
 
 export default function BikeDetailPage() {
     const params = useParams();
@@ -143,35 +144,11 @@ export default function BikeDetailPage() {
                             <span style={{ color: 'var(--gray-400)' }}>•</span>
                             <span style={{ color: 'var(--gray-500)', fontSize: 'var(--text-sm)' }}>{bike.reviewCount} reviews</span>
                         </div>
-                        <p style={{ color: 'var(--gray-600)', lineHeight: 1.7, marginBottom: '1.5rem' }}>{bike.description}</p>
+                        <p style={{ color: 'var(--gray-700)', lineHeight: 1.7, marginBottom: '1.5rem' }}>{bike.description}</p>
 
                         {/* Specs */}
-                        <div className="grid grid-3" style={{ gap: '0.75rem', marginBottom: '1.5rem' }}>
-                            {[
-                                { icon: <Zap size={18} />, label: 'Motor', value: `${bike.motorPower}W` },
-                                { icon: <Battery size={18} />, label: 'Battery', value: `${bike.batteryCapacity}Wh` },
-                                { icon: <Activity size={18} />, label: 'Range', value: `${bike.range}km` },
-                                { icon: <Gauge size={18} />, label: 'Speed', value: `${bike.topSpeed}km/h` },
-                                { icon: <Clock size={18} />, label: 'Charge', value: `${bike.chargingTime}h` },
-                                { icon: <Scale size={18} />, label: 'Weight', value: `${bike.weight}kg` },
-                            ].map(s => (
-                                <div key={s.label} style={{ padding: '0.75rem', background: 'var(--gray-50)', borderRadius: 'var(--radius-lg)', textAlign: 'center', display: 'flex', flexDirection: 'column', alignItems: 'center' }}>
-                                    <div style={{ color: 'var(--primary)', marginBottom: '0.25rem' }}>{s.icon}</div>
-                                    <div style={{ fontSize: 'var(--text-xs)', color: 'var(--gray-500)', marginTop: '0.125rem' }}>{s.label}</div>
-                                    <div style={{ fontWeight: 700, fontSize: 'var(--text-sm)' }}>{s.value}</div>
-                                </div>
-                            ))}
-                        </div>
-
-                        {/* Features */}
-                        <div style={{ marginBottom: '1.5rem' }}>
-                            <h3 style={{ fontWeight: 700, marginBottom: '0.5rem', fontSize: 'var(--text-base)' }}>Features</h3>
-                            <div className="flex flex-wrap gap-2">
-                                {bike.features.map(f => (
-                                    <span key={f} style={{ background: 'var(--mint)', color: 'var(--accent-dark)', padding: '0.25rem 0.75rem', borderRadius: 'var(--radius-full)', fontSize: 'var(--text-xs)', fontWeight: 500 }}>{f}</span>
-                                ))}
-                            </div>
-                        </div>
+                        <div style={{ marginBottom: '1.5rem' }}><SpecTiles bike={bike} /></div>
+                        <div style={{ marginBottom: '1.5rem' }}><SpecTable bike={bike} /></div>
 
                         {/* Payment Choice */}
                         <div style={{ background: 'var(--gray-50)', borderRadius: 'var(--radius-2xl)', padding: '1.5rem', marginBottom: '1.5rem' }}>

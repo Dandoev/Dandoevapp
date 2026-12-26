@@ -6,6 +6,7 @@
 // Everything printed is frozen into `snapshot` at issue time, so a receipt never
 // changes after it is issued (it can only be voided with a reason).
 // ============================================================
+import { bikeSpecs } from './bike-specs';
 import prisma from './prisma';
 import logger from './logger';
 import { sendEmail } from './resend';
@@ -330,7 +331,7 @@ export async function issueReceipt(input: {
         motorNumber: unit.motorNumber,
         batterySerial: unit.batterySerial,
         motorPowerW: unit.bike.motorPower,
-        batteryCapacityWh: unit.bike.batteryCapacity,
+        batteryCapacityWh: bikeSpecs(unit.bike).batteryWh,
         rangeKm: unit.bike.rangeKm,
         topSpeedKmh: unit.bike.topSpeed,
         warranty: unit.bike.warranty,

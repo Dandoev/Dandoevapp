@@ -5,6 +5,7 @@
 // battery serials, custody and other riders' data never leave these functions.
 // ============================================================
 import prisma from '../prisma';
+import { bikeSpecs } from '../bike-specs';
 import { connectionOf, distanceM, hoursLabel, isOpenNow, MODE_NAMES, speedNow } from './common';
 import { getOpsSettings, priceFor } from './settings';
 import { riderPhotoPath } from '../bike-badge';
@@ -95,10 +96,12 @@ export async function riderBike(userId: string, bikeUnitId: string) {
       ? { percent: pack.soh, label: healthLabel(pack.soh, settings.battery.readyMinSoh), cycles: pack.cycles, readAt: pack.lastReadingAt?.toISOString() ?? null }
       : null,
     photoUrl: photo, // on this server
-    lastTrip: lastTrip ? tripView(lastTrip) : null,
+    lastTrip: lastTrip ? tripView(lastTrip, bikeSpecs(unit.bike).batteryWh) : null,
     // The bike as sold: this unit's colour and motor number, and the model's rated figures.
     specs: {
-      colour: unit.color, motorNumber: unit.motorNumber, motorW: unit.bike.motorPower, batteryWh: unit.bike.batteryCapacity,
+      ...bikeSpecs(unit.bike), // battery, tyres, brakes, dashboard, load, extras
+      weightKg: unit.bike.weight == null ? null : Number(unit.bike.weight), chargingHours: unit.bike.chargingTime == null ? null : Number(unit.bike.chargingTime),
+      colour: unit.color, motorNumber: unit.motorNumber, motorW: unit.bike.motorPower,
       topSpeedKmh: unit.bike.topSpeed, fullRangeKm: unit.bike.rangeKm, warranty: unit.bike.warranty,
     },
     position: d?.lat != null ? { lat: d.lat, lng: d.lng, accuracyM: d.hdop != null ? Math.round(d.hdop * 5) : null, at: (d.fixAt ?? lastSeenAt ?? new Date()).toISOString() } : null,

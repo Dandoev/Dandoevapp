@@ -3,6 +3,7 @@ import prisma from '@/lib/prisma';
 import logger from '@/lib/logger';
 import { releaseExpiredOrders } from '@/lib/order-expiry';
 import { brandBikes } from '@/lib/bike-badge';
+import { withSpecs } from '@/lib/bike-specs';
 
 /**
  * GET /api/bikes — public catalogue for the mobile app.
@@ -33,6 +34,7 @@ export async function GET() {
         features: true,
         // Also used by the website catalogue
         batteryCapacity: true,
+        batteryVolts: true, tyres: true, brakes: true, dashboard: true, maxLoadKg: true,
         weight: true,
         warranty: true,
         colors: true,
@@ -45,7 +47,7 @@ export async function GET() {
       },
     });
     // Photos with the DandoEv badge on them, when it's switched on.
-    return NextResponse.json({ success: true, data: await brandBikes(bikes) });
+    return NextResponse.json({ success: true, data: (await brandBikes(bikes)).map(withSpecs) });
   } catch (error) {
     logger.error({ error }, 'Failed to list bikes');
     return NextResponse.json({ error: 'Failed to load bikes' }, { status: 500 });

@@ -4,7 +4,10 @@
 // moved is kept, so the rider can see where they went (BRD GPS-02: their own rides only).
 // ============================================================
 import prisma from '../prisma';
+import logger from '../logger';
+import { bikeSpecs } from '../bike-specs';
 import { currentRiderOf, distanceM } from './common';
+import { cellOf, knownPlaces, learnPlaces } from './places';
 
 export const RIDE_GAP_MIN = 15;
 /** Shorter than this is wheeling the bike about, not a ride. */
@@ -30,6 +33,26 @@ export function averageKmh(km: number, minutes: number): number | null {
 export function chargeUsed(start: number | null, end: number | null): number | null {
   return start != null && end != null && end <= start ? start - end : null;
 }
+
+/** A rise of this much between readings is a swapped or charged battery, not a wobble. */
+const RECHARGE = 5;
+
+/** Charge used over a ride from its readings in order, however many times the battery was swapped. */
+export function chargeSpent(readings: (number | null)[]): number | null {
+  const r = readings.filter((x): x is number => x != null);
+  if (r.length < 2) return null;
+  let used = 0, top = r[0], low = r[0];
+  for (const x of r) {
+    if (x >= low + RECHARGE) {
+      used += top - low;
+      top = low = x;
+    } else low = Math.min(low, x);
+  }
+  return used + top - low;
+}
+
+/** Watt-hours for a share of a full battery; null when either isn't known. */
+export const whOf = (percent: number | null, packWh: number | null) => (percent != null && packWh ? Math.round((packWh * percent) / 100) : null);
 
 export function trailKm(points: { lat: number; lng: number }[]): number {
   let m = 0;
@@ -65,12 +88,16 @@ export async function endTrip(d: Device) {
   if (!trip) return;
   // The ride ended when the bike stopped, not when someone locked it.
   const endedAt = d.stoppedSince && d.stoppedSince > trip.startedAt ? d.stoppedSince : new Date();
+  const points = await prisma.opsTripPoint.findMany({ where: { tripId: trip.id }, orderBy: { at: 'asc' }, select: { lat: true, lng: true, charge: true } });
   const km = d.odometerKm != null && trip.startOdoKm != null
     ? Math.max(0, d.odometerKm - trip.startOdoKm)
-    : trailKm(await prisma.opsTripPoint.findMany({ where: { tripId: trip.id }, orderBy: { at: 'asc' }, select: { lat: true, lng: true } }));
+    : trailKm(points);
   await prisma.opsTrip.update({
     where: { id: trip.id },
-    data: { endedAt, km, minutes: Math.round((endedAt.getTime() - trip.startedAt.getTime()) / 60_000), endCharge: d.chargePercent, toLabel: await placeLabel(d.lat, d.lng) },
+    data: {
+      endedAt, km, minutes: Math.round((endedAt.getTime() - trip.startedAt.getTime()) / 60_000), endCharge: d.chargePercent, toLabel: await placeLabel(d.lat, d.lng),
+      chargeUsed: chargeSpent([trip.startCharge, ...points.map((p) => p.charge), d.chargePercent]),
+    },
   });
 }
 
@@ -92,8 +119,66 @@ export async function onFix(d: Device, hdop: number | null) {
   await prisma.opsTripPoint.create({ data: { tripId: trip.id, lat: d.lat, lng: d.lng, speedKmh: d.speedKmh, charge: d.chargePercent } });
 }
 
+type RoutePoint = { lat: number; lng: number; at: Date; charge: number | null };
+export type AreaStop = { area: string; at: string; minutes: number; km: number; chargeUsed: number | null };
+
+/** Clipping the corner of an area for less than this isn't having been there. */
+const MIN_AREA_KM = 0.3;
+
+/** The areas a route went through, in order: when it got to each, and what that stretch took. */
+export function areasAlong(points: RoutePoint[], names: Map<string, string | null>): AreaStop[] {
+  const runs: { area: string; from: number }[] = [];
+  points.forEach((p, i) => {
+    const area = names.get(cellOf(p));
+    if (area && runs.at(-1)?.area !== area) runs.push({ area, from: runs.length ? i : 0 });
+  });
+  const upTo = (i: number, list: typeof runs) => list[i + 1]?.from ?? points.length - 1;
+  const kept: typeof runs = [];
+  runs.forEach((r, i) => {
+    const brief = i > 0 && i < runs.length - 1 && trailKm(points.slice(r.from, upTo(i, runs) + 1)) < MIN_AREA_KM;
+    if (!brief && kept.at(-1)?.area !== r.area) kept.push(r);
+  });
+  return kept.map((r, i) => {
+    const stretch = points.slice(r.from, upTo(i, kept) + 1);
+    return {
+      area: r.area, at: stretch[0].at.toISOString(),
+      minutes: Math.round((stretch[stretch.length - 1].at.getTime() - stretch[0].at.getTime()) / 60_000),
+      km: round1(trailKm(stretch)), chargeUsed: chargeSpent(stretch.map((p) => p.charge)),
+    };
+  });
+}
+
+let naming = false;
+/** Puts area names (and battery use, for rides from before it was kept) on finished rides, a few at a time. */
+export async function namePlaces() {
+  if (naming) return;
+  naming = true;
+  try {
+    const trips = await prisma.opsTrip.findMany({ where: { endedAt: { not: null }, placedAt: null, km: { gte: MIN_RIDE_KM } }, orderBy: { startedAt: 'desc' }, take: 3 });
+    for (const t of trips) {
+      const points = await prisma.opsTripPoint.findMany({ where: { tripId: t.id }, orderBy: { at: 'asc' }, select: { lat: true, lng: true, at: true, charge: true } });
+      const cells = [...new Set(points.map(cellOf))];
+      if (!(await learnPlaces(cells))) return; // tried again on a later sweep
+      const stops = areasAlong(points, await knownPlaces(cells));
+      await prisma.opsTrip.update({
+        where: { id: t.id },
+        data: {
+          placedAt: new Date(), areas: stops.map((s) => s.area),
+          ...(stops.length ? { fromLabel: stops[0].area, toLabel: stops[stops.length - 1].area } : {}),
+          ...(t.chargeUsed == null ? { chargeUsed: chargeSpent([t.startCharge, ...points.map((p) => p.charge), t.endCharge]) } : {}),
+        },
+      });
+    }
+  } catch (e) {
+    logger.warn({ error: (e as Error).message }, 'Naming the areas of rides failed');
+  } finally {
+    naming = false;
+  }
+}
+
 /** Ends rides on bikes that have stood still for a while without being locked. */
 export async function sweepTrips(now = Date.now()) {
+  void namePlaces(); // asks Google, so nothing waits for it
   const open = await prisma.opsTrip.findMany({ where: { endedAt: null }, select: { bikeUnitId: true } });
   if (!open.length) return;
   const still = await prisma.opsDevice.findMany({
@@ -104,12 +189,71 @@ export async function sweepTrips(now = Date.now()) {
 
 type TripRow = {
   id: string; startedAt: Date; endedAt: Date | null; km: number; minutes: number; fromLabel: string | null; toLabel: string | null;
-  maxKmh: number | null; startCharge: number | null; endCharge: number | null;
+  maxKmh: number | null; startCharge: number | null; endCharge: number | null; chargeUsed: number | null;
 };
 
-export const tripView = (t: TripRow) => ({
-  id: t.id, from: t.fromLabel ?? 'Start', to: t.toLabel ?? 'End', startedAt: t.startedAt.toISOString(), minutes: t.minutes, km: round1(t.km),
+const usedOn = (t: Pick<TripRow, 'chargeUsed' | 'startCharge' | 'endCharge'>) => t.chargeUsed ?? chargeUsed(t.startCharge, t.endCharge);
+/** A place name fit for a rider: never bare coordinates. */
+const named = (label: string | null, otherwise: string) => (label && !/^-?\d+\.\d+, -?\d/.test(label) ? label : otherwise);
+
+export const tripView = (t: TripRow, packWh: number | null = null) => ({
+  id: t.id, from: named(t.fromLabel, 'Start'), to: named(t.toLabel, 'End'), startedAt: t.startedAt.toISOString(), minutes: t.minutes, km: round1(t.km),
+  chargeUsed: usedOn(t), wh: whOf(usedOn(t), packWh),
 });
+
+/** How much a full battery on this bike holds. */
+async function packWhOf(bikeUnitId: string): Promise<number | null> {
+  const unit = await prisma.bikeUnit.findUnique({ where: { id: bikeUnitId }, include: { bike: true } });
+  return unit ? bikeSpecs(unit.bike).batteryWh : null;
+}
+
+type Ridden = Pick<TripRow, 'km' | 'minutes' | 'chargeUsed' | 'startCharge' | 'endCharge'>;
+/** Battery used over several rides. Wh per km counts only the rides whose battery use is known. */
+export function batteryTotals(trips: Ridden[], packWh: number | null) {
+  const known = trips.filter((t) => usedOn(t) != null);
+  const percent = known.length ? known.reduce((a, t) => a + usedOn(t)!, 0) : null;
+  const wh = whOf(percent, packWh), km = known.reduce((a, t) => a + t.km, 0);
+  return { chargeUsed: percent, wh, whPerKm: wh && km >= 1 ? round1(wh / km) : null };
+}
+
+/** The areas most ridden to or through, each counted once per ride. */
+export function placesVisited(trips: { startedAt: Date; areas: string[] }[], limit = 10): { name: string; visits: number; lastAt: string }[] {
+  const seen = new Map<string, { visits: number; last: Date }>();
+  for (const t of trips) for (const name of new Set(t.areas)) {
+    const p = seen.get(name);
+    seen.set(name, { visits: (p?.visits ?? 0) + 1, last: p && p.last > t.startedAt ? p.last : t.startedAt });
+  }
+  return [...seen].map(([name, p]) => ({ name, visits: p.visits, lastAt: p.last.toISOString() }))
+    .sort((a, b) => b.visits - a.visits || b.lastAt.localeCompare(a.lastAt)).slice(0, limit);
+}
+
+/** "2026-12" → the month's start and end in Lagos time; null when it isn't a month. */
+export function lagosMonth(month: string): { from: Date; to: Date } | null {
+  const m = /^(20\d\d)-(0[1-9]|1[0-2])$/.exec(month);
+  if (!m) return null;
+  const at = (add: number) => new Date(Date.UTC(Number(m[1]), Number(m[2]) - 1 + add, 1) - 3600_000);
+  return { from: at(0), to: at(1) };
+}
+
+/** One month of a rider's rides on this bike: totals, battery, places and every ride. */
+export async function riderHistory(userId: string, bikeUnitId: string, wanted?: string | null, now = Date.now()) {
+  const thisMonth = new Date(now + 3600_000).toISOString().slice(0, 7);
+  const month = wanted && lagosMonth(wanted) ? wanted : thisMonth;
+  const { from, to } = lagosMonth(month)!;
+  const finished = { bikeUnitId, userId, endedAt: { not: null }, km: { gte: MIN_RIDE_KM } };
+  const [trips, first, swaps, packWh] = await Promise.all([
+    prisma.opsTrip.findMany({ where: { ...finished, startedAt: { gte: from, lt: to } }, orderBy: { startedAt: 'desc' }, take: 1000 }),
+    prisma.opsTrip.findFirst({ where: finished, orderBy: { startedAt: 'asc' }, select: { startedAt: true } }),
+    prisma.opsSwap.count({ where: { userId, status: 'complete', startedAt: { gte: from, lt: to } } }),
+    packWhOf(bikeUnitId),
+  ]);
+  const km = trips.reduce((a, t) => a + t.km, 0);
+  return {
+    month, thisMonth, firstMonth: first ? new Date(first.startedAt.getTime() + 3600_000).toISOString().slice(0, 7) : thisMonth,
+    rides: trips.length, km: round1(km), minutes: trips.reduce((a, t) => a + t.minutes, 0), swaps, co2Kg: co2SavedKg(km),
+    ...batteryTotals(trips, packWh), places: placesVisited(trips), trips: trips.map((t) => tripView(t, packWh)),
+  };
+}
 
 /** Kilometres per day for the last 7 days, oldest first, in Lagos time. */
 export function kmByDay(trips: { startedAt: Date; km: number }[], now = Date.now()): { date: string; km: number }[] {
@@ -133,28 +277,33 @@ export async function riderTrips(userId: string, bikeUnitId: string, before?: st
   const cursor = before ? new Date(before) : null;
   // From midnight in Lagos six days ago: the same seven days as the chart.
   const from = new Date(new Date(Date.now() + 3600_000).setUTCHours(0, 0, 0, 0) - 3600_000 - 6 * 86400_000);
-  const [trips, week, swaps] = await Promise.all([
+  const [trips, week, swaps, packWh] = await Promise.all([
     prisma.opsTrip.findMany({ where: { ...finished, ...(cursor && !Number.isNaN(cursor.getTime()) ? { startedAt: { lt: cursor } } : {}) }, orderBy: { startedAt: 'desc' }, take: 31 }),
-    prisma.opsTrip.findMany({ where: { ...finished, startedAt: { gte: from } }, select: { startedAt: true, km: true, minutes: true } }),
+    prisma.opsTrip.findMany({ where: { ...finished, startedAt: { gte: from } }, select: { startedAt: true, km: true, minutes: true, chargeUsed: true, startCharge: true, endCharge: true } }),
     prisma.opsSwap.count({ where: { userId, status: 'complete', startedAt: { gte: from } } }),
+    packWhOf(bikeUnitId),
   ]);
+  const battery = batteryTotals(week, packWh);
   const km = week.reduce((a, t) => a + t.km, 0);
   return {
     weekKm: Math.round(km), weekMinutes: week.reduce((a, t) => a + t.minutes, 0), weekSwaps: swaps,
-    weekCo2Kg: co2SavedKg(km), days: kmByDay(week),
-    trips: trips.slice(0, 30).map(tripView), more: trips.length > 30,
+    weekChargeUsed: battery.chargeUsed, weekWh: battery.wh, weekCo2Kg: co2SavedKg(km), days: kmByDay(week),
+    trips: trips.slice(0, 30).map((t) => tripView(t, packWh)), more: trips.length > 30,
   };
 }
 
 export async function riderTrip(userId: string, bikeUnitId: string, id: string) {
   const t = await prisma.opsTrip.findUnique({ where: { id } });
   if (!t || t.userId !== userId || t.bikeUnitId !== bikeUnitId || !t.endedAt) return null;
-  const points = await prisma.opsTripPoint.findMany({ where: { tripId: id }, orderBy: { at: 'asc' }, select: { lat: true, lng: true, speedKmh: true, at: true } });
+  const points = await prisma.opsTripPoint.findMany({ where: { tripId: id }, orderBy: { at: 'asc' }, select: { lat: true, lng: true, speedKmh: true, charge: true, at: true } });
+  const [names, packWh] = await Promise.all([knownPlaces([...new Set(points.map(cellOf))]), packWhOf(bikeUnitId)]);
+  const view = tripView(t, packWh);
   const step = Math.max(1, Math.ceil(points.length / 500)); // plenty for a phone map
   return {
-    ...tripView(t), endedAt: t.endedAt.toISOString(),
+    ...view, endedAt: t.endedAt.toISOString(),
     avgKmh: averageKmh(t.km, t.minutes), maxKmh: t.maxKmh == null ? null : Math.round(t.maxKmh),
-    chargeUsed: chargeUsed(t.startCharge, t.endCharge), co2Kg: co2SavedKg(t.km),
-    points: points.filter((_, i) => i % step === 0 || i === points.length - 1).map((p) => ({ lat: p.lat, lng: p.lng, speedKmh: p.speedKmh, at: p.at.toISOString() })),
+    startCharge: t.startCharge, endCharge: t.endCharge, whPerKm: view.wh && t.km >= 1 ? round1(view.wh / t.km) : null, co2Kg: co2SavedKg(t.km),
+    areas: areasAlong(points, names).map((a) => ({ ...a, wh: whOf(a.chargeUsed, packWh) })),
+    points: points.filter((_, i) => i % step === 0 || i === points.length - 1).map((p) => ({ lat: p.lat, lng: p.lng, speedKmh: p.speedKmh, charge: p.charge, at: p.at.toISOString() })),
   };
 }

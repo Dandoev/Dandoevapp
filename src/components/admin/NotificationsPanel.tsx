@@ -28,6 +28,12 @@ const CHANNELS: { value: Channel; label: string; hint: string; icon: typeof Bell
   { value: 'sms', label: 'SMS', hint: 'Charged per text', icon: MessageSquare },
 ];
 
+/** Why the server refused, in words the admin can act on. */
+const failureText = (status: number, error?: string) =>
+  status === 401 ? 'Your sign-in has expired. Sign in again.'
+    : error === 'Insufficient permissions' ? "Your staff role isn't allowed to send notifications. Ask the super admin."
+      : error || 'The server gave an unexpected answer. Try again.';
+
 /** Admin → Notifications: compose a message, preview its reach, send, and see past sends. */
 export default function NotificationsPanel() {
   const [audience, setAudience] = useState<Audience>('all');
@@ -38,6 +44,8 @@ export default function NotificationsPanel() {
   const [message, setMessage] = useState('');
   const [channels, setChannels] = useState<Channel[]>(['in_app', 'push']);
   const [reach, setReach] = useState<{ recipients: number; withPush: number; withPhone: number } | null>(null);
+  const [reachError, setReachError] = useState<string | null>(null);
+  const [reachTry, setReachTry] = useState(0); // "Try again" counts the customers once more
   const [sending, setSending] = useState(false);
   const [notice, setNotice] = useState<{ ok: boolean; text: string } | null>(null);
   const [history, setHistory] = useState<Broadcast[]>([]);
@@ -58,16 +66,26 @@ export default function NotificationsPanel() {
 
   // Live reach preview whenever the audience changes.
   useEffect(() => {
-    if (audience === 'users' && selected.length === 0) { setReach(null); return; }
+    setReach(null);
+    setReachError(null);
+    if (audience === 'users' && selected.length === 0) return;
+    let stale = false;
     const t = setTimeout(async () => {
-      const res = await fetch('/api/admin/notifications', {
-        method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ ...payload, title: 'Preview', message: 'Preview', dryRun: true }),
-      });
-      if (res.ok) setReach((await res.json()).data);
+      try {
+        const res = await fetch('/api/admin/notifications', {
+          method: 'POST', headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ ...payload, title: 'Preview', message: 'Preview', dryRun: true }),
+        });
+        const json = await res.json().catch(() => null);
+        if (stale) return;
+        if (res.ok && json?.data) setReach(json.data);
+        else setReachError(failureText(res.status, json?.error));
+      } catch {
+        if (!stale) setReachError('Could not reach the server. Check your connection.');
+      }
     }, 250);
-    return () => clearTimeout(t);
-  }, [audience, selected]); // eslint-disable-line react-hooks/exhaustive-deps
+    return () => { stale = true; clearTimeout(t); };
+  }, [audience, selected, reachTry]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Customer search for "Specific customers".
   useEffect(() => {
@@ -85,8 +103,12 @@ export default function NotificationsPanel() {
     setNotice(null);
     if (!title.trim() || !message.trim()) { setNotice({ ok: false, text: 'Add a title and a message.' }); return; }
     if (!channels.length) { setNotice({ ok: false, text: 'Choose at least one channel.' }); return; }
-    const who = reach ? `${reach.recipients.toLocaleString()} customer${reach.recipients === 1 ? '' : 's'}` : 'these customers';
-    const smsWarning = channels.includes('sms') && reach ? `\n\nSMS will be sent to ${reach.withPhone.toLocaleString()} numbers and is charged per text.` : '';
+    if (audience === 'users' && !selected.length) { setNotice({ ok: false, text: 'Choose at least one customer.' }); return; }
+    // Never send without knowing how many people it goes to.
+    if (!reach) { setNotice({ ok: false, text: reachError ?? 'Still counting the customers. Try again in a moment.' }); return; }
+    if (!reach.recipients) { setNotice({ ok: false, text: 'No customers match this audience.' }); return; }
+    const who = `${reach.recipients.toLocaleString()} customer${reach.recipients === 1 ? '' : 's'}`;
+    const smsWarning = channels.includes('sms') ? `\n\nSMS will be sent to ${reach.withPhone.toLocaleString()} numbers and is charged per text.` : '';
     if (!window.confirm(`Send “${title.trim()}” to ${who}?${smsWarning}`)) return;
 
     setSending(true);
@@ -95,11 +117,13 @@ export default function NotificationsPanel() {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ ...payload, title: title.trim(), message: message.trim() }),
       });
-      const json = await res.json().catch(() => ({}));
-      if (!res.ok) { setNotice({ ok: false, text: json.error || 'Sending failed.' }); return; }
+      const json = await res.json().catch(() => null);
+      if (!res.ok || !json?.data) { setNotice({ ok: false, text: failureText(res.status, json?.error) }); return; }
       setNotice({ ok: true, text: `Sent to ${json.data.recipients.toLocaleString()} customers.` });
       setTitle(''); setMessage(''); setSelected([]);
       loadHistory();
+    } catch {
+      setNotice({ ok: false, text: 'The connection dropped. Check “Recently sent” before sending again.' });
     } finally {
       setSending(false);
     }
@@ -183,9 +207,14 @@ export default function NotificationsPanel() {
                 Reaches <b>{reach.recipients.toLocaleString()}</b> customer{reach.recipients === 1 ? '' : 's'}
                 {channels.includes('push') ? <> · <b>{reach.withPush.toLocaleString()}</b> can get push</> : null}
               </>
-            ) : audience === 'users' ? 'Choose customers to message' : 'Counting…'}
+            ) : reachError ? (
+              <span role="alert" style={{ color: 'var(--danger)' }}>
+                {reachError}{' '}
+                <button type="button" onClick={() => setReachTry((n) => n + 1)} style={{ background: 'none', border: 0, padding: 0, color: 'inherit', textDecoration: 'underline', cursor: 'pointer' }}>Try again</button>
+              </span>
+            ) : audience === 'users' && !selected.length ? 'Choose customers to message' : 'Counting…'}
           </div>
-          <button className="btn btn-primary" onClick={send} disabled={sending || !reach?.recipients} style={{ display: 'inline-flex', alignItems: 'center', gap: 8 }}>
+          <button className="btn btn-primary" onClick={send} disabled={sending} style={{ display: 'inline-flex', alignItems: 'center', gap: 8 }}>
             <Send size={16} /> {sending ? 'Sending…' : 'Send notification'}
           </button>
         </div>

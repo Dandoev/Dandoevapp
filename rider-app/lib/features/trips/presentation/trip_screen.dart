@@ -61,6 +61,7 @@ class _Body extends StatelessWidget {
   Widget build(BuildContext context) {
     final c = context.colors;
     final speeds = t.points.where((p) => p.speedKmh != null).toList();
+    final charges = t.points.where((p) => p.charge != null).toList();
     return ListView(padding: const EdgeInsets.fromLTRB(20, 4, 20, 32), children: [
       ClipRRect(
         borderRadius: BorderRadius.circular(AppRadius.hero),
@@ -71,6 +72,10 @@ class _Body extends StatelessWidget {
       ),
       const SizedBox(height: 16),
       Text('${t.from} to ${t.to}', style: AppText.title.copyWith(fontSize: 24)),
+      if (t.endedAt != null) ...[
+        const SizedBox(height: 4),
+        Text('${Fmt.time(t.startedAt)} to ${Fmt.time(t.endedAt!)}', style: AppText.row.copyWith(fontWeight: FontWeight.w400, color: c.ink2)),
+      ],
       const SizedBox(height: 14),
       Enter(
         order: 1,
@@ -81,7 +86,6 @@ class _Body extends StatelessWidget {
             KeyValueRow('Time', Fmt.duration(t.minutes)),
             KeyValueRow('Average speed', t.avgKmh == null ? '—' : '${t.avgKmh!.round()} km/h'),
             KeyValueRow('Top speed', t.maxKmh == null ? '—' : '${t.maxKmh} km/h'),
-            if (t.chargeUsed != null) KeyValueRow('Battery used', '${t.chargeUsed}%'),
             if ((t.co2Kg ?? 0) > 0) KeyValueRow('CO₂ saved', 'About ${t.co2Kg} kg'),
           ]),
         ),
@@ -90,12 +94,86 @@ class _Body extends StatelessWidget {
         const SizedBox(height: 8),
         Text('Compared with riding a petrol motorbike the same distance.', style: AppText.caption.copyWith(color: c.caption)),
       ],
+      if (t.areas.length > 1) ...[
+        const SizedBox(height: 24),
+        Text('Where you went', style: AppText.heading),
+        const SizedBox(height: 10),
+        InfoCard(padding: const EdgeInsets.all(18), child: _Areas(t.areas)),
+      ],
+      if (t.chargeUsed != null) ...[
+        const SizedBox(height: 24),
+        Text('Battery', style: AppText.heading),
+        const SizedBox(height: 10),
+        InfoCard(
+          padding: const EdgeInsets.fromLTRB(18, 4, 18, 4),
+          child: Column(children: [
+            KeyValueRow('Used on this ride', t.battery!, first: true),
+            if (t.startCharge != null) KeyValueRow('When you set off', '${t.startCharge}%'),
+            if (t.endCharge != null) KeyValueRow('When you arrived', '${t.endCharge}%'),
+            if (t.whPerKm != null) KeyValueRow('Per kilometre', '${t.whPerKm} Wh'),
+          ]),
+        ),
+        if (charges.length > 1) ...[
+          const SizedBox(height: 10),
+          InfoCard(padding: const EdgeInsets.all(18), child: SpeedChart.battery(charges)),
+        ],
+      ],
       if (speeds.length > 1) ...[
         const SizedBox(height: 24),
         Text('Speed', style: AppText.heading),
         const SizedBox(height: 10),
         InfoCard(padding: const EdgeInsets.all(18), child: SpeedChart(speeds)),
       ],
+    ]);
+  }
+}
+
+/// Each area in order: when the rider got there, then the time, distance and battery it took.
+class _Areas extends StatelessWidget {
+  const _Areas(this.areas);
+  final List<AreaStop> areas;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.colors;
+    final small = AppText.caption.copyWith(color: c.caption);
+    return Column(children: [
+      for (final (i, a) in areas.indexed)
+        IntrinsicHeight(
+          child: Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+            Column(children: [
+              const SizedBox(height: 4),
+              Container(
+                width: 12,
+                height: 12,
+                decoration: BoxDecoration(
+                  shape: BoxShape.circle,
+                  color: i == areas.length - 1 ? c.brandOnSurface : c.surface,
+                  border: Border.all(color: c.brandOnSurface, width: 2.5),
+                ),
+              ),
+              if (i < areas.length - 1) Expanded(child: Container(width: 2, margin: const EdgeInsets.only(top: 4), color: c.charging)),
+            ]),
+            const SizedBox(width: 14),
+            Expanded(
+              child: Padding(
+                padding: EdgeInsets.only(bottom: i == areas.length - 1 ? 0 : 18),
+                child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                    Expanded(child: Text(a.area, style: AppText.row.copyWith(fontWeight: FontWeight.w600))),
+                    const SizedBox(width: 12),
+                    Text(Fmt.time(a.at), style: AppText.row.copyWith(color: c.ink2)),
+                  ]),
+                  const SizedBox(height: 2),
+                  Text(
+                    [Fmt.duration(a.minutes), '${a.km} km', if (a.wh != null) '${a.wh} Wh' else if (a.chargeUsed != null) '${a.chargeUsed}% battery'].join(' · '),
+                    style: small,
+                  ),
+                ]),
+              ),
+            ),
+          ]),
+        ),
     ]);
   }
 }

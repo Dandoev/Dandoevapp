@@ -27,6 +27,7 @@ import '../../features/service/presentation/service_screen.dart';
 import '../../features/stations/presentation/station_screen.dart';
 import '../../features/swap/presentation/swap_history_screen.dart';
 import '../../features/swap/presentation/swap_screen.dart';
+import '../../features/trips/presentation/history_screen.dart';
 import '../../features/trips/presentation/trip_screen.dart';
 import '../../features/trips/presentation/trips_screen.dart';
 import '../../features/wallet/presentation/top_up_screen.dart';
@@ -92,6 +93,7 @@ final routerProvider = Provider<GoRouter>((ref) {
       GoRoute(path: '/service', builder: (_, _) => const ServiceScreen()),
       GoRoute(path: '/service/book', builder: (_, _) => const BookServiceScreen()),
       GoRoute(path: '/service/check', builder: (_, _) => const CheckScreen()),
+      GoRoute(path: '/trips/history', builder: (_, _) => const HistoryScreen()), // before :id
       GoRoute(path: '/trips/:id', builder: (_, s) => TripScreen(id: s.pathParameters['id']!)),
       GoRoute(path: '/swaps', builder: (_, _) => const SwapHistoryScreen()),
       GoRoute(path: '/station/:id', builder: (_, s) => StationScreen(id: s.pathParameters['id']!)),

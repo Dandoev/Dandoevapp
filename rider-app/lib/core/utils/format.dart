@@ -23,6 +23,12 @@ abstract final class Fmt {
   /// "16 Dec, 08:42"
   static String dayTime(DateTime utc) => DateFormat('d MMM, HH:mm').format(utc.toUtc().add(_lagos));
 
+  /// "Thu 24 Dec"
+  static String weekday(DateTime utc) => DateFormat('EEE d MMM').format(utc.toUtc().add(_lagos));
+
+  /// "December 2026" from "2026-12"
+  static String month(String month) => DateFormat('MMMM y').format(DateTime.parse('$month-01'));
+
   /// "33 min", "1 h 12 min"
   static String duration(int minutes) => minutes < 60 ? '$minutes min' : '${minutes ~/ 60} h ${minutes % 60} min';
 

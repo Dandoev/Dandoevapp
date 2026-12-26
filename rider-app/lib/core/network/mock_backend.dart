@@ -12,6 +12,7 @@ import 'package:dio/dio.dart';
 ///   GET  /api/rider/swaps/:id                               → swap (status moves on as the cabinet reports)
 ///   GET  /api/rider/swaps                                   → { swaps: [...] }
 ///   GET  /api/rider/trips?before=                           → { days, trips: [...], more }
+///   GET  /api/rider/trips/history?month=2026-12             → a month: totals, battery used, places, trips
 ///   GET  /api/rider/trips/:id                               → one ride with its route
 ///   GET  /api/rider/plan                                    → { plan: { payNow, next, paid, left, payments, schedule, … } | null }
 ///   POST /api/rider/plan/pay      { paymentId, amount }     → { paid, plan } (from the wallet)
@@ -116,6 +117,7 @@ class MockBackend extends Interceptor {
       return h.resolve(ok(_swap(id, now)));
     }
     if (p == '/api/rider/trips') return h.resolve(ok(_trips(now)));
+    if (p == '/api/rider/trips/history') return h.resolve(ok(_history(now, o.queryParameters['month'] as String?)));
     if (p.startsWith('/api/rider/trips/')) return h.resolve(ok(_trip(now)));
     if (p == '/api/rider/plan') return h.resolve(ok({'plan': _plan(now)}));
     if (p == '/api/rider/plan/pay') {
@@ -257,7 +259,9 @@ class MockBackend extends Interceptor {
         'batteryHealth': {'percent': 92, 'label': 'good', 'cycles': 148, 'readAt': now.subtract(const Duration(days: 1)).toIso8601String()},
         'photoUrl': null, // "https://…" or "/…" on the API server
         'lastTrip': {'id': 't1', 'from': 'Ojuelegba', 'to': 'Yaba station', 'startedAt': now.subtract(const Duration(minutes: 50)).toIso8601String(), 'minutes': 33, 'km': 9.4},
-        'specs': {'colour': 'Black', 'motorNumber': 'MTR-500-88214', 'motorW': 500, 'batteryWh': 720, 'topSpeedKmh': 45, 'fullRangeKm': 60, 'warranty': '12 months'},
+        'specs': {'colour': 'Black', 'motorNumber': 'MTR-500-88214', 'motorW': 500, 'batteryVolts': 48, 'batteryAh': 15, 'batteryWh': 720, 'weightKg': 55, 'chargingHours': 5,
+          'tyres': '29 inch all-terrain', 'brakes': 'Front and rear disc', 'dashboard': 'Basic', 'maxLoadKg': 150, 'pedalRangeKm': 90, 'extras': ['Anti-theft motion alerts', 'USB charging port'],
+          'topSpeedKmh': 45, 'fullRangeKm': 60, 'warranty': '12 months'},
         'position': {'lat': 6.5095, 'lng': 3.3711, 'accuracyM': 8, 'at': now.subtract(const Duration(minutes: 2)).toIso8601String()},
         'nearestStation': {'id': 'yaba', 'name': 'Yaba station', 'distanceKm': 1.2, 'ready': 7, 'openUntil': '22:00'},
       };
@@ -321,9 +325,14 @@ class MockBackend extends Interceptor {
     const speeds = [6, 14, 19, 22, 24, 21, 12, 8, 18, 23, 24, 17, 5];
     return {
       'id': 't1', 'from': 'Ojuelegba', 'to': 'Yaba station', 'startedAt': start.toIso8601String(), 'endedAt': start.add(const Duration(minutes: 33)).toIso8601String(),
-      'minutes': 33, 'km': 9.4, 'avgKmh': 17.1, 'maxKmh': 24, 'chargeUsed': 16, 'co2Kg': 0.5,
+      'minutes': 33, 'km': 9.4, 'avgKmh': 17.1, 'maxKmh': 24, 'chargeUsed': 16, 'wh': 115, 'startCharge': 33, 'endCharge': 17, 'whPerKm': 12.2, 'co2Kg': 0.5,
+      'areas': [
+        {'area': 'Ojuelegba', 'at': start.toIso8601String(), 'minutes': 11, 'km': 3.1, 'chargeUsed': 5, 'wh': 36},
+        {'area': 'Fadeyi', 'at': start.add(const Duration(minutes: 11)).toIso8601String(), 'minutes': 14, 'km': 4.2, 'chargeUsed': 7, 'wh': 50},
+        {'area': 'Yaba', 'at': start.add(const Duration(minutes: 25)).toIso8601String(), 'minutes': 8, 'km': 2.1, 'chargeUsed': 4, 'wh': 29},
+      ],
       'points': [
-        for (final (i, (lat, lng)) in path.indexed) {'lat': lat, 'lng': lng, 'speedKmh': speeds[i], 'at': start.add(Duration(seconds: i * 165)).toIso8601String()},
+        for (final (i, (lat, lng)) in path.indexed) {'lat': lat, 'lng': lng, 'speedKmh': speeds[i], 'charge': 33 - (i * 16 / (path.length - 1)).round(), 'at': start.add(Duration(seconds: i * 165)).toIso8601String()},
       ],
     };
   }
@@ -393,12 +402,26 @@ class MockBackend extends Interceptor {
           for (final (i, km) in [18.2, 24.5, 0, 31.4, 15.3, 27.7, 24.9].indexed) {'date': now.add(const Duration(hours: 1)).subtract(Duration(days: 6 - i)).toIso8601String().substring(0, 10), 'km': km},
         ],
         'trips': [
-          {'id': 't1', 'from': 'Ojuelegba', 'to': 'Yaba station', 'startedAt': now.subtract(const Duration(minutes: 50)).toIso8601String(), 'minutes': 33, 'km': 9.4},
-          {'id': 't2', 'from': 'Yaba', 'to': 'Surulere', 'startedAt': now.subtract(const Duration(hours: 15)).toIso8601String(), 'minutes': 41, 'km': 12.1},
-          {'id': 't3', 'from': 'Sabo', 'to': 'Ebute Metta', 'startedAt': now.subtract(const Duration(hours: 21)).toIso8601String(), 'minutes': 24, 'km': 6.8},
-          {'id': 't4', 'from': 'Ojuelegba', 'to': 'Ikeja', 'startedAt': now.subtract(const Duration(days: 2)).toIso8601String(), 'minutes': 52, 'km': 15.3},
+          {'id': 't1', 'from': 'Ojuelegba', 'to': 'Yaba station', 'startedAt': now.subtract(const Duration(minutes: 50)).toIso8601String(), 'minutes': 33, 'km': 9.4, 'chargeUsed': 16, 'wh': 115},
+          {'id': 't2', 'from': 'Yaba', 'to': 'Surulere', 'startedAt': now.subtract(const Duration(hours: 15)).toIso8601String(), 'minutes': 41, 'km': 12.1, 'chargeUsed': 21, 'wh': 151},
+          {'id': 't3', 'from': 'Sabo', 'to': 'Ebute Metta', 'startedAt': now.subtract(const Duration(hours: 21)).toIso8601String(), 'minutes': 24, 'km': 6.8, 'chargeUsed': 12, 'wh': 86},
+          {'id': 't4', 'from': 'Ojuelegba', 'to': 'Ikeja', 'startedAt': now.subtract(const Duration(days: 2)).toIso8601String(), 'minutes': 52, 'km': 15.3, 'chargeUsed': 27, 'wh': 194},
         ],
       };
+
+  Map<String, dynamic> _history(DateTime now, String? month) {
+    final thisMonth = now.add(const Duration(hours: 1)).toIso8601String().substring(0, 7);
+    final wanted = month ?? thisMonth;
+    final trips = wanted == thisMonth ? _trips(now)['trips'] as List : const [];
+    return {
+      'month': wanted, 'thisMonth': thisMonth, 'firstMonth': '2026-10', 'rides': trips.length, 'km': trips.isEmpty ? 0 : 43.6, 'minutes': trips.isEmpty ? 0 : 150, 'swaps': trips.isEmpty ? 0 : 2,
+      'co2Kg': 2.5, 'chargeUsed': trips.isEmpty ? null : 76, 'wh': trips.isEmpty ? null : 547, 'whPerKm': trips.isEmpty ? null : 12.5,
+      'places': [
+        if (trips.isNotEmpty) for (final (name, visits) in [('Yaba', 3), ('Ojuelegba', 2), ('Ikeja', 1)]) {'name': name, 'visits': visits, 'lastAt': now.toIso8601String()},
+      ],
+      'trips': trips,
+    };
+  }
 
   Map<String, dynamic> _alerts(DateTime now) => {
         'alerts': [

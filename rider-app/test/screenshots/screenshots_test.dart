@@ -273,6 +273,7 @@ void main() {
       testWidgets('16 bike information', (t) => shot(t, '16-bike-information', route: '/bike-info'));
       testWidgets('17 security', (t) => shot(t, '17-security', route: '/security'));
       testWidgets('18 live', (t) => shot(t, '18-live', route: '/live'));
+      testWidgets('19b ride history', (t) => shot(t, '19b-ride-history', route: '/trips/history'));
       testWidgets('19 ride', (t) => shot(t, '19-ride', route: '/trips/t1'));
       testWidgets('20 bike health', (t) => shot(t, '20-bike-health', route: '/service'));
       testWidgets('21 book a service', (t) => shot(t, '21-book-service', route: '/service/book'));

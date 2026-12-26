@@ -100,10 +100,27 @@ class _Body extends ConsumerWidget {
               Text(_greeting(b.riderFirstName), style: AppText.caption.copyWith(fontSize: 14, color: c.caption)),
               const SizedBox(height: 2),
               // Catalogue names already start with the brand ("DandoEv X2"): don't say it twice.
-              FittedBox(
-                fit: BoxFit.scaleDown, // one line, so a long name doesn't push the bike down
-                alignment: Alignment.centerLeft,
-                child: Text(b.displayName, maxLines: 1, style: AppText.title.copyWith(fontSize: 26)),
+              Semantics(
+                button: true,
+                label: '${b.displayName}. Open bike information',
+                excludeSemantics: true,
+                onTap: () => context.push('/bike-info'),
+                child: InkWell(
+                  borderRadius: BorderRadius.circular(AppRadius.small),
+                  onTap: () => context.push('/bike-info'),
+                  child: Padding(
+                    padding: const EdgeInsets.only(bottom: 4),
+                    child: FittedBox(
+                      fit: BoxFit.scaleDown, // one line, so a long name doesn't push the bike down
+                      alignment: Alignment.centerLeft,
+                      child: Row(children: [
+                        Text(b.displayName, maxLines: 1, style: AppText.title.copyWith(fontSize: 26)),
+                        const SizedBox(width: 2),
+                        Icon(Icons.chevron_right_rounded, size: 26, color: c.caption),
+                      ]),
+                    ),
+                  ),
+                ),
               ),
             ]),
           ),
@@ -202,8 +219,9 @@ class _Body extends ConsumerWidget {
               subtitle: (b.speedKmh ?? 0) > 0 ? '${b.speedKmh} km/h now' : 'Speed and trip while you ride',
               onTap: () => context.push('/live'),
             ),
+            IconRow(divider: true, icon: Icons.history_rounded, title: 'Ride history', subtitle: 'Where you have been, and the battery it took', onTap: () => context.push('/trips/history')),
             IconRow(divider: true, icon: Icons.build_outlined, title: 'Bike health', subtitle: 'Service, condition and history', onTap: () => context.push('/service')),
-            IconRow(divider: true, icon: Icons.info_outline_rounded, title: 'Bike information', subtitle: 'Photo, battery, motor and chassis details', onTap: () => context.push('/bike-info')),
+            IconRow(divider: true, icon: Icons.info_outline_rounded, title: 'Bike information', subtitle: 'Full specs, battery and chassis details', onTap: () => context.push('/bike-info')),
             if (b.nearestStation != null)
               IconRow(
                 divider: true,

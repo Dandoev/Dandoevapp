@@ -20,3 +20,7 @@ class TripsController extends AsyncNotifier<TripSummary> {
 final tripsProvider = AsyncNotifierProvider.autoDispose<TripsController, TripSummary>(TripsController.new);
 
 final tripProvider = FutureProvider.autoDispose.family<TripDetail, String>((ref, id) async => TripDetail.fromJson(await ref.watch(apiClientProvider).get('/api/rider/trips/$id')));
+
+/// A month of rides; null is the current month.
+final rideHistoryProvider = FutureProvider.autoDispose.family<RideHistory, String?>((ref, month) async =>
+    RideHistory.fromJson(await ref.watch(apiClientProvider).get('/api/rider/trips/history', query: {'month': ?month})));

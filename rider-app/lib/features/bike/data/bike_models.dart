@@ -42,9 +42,26 @@ class BikeSpecs {
         motorW = (j['motorW'] as num?)?.toInt(),
         batteryWh = (j['batteryWh'] as num?)?.toInt(),
         topSpeedKmh = (j['topSpeedKmh'] as num?)?.toInt(),
-        fullRangeKm = (j['fullRangeKm'] as num?)?.toInt();
-  final String? colour, motorNumber, warranty;
-  final int? motorW, batteryWh, topSpeedKmh, fullRangeKm;
+        fullRangeKm = (j['fullRangeKm'] as num?)?.toInt(),
+        tyres = j['tyres'] as String?,
+        brakes = j['brakes'] as String?,
+        dashboard = j['dashboard'] as String?,
+        maxLoadKg = (j['maxLoadKg'] as num?)?.toInt(),
+        pedalRangeKm = (j['pedalRangeKm'] as num?)?.toInt(),
+        batteryVolts = j['batteryVolts'] as num?,
+        batteryAh = j['batteryAh'] as num?,
+        weightKg = j['weightKg'] as num?,
+        chargingHours = j['chargingHours'] as num?,
+        extras = ((j['extras'] as List?) ?? const []).cast<String>();
+  final String? colour, motorNumber, warranty, tyres, brakes, dashboard;
+  final int? motorW, batteryWh, topSpeedKmh, fullRangeKm, maxLoadKg, pedalRangeKm;
+  final num? batteryVolts, batteryAh, weightKg, chargingHours;
+
+  /// Whatever else staff listed for this model, e.g. "Anti-theft motion alerts".
+  final List<String> extras;
+
+  /// "48V 10Ah", or the watt-hours when that's all there is.
+  String? get battery => batteryVolts != null && batteryAh != null ? '${batteryVolts}V ${batteryAh}Ah' : batteryWh == null ? null : '$batteryWh Wh';
 }
 
 /// What the rider may see about their bike (BRD BIKE-01, BAT-01). Fields the

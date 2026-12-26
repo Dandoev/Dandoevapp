@@ -136,6 +136,40 @@ void main() {
     await close(t);
   });
 
+  testWidgets('a ride says where it went and the battery each area took', (t) async {
+    await open(t, '/trips/t1');
+    expect(find.text('Where you went'), findsOneWidget);
+    expect(find.text('14 min · 4.2 km · 50 Wh'), findsOneWidget);
+    expect(find.text('16% · 115 Wh'), findsOneWidget);
+    await close(t);
+  });
+
+  testWidgets('ride history: a month of rides, places and battery, then the month before', (t) async {
+    await open(t, '/bike');
+    await t.tap(find.text('Ride history'));
+    await settle(t);
+    expect(find.text('547 Wh'), findsOneWidget);
+    expect(find.text('3 rides'), findsOneWidget);
+    expect(find.text('Ojuelegba to Yaba station'), findsOneWidget);
+    await t.tap(find.byTooltip('Month before'));
+    await settle(t);
+    expect(find.text('No rides this month'), findsOneWidget);
+    await close(t);
+  });
+
+  testWidgets('the bike name opens bike information, with every spec', (t) async {
+    await open(t, '/bike');
+    await t.tap(find.bySemanticsLabel(RegExp('Open bike information')));
+    await settle(t);
+    for (final v in ['48V 15Ah', '720 Wh', '5 hours', '55 kg', '29 inch all-terrain', 'Front and rear disc', 'Anti-theft motion alerts', 'DEV24A0018732']) {
+      expect(find.text(v), findsWidgets, reason: v);
+    }
+    await t.tap(find.byTooltip('Copy chassis number'));
+    await t.pump(const Duration(milliseconds: 400));
+    expect(find.text('Chassis number copied'), findsOneWidget);
+    await close(t);
+  });
+
   testWidgets('service: check, then book, then cancel', (t) async {
     await open(t, '/service');
     expect(find.text('Problem'), findsOneWidget);
@@ -243,7 +277,7 @@ void main() {
     await close(t);
   });
 
-  for (final r in ['/bike', '/security', '/security/stolen', '/live', '/trips', '/trips/t1', '/service', '/service/book', '/service/check', '/swaps', '/account', '/station/yaba', '/wallet', '/plan', '/emergency', '/emergency/contact']) {
+  for (final r in ['/bike', '/security', '/security/stolen', '/live', '/trips', '/trips/t1', '/trips/history', '/bike-info', '/service', '/service/book', '/service/check', '/swaps', '/account', '/station/yaba', '/wallet', '/plan', '/emergency', '/emergency/contact']) {
     testWidgets('$r fits a small phone with large text', (t) async {
       await open(t, r, size: const Size(320, 3600), text: 1.4);
       expect(t.takeException(), isNull);

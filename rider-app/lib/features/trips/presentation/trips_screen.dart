@@ -75,6 +75,14 @@ class _BodyState extends ConsumerState<_Body> {
         const SizedBox(height: 10),
         Text('About ${s.co2Kg} kg of CO₂ saved against a petrol motorbike.', style: AppText.caption.copyWith(color: c.caption)),
       ],
+      const SizedBox(height: 16),
+      Enter(
+        order: 2,
+        child: InfoCard(
+          padding: EdgeInsets.zero,
+          child: IconRow(icon: Icons.history_rounded, title: 'Ride history', subtitle: 'Every month: places, time and battery used', onTap: () => context.push('/trips/history')),
+        ),
+      ),
       const SizedBox(height: 24),
       Text('Rides', style: AppText.heading),
       const SizedBox(height: 10),
@@ -85,7 +93,7 @@ class _BodyState extends ConsumerState<_Body> {
           order: 2,
           child: InfoCard(
             padding: EdgeInsets.zero,
-            child: Column(children: [for (final (i, t) in s.trips.indexed) _TripRow(t, first: i == 0)]),
+            child: Column(children: [for (final (i, t) in s.trips.indexed) TripRow(t, first: i == 0)]),
           ),
         ),
       if (s.more) ...[const SizedBox(height: 12), AppButton('Show older rides', kind: AppButtonKind.secondary, loading: _loading, onPressed: _more)],
@@ -93,10 +101,14 @@ class _BodyState extends ConsumerState<_Body> {
   }
 }
 
-class _TripRow extends StatelessWidget {
-  const _TripRow(this.t, {required this.first});
+/// One ride in a list: when, where from and to, how far, how long and the battery it took.
+class TripRow extends StatelessWidget {
+  const TripRow(this.t, {super.key, required this.first, this.timeOnly = false});
   final Trip t;
   final bool first;
+
+  /// Under a heading that already gives the day.
+  final bool timeOnly;
 
   @override
   Widget build(BuildContext context) {
@@ -109,9 +121,10 @@ class _TripRow extends StatelessWidget {
         child: Row(children: [
           Expanded(
             child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              Text(Fmt.dayTime(t.startedAt), style: AppText.row.copyWith(fontWeight: FontWeight.w600)),
+              Text(timeOnly ? '${t.from} to ${t.to}' : Fmt.dayTime(t.startedAt), style: AppText.row.copyWith(fontWeight: FontWeight.w600)),
               const SizedBox(height: 2),
-              Text('${t.from} to ${t.to}', style: AppText.caption.copyWith(color: c.caption)),
+              Text(timeOnly ? Fmt.time(t.startedAt) : '${t.from} to ${t.to}', style: AppText.caption.copyWith(color: c.caption)),
+              if (t.battery != null) Text('Battery ${t.battery}', style: AppText.caption.copyWith(color: c.caption)),
             ]),
           ),
           const SizedBox(width: 12),

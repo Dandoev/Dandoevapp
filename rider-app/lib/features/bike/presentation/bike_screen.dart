@@ -101,6 +101,7 @@ class _Body extends ConsumerWidget {
               const SizedBox(height: 2),
               // Catalogue names already start with the brand ("DandoEv X2"): don't say it twice.
               Semantics(
+                container: true, // its own button, not merged with the greeting
                 button: true,
                 label: '${b.displayName}. Open bike information',
                 excludeSemantics: true,

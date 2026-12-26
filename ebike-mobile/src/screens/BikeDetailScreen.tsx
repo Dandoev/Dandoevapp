@@ -1,10 +1,11 @@
 import React, { useState } from 'react';
 import { Alert, Pressable, Share, Text, View } from 'react-native';
-import { Battery, CalendarDays, ChevronLeft, Gauge, Minus, Plus, Share as ShareIcon, ShoppingCart, Zap } from 'lucide-react-native';
+import { CalendarDays, ChevronLeft, Minus, Plus, Share as ShareIcon, ShoppingCart } from 'lucide-react-native';
 import { BikeGallery, Button, Card, Chip, IconButton, Pad, SafeTop, Screen, STROKE, T } from '../components/ui';
 import { font, useTheme } from '../theme';
 import { useNav, useParams } from '../navigation';
 import { api } from '../lib/api';
+import { SpecSections, SpecTiles } from '../components/BikeSpecs';
 import { InsuranceRow } from '../components/InsuranceRow';
 import { BNPL, allowedFrequencies, everyLabel, frequencyTitle, fromAmount, perLabel, quotePlan, recommendedTenure, restDayNote, usableFrequency, useLoanTerms, compulsorySavingsPerPayment } from '../lib/bnpl';
 import { addToCart, maxQtyFor, useCart } from '../lib/cart';
@@ -87,12 +88,6 @@ export default function BikeDetailScreen() {
       setCheckingKyc(false);
     }
   };
-
-  const specs = [
-    bike.rangeKm ? { icon: Battery, value: `${bike.rangeKm} km`, label: 'Range' } : null,
-    bike.topSpeed ? { icon: Gauge, value: `${bike.topSpeed} km/h`, label: 'Top speed' } : null,
-    bike.chargingTime ? { icon: Zap, value: `${Number(bike.chargingTime)} h`, label: 'Full charge' } : null,
-  ].filter(Boolean) as { icon: typeof Battery; value: string; label: string }[];
 
   return (
     <Screen
@@ -195,17 +190,9 @@ export default function BikeDetailScreen() {
             </View>
           </View>
 
-          {specs.length ? (
-            <View style={{ flexDirection: 'row', gap: 10, marginTop: 20 }}>
-              {specs.map(sp => (
-                <Card key={sp.label} style={{ flex: 1, padding: 14, borderRadius: 16 }}>
-                  <sp.icon size={20} color={c.brandOnSurface} strokeWidth={STROKE} />
-                  <T v="headline" tabular style={{ marginTop: 10 }}>{sp.value}</T>
-                  <T v="caption" style={{ fontSize: 12 }}>{sp.label}</T>
-                </Card>
-              ))}
-            </View>
-          ) : null}
+          <View style={{ marginTop: 20 }}><SpecTiles bike={bike} /></View>
+          {bike.description ? <T v="body" style={{ marginTop: 18 }}>{bike.description}</T> : null}
+          <View style={{ marginTop: 22, marginBottom: 8 }}><SpecSections bike={bike} /></View>
 
           {bike.bnplEligible ? (
             <View style={{ marginTop: 14, backgroundColor: c.tint, borderRadius: 16, padding: 16 }}>
@@ -299,17 +286,6 @@ export default function BikeDetailScreen() {
             </View>
           ) : null}
 
-          {bike.description ? <T v="body" style={{ marginTop: 20 }}>{bike.description}</T> : null}
-          {bike.features?.length ? (
-            <View style={{ marginTop: 16, gap: 8 }}>
-              {bike.features.map(f => (
-                <View key={f} style={{ flexDirection: 'row', gap: 10 }}>
-                  <View style={{ width: 5, height: 5, borderRadius: 3, backgroundColor: c.ink3, marginTop: 8 }} />
-                  <T v="body" style={{ flex: 1 }}>{f}</T>
-                </View>
-              ))}
-            </View>
-          ) : null}
         </Pad>
       </View>
     </Screen>

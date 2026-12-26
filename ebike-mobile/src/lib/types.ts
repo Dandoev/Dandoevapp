@@ -18,6 +18,19 @@ export type Bike = {
   stockQuantity?: number;
   bnplEligible: boolean;
   features?: string[];
+  weight?: Num | null;
+  warranty?: string | null;
+  colors?: string[];
+  rating?: Num | null;
+  reviewCount?: number;
+  /** Worked out by the server (src/lib/bike-specs.ts); missing on a bike saved by an older app version. */
+  specs?: BikeSpecs;
+};
+
+export type BikeSpecs = {
+  batteryVolts: number | null; batteryAh: number | null; batteryWh: number | null;
+  tyres: string | null; brakes: string | null; dashboard: string | null; maxLoadKg: number | null;
+  pedalRangeKm: number | null; extras: string[];
 };
 
 export type RepaymentStatus = 'upcoming' | 'paid' | 'overdue' | 'failed' | 'partial';

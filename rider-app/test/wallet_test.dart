@@ -27,6 +27,15 @@ ProviderContainer _container() {
   ]);
 }
 
+/// The balance can change between reads, as when the daily run misses a payment.
+class _ChangingWallet extends WalletApi {
+  _ChangingWallet(super.api);
+  num balance = 0;
+  @override
+  Future<WalletSummary> summary() async =>
+      WalletSummary(balance: balance, bonus: 0, withdrawable: 0, heldForPlan: true, note: 'Your plan is in default.');
+}
+
 Future<void> _settle(WidgetTester t) async {
   for (var i = 0; i < 8; i++) {
     await t.pump(const Duration(milliseconds: 300));
@@ -76,6 +85,26 @@ void main() {
     expect(find.text('Add money'), findsOneWidget);
     expect(find.text('Withdraw'), findsOneWidget);
     expect(find.text('Repayment'), findsOneWidget);
+  });
+
+  testWidgets('opening the wallet reads the balance again and says a minus is owed', (t) async {
+    SharedPreferences.setMockInitialValues({});
+    late _ChangingWallet wallet;
+    final c = ProviderContainer(overrides: [
+      sessionStoreProvider.overrideWithValue(_Session()),
+      apiClientProvider.overrideWith((ref) => ApiClient(ref.watch(sessionStoreProvider), mock: true)),
+      walletApiProvider.overrideWith((ref) => wallet = _ChangingWallet(ref.watch(apiClientProvider))),
+    ]);
+    addTearDown(c.dispose);
+    // The Bike tab stays open under the wallet and holds on to the balance it read.
+    c.listen(walletSummaryProvider, (_, _) {});
+    expect((await c.read(walletSummaryProvider.future)).balance, 0);
+    wallet.balance = -17574.41;
+
+    await t.pumpWidget(_app(c, const WalletScreen()));
+    await _settle(t);
+    expect(find.text('−₦17,574'), findsOneWidget);
+    expect(find.textContaining('This is what you owe'), findsOneWidget);
   });
 
   testWidgets('withdraw to the saved account after confirming', (t) async {

@@ -22,8 +22,13 @@ class _WalletScreenState extends ConsumerState<WalletScreen> {
   @override
   void initState() {
     super.initState();
-    // A bank transfer whose webhook was missed shows up as soon as the wallet opens.
-    Future.microtask(_sync);
+    // The Bike tab keeps the last balance in memory: read it again each time the wallet opens, so
+    // a payment missed since then shows. Then credit any bank transfer whose webhook was missed.
+    Future.microtask(() {
+      if (!mounted) return;
+      refreshWallet(ref);
+      _sync();
+    });
   }
 
   Future<void> _sync() async {
@@ -104,6 +109,10 @@ class _BalanceCard extends ConsumerWidget {
           ),
         ]),
         Text(hidden ? Fmt.hidden : Fmt.naira(w.balance), style: AppText.figure.copyWith(fontSize: 44, color: Colors.white, letterSpacing: -1.5)),
+        if (w.balance < 0 && !hidden) ...[
+          const SizedBox(height: 4),
+          Text('This is what you owe. Add money to clear it.', style: AppText.row.copyWith(fontWeight: FontWeight.w600, color: Colors.white)),
+        ],
         const SizedBox(height: 12),
         if ((w.heldForPlan || w.balance < 0) && w.note != null)
           Text(w.note!, style: AppText.caption.copyWith(color: Colors.white.withValues(alpha: 0.85)))

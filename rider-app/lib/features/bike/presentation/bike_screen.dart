@@ -332,6 +332,7 @@ class _MoneyCard extends ConsumerWidget {
     final w = ref.watch(walletSummaryProvider).value;
     final p = ref.watch(planProvider).value;
     final hidden = ref.watch(hideBalanceProvider);
+    final owes = !hidden && w != null && w.balance < 0;
     String money(num n) => hidden ? Fmt.hidden : Fmt.naira(n);
     return InfoCard(
       padding: EdgeInsets.zero,
@@ -352,8 +353,10 @@ class _MoneyCard extends ConsumerWidget {
         IconRow(
           divider: p != null,
           icon: Icons.account_balance_wallet_rounded,
+          tileColor: owes ? c.critTint : null,
+          iconColor: owes ? c.crit : null,
           title: w == null ? 'Wallet' : 'Wallet · ${money(w.balance)}',
-          subtitle: 'Add money, withdraw and see your activity',
+          subtitle: owes ? 'This is what you owe. Add money to clear it' : 'Add money, withdraw and see your activity',
           onTap: () => context.push('/wallet'),
         ),
       ]),

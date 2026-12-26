@@ -5,6 +5,9 @@ import { formatNaira } from '@/lib/utils';
 
 type Settings = { enabled: boolean; multiplier: number; cardPercent: number; cardFlat: number; cardFlatFrom: number; cardCap: number; transferInPercent: number; transferInCap: number; transferInBands: Band[]; payoutUpTo5k: number; payoutUpTo50k: number; payoutAbove50k: number };
 type Band = { upTo: number | null; charge: number };
+/** A fixed width: with a percentage, the table squeezes the box until the amount can't be read. */
+const amountBox = { width: 120, padding: '0.5rem 0.75rem', flexShrink: 0 };
+const cellRow = { display: 'flex', alignItems: 'center', gap: 8, whiteSpace: 'nowrap' as const };
 type Example = { label: string; charge: number; paystack: number; dandoev: number };
 
 /** Admin → Money: what customers pay on top-ups and withdrawals (Paystack's fee × a multiplier). */
@@ -20,7 +23,7 @@ export default function TransactionFeesCard() {
     if (!s) return null;
 
     const num = (k: keyof Settings) => (
-        <input className="form-input" type="number" step="any" value={String(s[k])} onChange={e => setS({ ...s, [k]: Number(e.target.value) })} style={{ maxWidth: 110 }} />
+        <input className="form-input" type="number" step="any" value={String(s[k])} onChange={e => setS({ ...s, [k]: Number(e.target.value) })} style={amountBox} />
     );
     const save = async () => {
         setBusy(true); setNote(null);
@@ -44,7 +47,7 @@ export default function TransactionFeesCard() {
                 <p style={{ fontSize: 'var(--text-xs)', color: 'var(--gray-500)', marginBottom: 6 }}>
                     By the amount the customer wants in their wallet. The app tells them to send that amount + the charge. Keep each charge at least Paystack&apos;s fee at the top of its range (1%, at most ₦300), or DandoEV pays the difference.
                 </p>
-                <table className="table" style={{ maxWidth: 520 }}>
+                <div style={{ overflowX: 'auto' }}><table className="table" style={{ maxWidth: 760 }}>
                     <thead><tr><th>Wallet amount</th><th>Charge</th><th>Paystack takes (top of range)</th><th></th></tr></thead>
                     <tbody>{s.transferInBands.map((b, i) => {
                         const from = i === 0 ? 1 : (s.transferInBands[i - 1].upTo ?? 0) + 1;
@@ -54,14 +57,14 @@ export default function TransactionFeesCard() {
                         const paystackTop = last ? s.transferInCap : Math.min(Math.ceil(((top + b.charge) * s.transferInPercent) / 100), s.transferInCap);
                         return (
                             <tr key={i}>
-                                <td>{formatNaira(from)} – {last ? 'and above' : <input className="form-input" type="number" value={String(b.upTo)} onChange={e => setBand({ upTo: Number(e.target.value) })} style={{ maxWidth: 110, display: 'inline-block' }} />}</td>
-                                <td>₦<input className="form-input" type="number" value={String(b.charge)} onChange={e => setBand({ charge: Number(e.target.value) })} style={{ maxWidth: 90, display: 'inline-block' }} /></td>
+                                <td><div style={cellRow}>{formatNaira(from)} – {last ? 'and above' : <input className="form-input" type="number" value={String(b.upTo)} onChange={e => setBand({ upTo: Number(e.target.value) })} style={amountBox} />}</div></td>
+                                <td><div style={cellRow}>₦<input className="form-input" type="number" value={String(b.charge)} onChange={e => setBand({ charge: Number(e.target.value) })} style={amountBox} /></div></td>
                                 <td style={{ color: b.charge < paystackTop ? 'var(--danger, #c00)' : undefined }}>{formatNaira(paystackTop)}</td>
                                 <td>{!last && s.transferInBands.length > 2 ? <button className="btn btn-ghost btn-sm" onClick={() => setS({ ...s, transferInBands: s.transferInBands.filter((_, j) => j !== i) })}>Remove</button> : null}</td>
                             </tr>
                         );
                     })}</tbody>
-                </table>
+                </table></div>
                 {s.transferInBands.length < 12 ? (
                     <button className="btn btn-secondary btn-sm" onClick={() => {
                         const bands = s.transferInBands;

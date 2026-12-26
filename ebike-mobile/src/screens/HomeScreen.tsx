@@ -18,7 +18,7 @@ import { useTabs } from '../tabs';
 import { graceEnds, lateFee, useAccount, Account } from '../lib/account';
 import { daysFromToday, greeting, initials, longDate, naira, nairaParts, shortDate, time } from '../lib/format';
 import { loanStatus, orderStatus } from '../lib/status';
-import { everyLabel } from '../lib/bnpl';
+import { everyLabel, tenureRange, useLoanTerms } from '../lib/bnpl';
 
 /** 3.5 Home · 3.32 Overdue · 3.38 New customer · 3.39 Offline · 3.40 Loading */
 export default function HomeScreen() {
@@ -271,6 +271,7 @@ function ApplicationCard({ a, onOpen }: { a: Account; onOpen: () => void }) {
 }
 
 function NewCustomer({ onBrowse }: { onBrowse: () => void }) {
+  useLoanTerms();
   const c = useTheme();
   const steps = [
     { title: 'Create your account', done: true },
@@ -285,7 +286,7 @@ function NewCustomer({ onBrowse }: { onBrowse: () => void }) {
         </View>
         <View style={{ padding: 18 }}>
           <T v="headline">Find your first e‑bike</T>
-          <T v="caption" style={{ marginTop: 3 }}>₦0 down payment. Spread the cost over 6 to 18 months.</T>
+          <T v="caption" style={{ marginTop: 3 }}>₦0 down payment. Spread the cost over {tenureRange()}.</T>
           <Button title="Browse bikes" onPress={onBrowse} style={{ height: 46, borderRadius: 13, marginTop: 14 }} />
         </View>
       </Card>

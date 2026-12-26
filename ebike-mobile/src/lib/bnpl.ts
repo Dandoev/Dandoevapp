@@ -142,6 +142,12 @@ let loading: Promise<void> | null = null;
  */
 export const headlineTenure = () => Math.max(...BNPL.tenureOptions);
 
+/** The plan lengths on offer: "6 to 18 months", or "12 months" when there is only one. */
+export const tenureRange = () => {
+  const min = Math.min(...BNPL.tenureOptions), max = headlineTenure();
+  return min === max ? `${max} months` : `${min} to ${max} months`;
+};
+
 /** The plan we suggest: the admin's default plan length, if it is offered; otherwise the longest. */
 export const recommendedTenure = () =>
   BNPL.tenureOptions.includes(Number(BNPL.defaultTenure)) ? Number(BNPL.defaultTenure) : headlineTenure();

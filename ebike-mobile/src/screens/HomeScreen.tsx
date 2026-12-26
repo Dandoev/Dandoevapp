@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { Image, Pressable, RefreshControl, Text, View } from 'react-native';
 import * as Notifications from 'expo-notifications';
-import { ArrowUpRight, Bell, Check, ChevronRight, CircleHelp, Eye, EyeOff, Lock, List, MapPin, Truck, WifiOff, Plus, ShieldCheck, ShoppingCart } from 'lucide-react-native';
+import { ArrowUpRight, Bell, Check, ChevronRight, CircleHelp, Eye, EyeOff, List, MapPin, Truck, WifiOff, Plus, ShieldCheck, ShoppingCart } from 'lucide-react-native';
 import { api } from '../lib/api';
 import { askForNotificationsOnce } from '../lib/usePushNotifications';
 import { useCart } from '../lib/cart';
@@ -12,6 +12,7 @@ import {
   Avatar, Banner, BikeImage, Button, Card, Cell, Chip, ErrorState, Group, Hero, Pad, ProgressBar, Screen, Skeleton, STROKE, T,
 } from '../components/ui';
 import { font, GUTTER, useTheme } from '../theme';
+import SavingsCard from '../components/SavingsCard';
 import { useNav, useFocusEffect } from '../navigation';
 import { useTabs } from '../tabs';
 import { graceEnds, lateFee, useAccount, Account } from '../lib/account';
@@ -140,6 +141,8 @@ export default function HomeScreen() {
               : a.application ? <ApplicationCard a={a} onOpen={() => nav.push('ApplicationStatus', { loanId: a.application!.id })} />
               : <NewCustomer onBrowse={() => setTab('Shop')} />}
 
+            {a.savings ? <SavingsCard s={a.savings} onOpen={() => setTab('Savings')} /> : null}
+
             {a.needsWorkAreas ? (
               <Group>
                 <Cell icon={MapPin} tone="warn" title="Where do you ride?" subtitle="Add the areas you work in, e.g. Ikeja or Lekki" chevron onPress={() => nav.push('WorkDetails')} />
@@ -152,16 +155,11 @@ export default function HomeScreen() {
               </Group>
             ) : null}
 
-            {a.loan || a.savings?.lockedSaving ? (
+            {a.loan ? (
               <Group>
-                <Cell icon={Lock} title="Savings vault"
-                  subtitle={`${naira(a.savings?.lockedSaving ?? 0)} · ${a.savings?.dailyStats.collected ?? 0} of ${a.savings?.dailyStats.total ?? 0} days`}
-                  chevron onPress={() => setTab('Savings')} />
-                {a.loan ? (
-                  <Cell
-                    leading={<BikeImage uri={a.loan.bike.images?.[0]} height={40} radius={12} style={{ width: 40 }} />}
-                    title={`My ${a.loan.bike.name}`} subtitle={`${a.loan.tenure}‑month plan`} chevron onPress={() => setTab('Payments')} />
-                ) : null}
+                <Cell
+                  leading={<BikeImage uri={a.loan.bike.images?.[0]} height={40} radius={12} style={{ width: 40 }} />}
+                  title={`My ${a.loan.bike.name}`} subtitle={`${a.loan.tenure}‑month plan`} chevron onPress={() => setTab('Payments')} />
               </Group>
             ) : null}
 

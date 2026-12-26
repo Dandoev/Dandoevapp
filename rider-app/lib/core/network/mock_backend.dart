@@ -33,6 +33,7 @@ import 'package:dio/dio.dart';
 ///   POST /api/rider/push-token     { token, platform: fcm | apns | apns-sandbox } → { ok }
 ///   GET|POST|DELETE /api/rider/account/deletion-request  { reason? } → { request, reviewDays, blockers }
 ///   GET  /api/rider/wallet                                  → { success, data: { balance, bonus, withdrawable, heldForPlan, note } }
+///   GET  /api/rider/wallet/savings                          → { success, data: { total, plan: { saved, perDay, collected, missed, days, lockedUntil } | null, own: [{ id, saved, amount, intervalDays, source, missed, releaseDate }] } }
 ///   GET  /api/rider/wallet/transactions                     → { success, data: { items: [{ id, kind, title, subtitle, amount, status, date }] } }
 ///   GET  /api/rider/wallet/funding-account                  → { success, data: { available, bankName, accountNumber, accountName } }
 ///   GET  /api/rider/wallet/fee?kind&amount                  → { success, data: { charge, ranges? } }
@@ -196,6 +197,12 @@ class MockBackend extends Interceptor {
       switch ((p, o.method)) {
         case ('/api/rider/wallet', _):
           return h.resolve(data({'balance': _walletBalance, 'bonus': 0, 'withdrawable': _walletBalance, 'currency': 'NGN', 'heldForPlan': false, 'note': null}));
+        case ('/api/rider/wallet/savings', _):
+          return h.resolve(data({
+            'total': 6000,
+            'plan': {'saved': 6000, 'perDay': 1000, 'collected': 6, 'missed': 7, 'days': 360, 'lockedUntil': now.add(const Duration(days: 340)).toIso8601String()},
+            'own': [],
+          }));
         case ('/api/rider/wallet/transactions', _):
           return h.resolve(data({'items': [
             {'id': 't1', 'kind': 'topup', 'title': 'Wallet top‑up', 'subtitle': 'Bank transfer', 'amount': 10000, 'status': 'success', 'date': now.subtract(const Duration(hours: 5)).toIso8601String()},

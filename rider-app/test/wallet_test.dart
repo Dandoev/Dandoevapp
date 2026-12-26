@@ -84,6 +84,9 @@ void main() {
     expect(find.textContaining('12,500'), findsWidgets);
     expect(find.text('Add money'), findsOneWidget);
     expect(find.text('Withdraw'), findsOneWidget);
+    expect(find.text('₦6,000'), findsOneWidget); // savings
+    expect(find.textContaining('6 of 360 days saved · 7 missed'), findsOneWidget);
+    await t.scrollUntilVisible(find.text('Repayment'), 200, scrollable: find.byType(Scrollable).first);
     expect(find.text('Repayment'), findsOneWidget);
   });
 

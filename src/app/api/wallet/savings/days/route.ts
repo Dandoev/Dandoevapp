@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { withAuth, type ApiContext } from '@/lib/api-handler';
 import prisma from '@/lib/prisma';
+import { planSavingsDays } from '@/lib/plan-savings';
 
 /**
  * GET /api/wallet/savings/days?month=YYYY-MM
@@ -25,10 +26,17 @@ export const GET = withAuth(async (req: NextRequest, ctx: ApiContext) => {
     prisma.dailySaving.aggregate({ where: { userId: ctx.user.sub }, _min: { date: true }, _max: { date: true } }),
   ]);
 
+  // Newer plans save inside each payment and have no daily records: use the payment days.
+  const month = `${y}-${String(m).padStart(2, '0')}`;
+  if (!range._min.date) {
+    const plan = await planSavingsDays(ctx.user.sub, start, end);
+    if (plan) return NextResponse.json({ success: true, data: { month, ...plan } });
+  }
+
   return NextResponse.json({
     success: true,
     data: {
-      month: `${y}-${String(m).padStart(2, '0')}`,
+      month,
       days: days.map((d) => ({ date: d.date.toISOString().slice(0, 10), status: d.status, amount: Number(d.amount) })),
       // Lets the app stop the month arrows at the first and last scheduled day.
       firstDay: range._min.date?.toISOString().slice(0, 10) ?? null,

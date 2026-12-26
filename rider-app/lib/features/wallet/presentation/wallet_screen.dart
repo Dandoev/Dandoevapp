@@ -65,6 +65,7 @@ class _WalletScreenState extends ConsumerState<WalletScreen> {
             const SizedBox(width: 12),
             Expanded(child: AppButton('Withdraw', kind: AppButtonKind.secondary, icon: Icons.north_east_rounded, onPressed: () => context.push('/wallet/withdraw'))),
           ]),
+          const _SavingsCard(),
           const SizedBox(height: 28),
           Text('Recent activity', style: AppText.heading),
           const SizedBox(height: 10),
@@ -125,6 +126,61 @@ class _BalanceCard extends ConsumerWidget {
             style: AppText.caption.copyWith(color: Colors.white.withValues(alpha: 0.85)),
           ),
       ]),
+    );
+  }
+}
+
+/// Savings: what is saved, how much each time, where it comes from and when it unlocks.
+/// Nothing shows without savings, or while they can't be read (the wallet above still works).
+class _SavingsCard extends ConsumerWidget {
+  const _SavingsCard();
+
+  static String _every(int days) => switch (days) { 1 => 'a day', 7 => 'a week', 30 => 'a month', _ => 'every $days days' };
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final c = context.colors;
+    final s = ref.watch(savingsProvider).value;
+    if (s == null || (s.plan == null && s.own.isEmpty)) return const SizedBox.shrink();
+    final hidden = ref.watch(hideBalanceProvider);
+    String money(num n) => hidden ? Fmt.hidden : Fmt.naira(n);
+    final p = s.plan;
+    final note = AppText.caption.copyWith(color: c.caption);
+    return Padding(
+      padding: const EdgeInsets.only(top: 20),
+      child: InfoCard(
+        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Row(children: [
+            Icon(Icons.savings_outlined, size: 20, color: c.brandOnSurface),
+            const SizedBox(width: 8),
+            Text('Savings', style: AppText.heading),
+          ]),
+          const SizedBox(height: 6),
+          Text(money(s.total), style: AppText.figure.copyWith(fontSize: 30, letterSpacing: -0.8)),
+          if (p != null) ...[
+            const SizedBox(height: 4),
+            Text(p.perDay > 0 ? '${money(p.perDay)} a day, inside your bike payments' : 'From your bike payments', style: note),
+            if (p.days > 0) ...[
+              const SizedBox(height: 10),
+              ClipRRect(
+                borderRadius: BorderRadius.circular(4),
+                child: LinearProgressIndicator(value: (p.collected / p.days).clamp(0.0, 1.0), minHeight: 6, color: c.brandOnSurface, backgroundColor: c.stone, semanticsLabel: 'Days saved'),
+              ),
+              const SizedBox(height: 6),
+              Text.rich(TextSpan(children: [
+                TextSpan(text: '${p.collected} of ${p.days} days saved'),
+                if (p.missed > 0) TextSpan(text: ' · ${p.missed} missed', style: TextStyle(color: c.crit, fontWeight: FontWeight.w600)),
+              ]), style: note),
+            ],
+            if (p.lockedUntil != null) Text('Unlocks ${Fmt.day(p.lockedUntil!)}, when your plan ends', style: note),
+          ],
+          for (final g in s.own) ...[
+            const SizedBox(height: 4),
+            Text('${money(g.amount)} ${_every(g.intervalDays)}, ${g.fromBank ? 'from your wallet first, then your bank' : 'from your wallet'}', style: note),
+            Text('Paid back with interest on ${Fmt.day(g.releaseDate)}', style: note),
+          ],
+        ]),
+      ),
     );
   }
 }

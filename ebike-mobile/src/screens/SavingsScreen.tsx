@@ -22,6 +22,9 @@ export default function SavingsScreen() {
   const s = q.data;
   const stats = s?.dailyStats;
   const pct = stats?.total ? (stats.collected / stats.total) * 100 : 0;
+  const perDay = Number(s?.savingsPerDay || BNPL.dailySavings);
+  // These savings are part of bike payments: catching up means clearing everything owed.
+  const catchUp = s && s.mainBalance < 0 ? Math.ceil(-s.mainBalance) : (stats?.missed ?? 0) * perDay;
   const unlock = s && s.lockedUntil && s.lockedUntil !== 'No active restriction' ? new Date(s.lockedUntil) : null;
 
   return (
@@ -49,7 +52,7 @@ export default function SavingsScreen() {
                   <View style={{ marginTop: 18 }}><ProgressBar value={pct} color="#FFFFFF" track="rgba(255,255,255,0.14)" /></View>
                   <View style={{ flexDirection: 'row', justifyContent: 'space-between', marginTop: 8 }}>
                     <Text style={{ fontFamily: font.regular, fontSize: 12, color: 'rgba(255,255,255,0.6)', fontVariant: ['tabular-nums'] }}>{stats.collected} of {stats.total} days</Text>
-                    <Text style={{ fontFamily: font.regular, fontSize: 12, color: 'rgba(255,255,255,0.6)', fontVariant: ['tabular-nums'] }}>Target {naira(stats.total * BNPL.dailySavings)}</Text>
+                    <Text style={{ fontFamily: font.regular, fontSize: 12, color: 'rgba(255,255,255,0.6)', fontVariant: ['tabular-nums'] }}>Target {naira(stats.total * perDay)}</Text>
                   </View>
                 </>
               ) : null}
@@ -76,8 +79,8 @@ export default function SavingsScreen() {
 
             {stats?.missed ? (
               <Banner tone="crit" icon={CircleAlert} title={`${stats.missed} day${stats.missed === 1 ? '' : 's'} missed.`}
-                action={<Button small variant="destructiveSolid" title="Top up wallet" onPress={() => nav.push('TopUp', { amount: stats.missed * BNPL.dailySavings })} style={{ alignSelf: 'flex-start', marginTop: 10 }} />}>
-                Top up your wallet and they'll be collected automatically.
+                action={<Button small variant="destructiveSolid" title="Top up wallet" onPress={() => nav.push('TopUp', { amount: catchUp })} style={{ alignSelf: 'flex-start', marginTop: 10 }} />}>
+                {`They're part of your bike payments. Top up ${naira(catchUp)} to clear what you owe, and they'll be saved automatically.`}
               </Banner>
             ) : null}
 

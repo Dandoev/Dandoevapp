@@ -27,6 +27,45 @@ class WalletSummary {
   final String? note;
 }
 
+/// Savings inside the bike payments, kept until the plan ends.
+class PlanSavings {
+  PlanSavings.fromJson(Map<String, dynamic> j)
+      : saved = _n(j['saved']),
+        perDay = _n(j['perDay']),
+        collected = _n(j['collected']).toInt(),
+        missed = _n(j['missed']).toInt(),
+        days = _n(j['days']).toInt(),
+        lockedUntil = j['lockedUntil'] == null ? null : DateTime.parse(j['lockedUntil'] as String);
+  final num saved, perDay;
+  final int collected, missed, days;
+  final DateTime? lockedUntil;
+}
+
+/// A savings plan the rider started in the DandoEv app.
+class OwnSavings {
+  OwnSavings.fromJson(Map<String, dynamic> j)
+      : saved = _n(j['saved']),
+        amount = _n(j['amount']),
+        intervalDays = _n(j['intervalDays']).toInt(),
+        fromBank = j['source'] == 'bank',
+        releaseDate = DateTime.parse(j['releaseDate'] as String);
+  final num saved, amount;
+  final int intervalDays;
+  /// The wallet pays first; the bank only what is missing.
+  final bool fromBank;
+  final DateTime releaseDate;
+}
+
+class SavingsSummary {
+  SavingsSummary.fromJson(Map<String, dynamic> j)
+      : total = _n(j['total']),
+        plan = j['plan'] == null ? null : PlanSavings.fromJson((j['plan'] as Map).cast<String, dynamic>()),
+        own = ((j['own'] as List?) ?? const []).map((e) => OwnSavings.fromJson((e as Map).cast<String, dynamic>())).toList();
+  final num total;
+  final PlanSavings? plan;
+  final List<OwnSavings> own;
+}
+
 class WalletTx {
   WalletTx({required this.id, required this.kind, required this.title, this.subtitle, required this.amount, required this.status, required this.date});
 
@@ -113,6 +152,8 @@ class WalletApi {
 
   Future<WalletSummary> summary() async => WalletSummary.fromJson(_data(await _api.get(_p)));
 
+  Future<SavingsSummary> savings() async => SavingsSummary.fromJson(_data(await _api.get('$_p/savings')));
+
   Future<List<WalletTx>> transactions() async {
     final items = (_data(await _api.get('$_p/transactions'))['items'] as List?) ?? const [];
     return items.map((e) => WalletTx.fromJson((e as Map).cast<String, dynamic>())).toList();
@@ -185,6 +226,8 @@ final walletApiProvider = Provider<WalletApi>((ref) => WalletApi(ref.watch(apiCl
 
 final walletSummaryProvider = FutureProvider.autoDispose<WalletSummary>((ref) => ref.watch(walletApiProvider).summary());
 
+final savingsProvider = FutureProvider.autoDispose<SavingsSummary>((ref) => ref.watch(walletApiProvider).savings());
+
 final walletTransactionsProvider = FutureProvider.autoDispose<List<WalletTx>>((ref) => ref.watch(walletApiProvider).transactions());
 
 final fundingAccountProvider = FutureProvider.autoDispose<FundingAccount?>((ref) => ref.watch(walletApiProvider).fundingAccount());
@@ -199,5 +242,6 @@ final banksProvider = FutureProvider<List<Bank>>((ref) => ref.watch(walletApiPro
 void refreshWallet(WidgetRef ref) {
   ref.invalidate(walletSummaryProvider);
   ref.invalidate(walletTransactionsProvider);
+  ref.invalidate(savingsProvider);
   ref.invalidate(withdrawInfoProvider);
 }

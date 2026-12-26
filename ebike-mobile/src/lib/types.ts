@@ -104,6 +104,10 @@ export type Savings = {
     estimatedInterest?: number;
   } | null;
   dailyStats: { collected: number; missed: number; pending: number; total: number };
+  /** Savings plans they started themselves (older servers: missing). */
+  own?: { id: string; amount: number; intervalDays: number; source?: string; savedAmount: number; releaseDate: string; missedCount: number }[];
+  /** Bike plan savings and their own plans together. */
+  totalSaved?: number;
 };
 
 export type Me = {

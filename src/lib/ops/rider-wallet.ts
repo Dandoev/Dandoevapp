@@ -5,6 +5,7 @@
 // withdrawal checks and top-ups can never differ between the two apps.
 //
 //   GET  /wallet                          balance, bonus, what can be withdrawn
+//   GET  /wallet/savings                  bike plan savings and their own savings plans
 //   GET  /wallet/transactions?from&to     money in and out (same list as the DandoEv app)
 //   GET  /wallet/funding-account          their own account number for bank-transfer top-ups
 //   GET  /wallet/fee?kind&amount          transaction charge before paying (card | transfer_in | payout)
@@ -20,6 +21,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import prisma from '../prisma';
 import type { ApiContext } from '../api-handler';
 import { withdrawableWithPlan } from '../plan-reserve';
+import { savingsOverview } from '../plan-savings';
 import { fundingAccountGet } from '../customer-api/funding-account';
 import { walletFeeGet } from '../customer-api/wallet-fee';
 import { walletSyncPost } from '../customer-api/wallet-sync';
@@ -55,6 +57,21 @@ async function summary(userId: string) {
   });
 }
 
+/** GET /wallet/savings: the savings card. Same figures as the DandoEv app. */
+async function savings(userId: string) {
+  const { plan, own, total } = await savingsOverview(userId);
+  return NextResponse.json({
+    success: true,
+    data: {
+      total,
+      plan: plan.loanStatus || plan.saved > 0
+        ? { saved: plan.saved, perDay: plan.perDay, collected: plan.days.collected, missed: plan.days.missed, days: plan.days.total, lockedUntil: plan.lockedUntil?.toISOString() ?? null }
+        : null,
+      own: own.map((g) => ({ id: g.id, saved: g.savedAmount, amount: g.amount, intervalDays: g.intervalDays, source: g.source, missed: g.missedCount, releaseDate: g.releaseDate.toISOString() })),
+    },
+  });
+}
+
 /** Wallet endpoints for a signed-in rider, or null if the path isn't one. */
 export async function riderWallet(req: NextRequest, method: 'GET' | 'POST', path: string[], userId: string): Promise<NextResponse | null> {
   const [a, b] = path;
@@ -68,6 +85,7 @@ export async function riderWallet(req: NextRequest, method: 'GET' | 'POST', path
   if (method === 'GET') {
     switch (b) {
       case undefined: return summary(userId);
+      case 'savings': return savings(userId);
       case 'transactions': return transactionsGet(req, ctx);
       case 'funding-account': return fundingAccountGet(req, ctx);
       case 'fee': return walletFeeGet(req);

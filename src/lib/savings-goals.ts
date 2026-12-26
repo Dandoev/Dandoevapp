@@ -111,7 +111,7 @@ export async function startGoal(userId: string, input: { frequency: GoalFrequenc
 /** The savings plan chosen with a live bike plan (stored when they applied), if any. */
 export async function bikePlanSavings(userId: string): Promise<{ type: string; label: string; amount: number } | null> {
   const loan = await prisma.loan.findFirst({
-    where: { userId, status: { in: ['pending', 'under_review', 'approved', 'active'] } },
+    where: { userId, status: { in: ['pending', 'under_review', 'approved', 'active', 'defaulted'] } },
     orderBy: { createdAt: 'desc' }, select: { id: true },
   });
   if (!loan) return null;

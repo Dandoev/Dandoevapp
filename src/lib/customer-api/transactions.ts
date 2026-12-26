@@ -80,6 +80,9 @@ export const transactionsGet = (async (req: NextRequest, ctx: ApiContext) => {
             : `${via} · ${naira(amount)} paid, incl. ${naira(fee)} charge`
           : via;
         items.push({ id: p.id, kind: 'topup', title: 'Wallet top‑up', subtitle, amount: status === 'success' ? toWallet : amount - fee, status, date: p.createdAt.toISOString() });
+      } else if (meta.purpose === 'savings_contribution') {
+        const fee = Math.max(0, Number(meta.serviceCharge) || 0);
+        items.push({ id: p.id, kind: 'savings', title: 'Savings', subtitle: `From your bank${fee > 0 ? ` · incl. ${naira(fee)} charge` : ''}`, amount: -amount, status, date: p.createdAt.toISOString() });
       } else if (p.repaymentId) {
         const n = instalment.get(p.repaymentId);
         items.push({ id: p.id, kind: 'repayment', title: 'Repayment', subtitle: [bike, n].filter(Boolean).join(' · ') || null, amount: -amount, status, date: p.createdAt.toISOString() });

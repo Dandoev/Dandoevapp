@@ -181,6 +181,19 @@ export function deliveryFeeFor(type: 'pickup' | 'home' | undefined | null, state
   return state.trim().toLowerCase() === 'lagos' ? terms.deliveryFeeLagos : terms.deliveryFeeOtherStates;
 }
 
+/** What home delivery costs, for the shop pages: "Delivery ₦30,000 in Lagos, ₦70,000 elsewhere. Free pick-up". */
+export function deliveryNote(
+  buying: 'outright' | 'plan',
+  terms: Pick<LoanTerms, 'deliveryFeeLagos' | 'deliveryFeeOtherStates' | 'outrightDeliveryFeeLagos' | 'outrightDeliveryFeeOtherStates'>,
+): string {
+  const [lagos, other] = buying === 'outright'
+    ? [terms.outrightDeliveryFeeLagos, terms.outrightDeliveryFeeOtherStates]
+    : [terms.deliveryFeeLagos, terms.deliveryFeeOtherStates];
+  const fee = (n: number) => (n > 0 ? `₦${n.toLocaleString('en-NG')}` : 'free');
+  if (lagos === other) return lagos > 0 ? `Delivery ${fee(lagos)}. Free pick-up` : 'Free delivery';
+  return `Delivery ${fee(lagos)} in Lagos, ${fee(other)} elsewhere. Free pick-up`;
+}
+
 export function frequencyOf(intervalDays: number) {
   return REPAYMENT_FREQUENCIES.find((f) => f.days === intervalDays) ?? REPAYMENT_FREQUENCIES[2];
 }

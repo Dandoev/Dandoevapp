@@ -14,7 +14,7 @@ export default function HomePage() {
   const [mounted, setMounted] = useState(false);
   const catalogue = useCatalogue();
   const featuredBikes = catalogue.data.slice(0, 3);
-  const { terms } = useLoanTerms();
+  const { terms, loaded } = useLoanTerms();
   const per = perPaymentLabel(terms.repaymentIntervalDays);
   const cheapest = catalogue.data.filter(b => b.bnplEligible && b.price > 0).reduce<number | null>((m, b) => (m === null || b.price < m ? b.price : m), null);
 
@@ -84,7 +84,7 @@ export default function HomePage() {
               {[
                 { icon: <Lock size={18} />, text: 'Secure Payments' },
                 { icon: <CheckCircle size={18} />, text: 'KYC Verified' },
-                { icon: <Truck size={18} />, text: 'Free Delivery' },
+                ...(loaded ? [{ icon: <Truck size={18} />, text: `Home delivery from ${formatNaira(Math.min(terms.deliveryFeeLagos, terms.deliveryFeeOtherStates, terms.outrightDeliveryFeeLagos, terms.outrightDeliveryFeeOtherStates))}` }] : []),
                 { icon: <ShieldCheck size={18} color="var(--success)" />, text: 'NDPR Compliant' },
               ].map((badge, i) => (
                 <div key={i} className="flex items-center gap-2" style={{ fontSize: 'var(--text-sm)', color: 'var(--gray-600)' }}>

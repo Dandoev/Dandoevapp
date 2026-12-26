@@ -6,7 +6,7 @@ import { useParams, useRouter } from 'next/navigation';
 import { useCatalogueBike, rememberSelectedBike } from '@/lib/catalogue';
 import { formatNaira, calculateDownPayment } from '@/lib/utils';
 import { APP_NAME } from '@/lib/constants';
-import { quotePlan, perPaymentLabel, frequencyOf, allowedFrequencies, defaultFrequency, restDayNote } from '@/lib/loan-terms';
+import { quotePlan, perPaymentLabel, frequencyOf, allowedFrequencies, defaultFrequency, restDayNote, deliveryNote } from '@/lib/loan-terms';
 import { useLoanTerms } from '@/lib/use-loan-terms';
 import { DEFAULT_SAVINGS_PLANS, quoteSavingsPlan, type SavingsSelection } from '@/lib/savings-plans';
 import SavingsPlanSheet from '@/components/bnpl/SavingsPlanSheet';
@@ -21,7 +21,7 @@ export default function BikeDetailPage() {
     const { data: bike, loading: bikeLoading } = useCatalogueBike(typeof params.id === 'string' ? params.id : null);
     const [selectedColor, setSelectedColor] = useState(0);
     const [photoAt, setPhotoAt] = useState(0);
-    const { terms } = useLoanTerms();
+    const { terms, loaded: termsLoaded } = useLoanTerms();
     const [chosenTenure, setSelectedTenure] = useState<number | null>(null);
     const selectedTenure = chosenTenure && terms.tenureOptions.includes(chosenTenure) ? chosenTenure : terms.defaultTenure;
     const [chosenFrequency, setChosenFrequency] = useState<number | null>(null);
@@ -303,8 +303,9 @@ export default function BikeDetailPage() {
                             settings={savingsSettings}
                         />
 
-                        <div className="flex items-center gap-2" style={{ fontSize: 'var(--text-sm)', color: 'var(--gray-500)' }}>
-                            <ShieldCheck size={16} color="var(--primary)" /> {bike.warranty} Warranty • <Truck size={16} color="var(--primary)" /> Free Delivery
+                        <div className="flex items-center gap-2 flex-wrap" style={{ fontSize: 'var(--text-sm)', color: 'var(--gray-500)' }}>
+                            {bike.warranty ? <span className="flex items-center gap-2"><ShieldCheck size={16} color="var(--primary)" /> {bike.warranty} Warranty</span> : null}
+                            {termsLoaded ? <span className="flex items-center gap-2"><Truck size={16} color="var(--primary)" /> {deliveryNote(paymentChoice === 'buy' ? 'outright' : 'plan', terms)}</span> : null}
                         </div>
                     </div>
                 </div >

@@ -5,6 +5,7 @@ import { Landmark } from 'lucide-react-native';
 import { api } from '../lib/api';
 import { Button, Card, IconTile, T } from './ui';
 import { useTheme } from '../theme';
+import { useBankChoice } from './BankChoice';
 
 type Mandate = { id?: string; status: string; readyToDebit: boolean; bankName: string | null; accountLast4: string | null; url: string | null };
 type View_ = {
@@ -14,8 +15,6 @@ type View_ = {
   accounts?: Mandate[];
   canAddAccount?: boolean;
   maxAccounts?: number;
-  /** Banks direct debit works with; null or missing when not known. */
-  supportedBanks?: string[] | null;
 };
 
 const accountLabel = (m: Mandate) => [m.bankName, m.accountLast4 ? `•••• ${m.accountLast4}` : null].filter(Boolean).join(' ') || 'Bank account';
@@ -29,6 +28,7 @@ export default function DirectDebitCard() {
   const c = useTheme();
   const [state, setState] = useState<View_ | null>(null);
   const [busy, setBusy] = useState(false);
+  const { chooseBank, bankSheet } = useBankChoice();
 
   const load = useCallback(() => {
     api<{ data?: View_ } & View_>('/api/payments/mandate').then(r => setState(r.data ?? r)).catch(() => setState(null));
@@ -40,16 +40,12 @@ export default function DirectDebitCard() {
   const on = (state.accounts ?? (m ? [m] : [])).filter(a => a.readyToDebit);
   const settingUp = (state.accounts ?? []).filter(a => !a.readyToDebit);
 
-  const banksNote = state.supportedBanks?.length ? (
-    <T v="caption" color={c.ink2} style={{ marginTop: 10 }}>
-      Banks that work: {state.supportedBanks.join(', ')}. If your bank isn&apos;t listed, you can&apos;t link it yet; you can still pay from your wallet or with a card.
-    </T>
-  ) : null;
-
   const start = async (addAccount = false) => {
     setBusy(true);
     try {
-      const r = await api<any>('/api/payments/mandate', { method: 'POST', body: { returnTo: 'app', ...(addAccount ? { addAccount: true } : {}) } });
+      const choice = await chooseBank();
+      if (!choice) return;
+      const r = await api<any>('/api/payments/mandate', { method: 'POST', body: { returnTo: 'app', ...(addAccount ? { addAccount: true } : {}), ...choice } });
       const url: string | undefined = r.url ?? r.data?.url;
       if (!url) throw new Error('We could not start the bank setup. Please try again.');
       await WebBrowser.openAuthSessionAsync(url, 'dandoev://direct-debit-done');
@@ -84,7 +80,6 @@ export default function DirectDebitCard() {
             <T v="caption" color={c.ink2} style={{ marginTop: 12 }}>
               Paid into another account? Add it too (up to {state.maxAccounts ?? 3}). If one account is short on the due day, we take the payment from the next one.
             </T>
-            {banksNote}
             <Button
               variant="secondary"
               title={settingUp.some(a => a.url) ? 'Continue adding account' : 'Add another bank account'}
@@ -94,6 +89,7 @@ export default function DirectDebitCard() {
             />
           </>
         ) : null}
+        {bankSheet}
       </Card>
     );
   }
@@ -115,8 +111,8 @@ export default function DirectDebitCard() {
           ) : null}
         </View>
       </View>
-      {banksNote}
       <Button title={pending ? 'Continue setup' : 'Set up'} onPress={() => start()} loading={busy} style={{ height: 46, marginTop: 14, borderRadius: 13 }} />
+      {bankSheet}
     </Card>
   );
 }

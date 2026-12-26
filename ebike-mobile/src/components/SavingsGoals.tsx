@@ -7,6 +7,7 @@ import { font, useTheme } from '../theme';
 import { api, ApiError } from '../lib/api';
 import { useAsync } from '../lib/useAsync';
 import { dayMonthYear, naira } from '../lib/format';
+import { useBankChoice } from './BankChoice';
 
 type Source = 'bank' | 'wallet';
 type Option = { intervalDays: number | null; interestRatePercent: number; defaultAmount: number };
@@ -57,6 +58,7 @@ export default function SavingsGoals() {
   const [busy, setBusy] = useState(false);
   const [linking, setLinking] = useState(false);
   const [open, setOpen] = useState(false);
+  const { chooseBank, bankSheet } = useBankChoice();
 
   const d = q.data;
   if (!d) return null;
@@ -73,7 +75,9 @@ export default function SavingsGoals() {
   const linkBank = async () => {
     setLinking(true);
     try {
-      const r = await api<any>('/api/payments/mandate', { method: 'POST', body: { returnTo: 'app', purpose: 'savings' } });
+      const choice = await chooseBank();
+      if (!choice) return;
+      const r = await api<any>('/api/payments/mandate', { method: 'POST', body: { returnTo: 'app', purpose: 'savings', ...choice } });
       const url: string | undefined = r.url ?? r.data?.url;
       if (!url) throw new Error('We could not start the bank setup. Please try again.');
       await WebBrowser.openAuthSessionAsync(url, 'dandoev://direct-debit-done');
@@ -240,6 +244,7 @@ export default function SavingsGoals() {
           </View>
         </Card>
       )}
+      {bankSheet}
     </View>
   );
 }

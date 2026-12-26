@@ -17,7 +17,7 @@ import { decryptField } from './field-encryption';
 import { initiateMandate, monoPaymentReference } from './mono-direct-debit';
 import { getMonoSecretKey } from './mono';
 import { getSetting } from './integration-settings';
-import { initializeAuthorization, PaystackDebitError } from './paystack-direct-debit';
+import { directDebitBanks, initializeAuthorization, PaystackDebitError } from './paystack-direct-debit';
 import { mandateView, refreshMandate } from './mandate-service';
 import { enqueueNotification } from './queue';
 
@@ -62,6 +62,36 @@ export async function directDebitAvailable(): Promise<boolean> {
   return Boolean(await getMonoSecretKey('payments'));
 }
 
+/** A bank the rider can pick before we open the provider's page. `id` is what the apps send back. */
+export interface DebitBankOption { id: string; name: string; note?: string }
+
+/** Banks Paystack can't debit but Mono can (docs.mono.co → Direct Debit → Bank coverage, Dec 2026). */
+const MONO_BANKS: (DebitBankOption & { match: RegExp })[] = [
+  { id: 'opay', name: 'OPay', match: /\bo-?pay\b/i },
+  { id: 'kuda', name: 'Kuda', note: 'Tier 3 accounts only', match: /\bkuda\b/i },
+];
+
+async function bankChoices(): Promise<(DebitBankOption & { provider: 'paystack' | 'mono' })[] | null> {
+  if ((await directDebitProvider()) !== 'paystack') return null;
+  const paystack = await directDebitBanks();
+  const monoOn = (await getSetting('DIRECT_DEBIT_OPAY_KUDA'))?.toLowerCase() === 'on' && Boolean(await getMonoSecretKey('payments'));
+  // Should Paystack start supporting one of them, it goes to Paystack like any other bank.
+  const viaMono = monoOn ? MONO_BANKS.filter((b) => !paystack.some((name) => b.match.test(name))) : [];
+  return [
+    ...viaMono.map(({ id, name, note }) => ({ id, name, ...(note ? { note } : {}), provider: 'mono' as const })),
+    ...paystack.map((name) => ({ id: name, name, provider: 'paystack' as const })),
+  ];
+}
+
+/**
+ * The banks to ask the rider to choose from before starting: the choice decides who sets the
+ * direct debit up. Null when there is nothing to ask (all new ones go to Mono, whose page
+ * lists its own banks).
+ */
+export async function debitBankOptions(): Promise<DebitBankOption[] | null> {
+  return (await bankChoices())?.map(({ id, name, note }) => ({ id, name, ...(note ? { note } : {}) })) ?? null;
+}
+
 type MandateRow = NonNullable<Awaited<ReturnType<typeof prisma.debitMandate.findFirst>>>;
 
 /** Approved or ready, and not past its end date. */
@@ -102,8 +132,15 @@ export async function hasApprovedDirectDebit(userId: string): Promise<boolean> {
  * Returns the provider's page where they pick their account and authorise it.
  * `addAccount`: they already have one and are adding another bank account.
  * `forSavings`: for a savings plan paid from the bank; allowed without a bike plan.
+ * `bank`: the id of the bank they chose (debitBankOptions); it decides the provider. Older app
+ * versions don't send it and get the default provider.
  */
-export async function startDirectDebit(userId: string, opts: { fromApp?: boolean; addAccount?: boolean; forSavings?: boolean } = {}) {
+export async function startDirectDebit(userId: string, opts: { fromApp?: boolean; addAccount?: boolean; forSavings?: boolean; bank?: string | null } = {}) {
+  const choices = opts.bank ? await bankChoices() : null;
+  const bank = choices?.find((b) => b.id === opts.bank) ?? null;
+  if (choices && !bank) {
+    throw new DirectDebitError('Automatic payments don’t work with that bank yet. Please choose another bank, or pay from your wallet or with a card.', 400);
+  }
   const mandates = await userMandates(userId);
   const working = mandates.filter(isWorkingMandate);
   if (working.length > 0 && !opts.addAccount) {
@@ -119,7 +156,12 @@ export async function startDirectDebit(userId: string, opts: { fromApp?: boolean
   for (const m of mandates) {
     const view = mandateView(m);
     if (!view?.url) continue;
-    if (m.provider !== 'paystack' || Date.now() - m.createdAt.getTime() < REUSE_PAYSTACK_LINK_MS) return { url: view.url, mandate: view };
+    // They now chose a bank the other provider handles: that link can't be used. (A Mono link with
+    // no OPay/Kuda name on it was made because Paystack refused, so it does for any bank.)
+    const wrongProvider = bank?.provider === 'mono' ? m.provider === 'paystack'
+      : bank ? m.provider !== 'paystack' && MONO_BANKS.some((b) => b.match.test(m.bankName ?? '')) : false;
+    const reusable = m.provider !== 'paystack' || Date.now() - m.createdAt.getTime() < REUSE_PAYSTACK_LINK_MS;
+    if (reusable && !wrongProvider) return { url: view.url, mandate: view };
     const now = await refreshMandate(m).catch(() => m);
     if (isWorkingMandate(now)) throw new DirectDebitError('Your bank account is already linked. There is nothing more to do: we will notify you when it is on.', 409);
     replaced.push(m.id);
@@ -154,14 +196,18 @@ export async function startDirectDebit(userId: string, opts: { fromApp?: boolean
   const redirectUrl = opts.fromApp ? `${appUrl}/app-return?to=direct-debit-done` : `${appUrl}/direct-debit?done=1`;
   const extra = working.length > 0 ? ' (an extra bank account)' : '';
 
-  if ((await directDebitProvider()) === 'paystack') {
+  // The old links are no longer offered. Their rows stay open, so a late approval is still recorded.
+  const retireReplaced = async () => {
+    if (replaced.length) await prisma.debitMandate.updateMany({ where: { id: { in: replaced } }, data: { monoUrl: null } }).catch(() => null);
+  };
+
+  if ((bank?.provider ?? (await directDebitProvider())) === 'paystack') {
     try {
       const auth = await initializeAuthorization({ email: user.email, callbackUrl: redirectUrl });
       const saved = await prisma.debitMandate.create({
         data: { userId, loanId, provider: 'paystack', reference: auth.reference, monoUrl: auth.redirect_url, amountLimit, startDate, endDate },
       });
-      // The old links are no longer offered. Their rows stay open, so a late approval is still recorded.
-      if (replaced.length) await prisma.debitMandate.updateMany({ where: { id: { in: replaced } }, data: { monoUrl: null } }).catch(() => null);
+      await retireReplaced();
       await prisma.auditLog.create({
         data: { userId, action: 'mandate_started', resource: loan ? 'loan' : 'user', resourceId, details: `Direct debit started with Paystack${extra}${replaced.length ? ' (a new link after an unfinished attempt)' : ''}.` },
       }).catch(() => null);
@@ -186,7 +232,8 @@ export async function startDirectDebit(userId: string, opts: { fromApp?: boolean
   }
 
   const row = await prisma.debitMandate.create({
-    data: { userId, loanId, reference: monoPaymentReference('DDM'), amountLimit, startDate, endDate },
+    // The chosen bank, until Mono tells us the account they really linked.
+    data: { userId, loanId, reference: monoPaymentReference('DDM'), amountLimit, startDate, endDate, ...(bank?.provider === 'mono' ? { bankName: bank.name } : {}) },
   });
 
   let bvn: string | null = null;
@@ -203,6 +250,7 @@ export async function startDirectDebit(userId: string, opts: { fromApp?: boolean
       customer: { name: `${user.firstName} ${user.lastName}`.trim(), email: user.email, phone: user.phone, address: user.address, bvn },
     });
     const saved = await prisma.debitMandate.update({ where: { id: row.id }, data: { monoUrl, monoMandateId: mandateId } });
+    await retireReplaced();
     // Which kind Mono accepted: Sweep (also covers the customer's other BVN-linked accounts) or,
     // if Mono refused Sweep, one account only. Staff see it in the audit log.
     await prisma.auditLog.create({

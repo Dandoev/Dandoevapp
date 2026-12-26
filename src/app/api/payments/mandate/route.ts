@@ -5,7 +5,7 @@ import { MonoDebitError } from '@/lib/mono-direct-debit';
 import { directDebitBanks, PaystackDebitError } from '@/lib/paystack-direct-debit';
 import { mandateView, refreshOpenMandates } from '@/lib/mandate-service';
 import {
-  DirectDebitError, directDebitAvailable, directDebitProvider, isWorkingMandate, LIVE_LOAN, MAX_DEBIT_ACCOUNTS, pickMainMandate, startDirectDebit, userMandates,
+  debitBankOptions, DirectDebitError, directDebitAvailable, directDebitProvider, isWorkingMandate, LIVE_LOAN, MAX_DEBIT_ACCOUNTS, pickMainMandate, startDirectDebit, userMandates,
 } from '@/lib/direct-debit';
 import prisma from '@/lib/prisma';
 import logger from '@/lib/logger';
@@ -28,20 +28,23 @@ async function view(userId: string) {
 
 /** GET /api/payments/mandate — the customer's direct debits. */
 export const GET = withAuth(async (_req: NextRequest, ctx: ApiContext) => {
-  const [enabled, data, loan, supportedBanks] = await Promise.all([
+  const [enabled, data, loan, supportedBanks, bankOptions] = await Promise.all([
     directDebitAvailable(),
     view(ctx.user.sub),
     prisma.loan.findFirst({ where: { userId: ctx.user.sub, status: { in: [...LIVE_LOAN] } }, select: { id: true } }),
-    // The banks that work, so riders know before they start (PalmPay and OPay, for example, don't).
+    // Paystack's banks, for app versions that don't ask for the bank first (those always go to Paystack).
     directDebitProvider().then((p) => (p === 'paystack' ? directDebitBanks() : null)),
+    // The banks to choose from before starting; the choice goes back as `bank`.
+    debitBankOptions(),
   ]);
-  return NextResponse.json({ success: true, data: { enabled, hasLoan: !!loan, supportedBanks, ...data } });
+  return NextResponse.json({ success: true, data: { enabled, hasLoan: !!loan, supportedBanks, bankOptions, ...data } });
 });
 
 /**
- * POST /api/payments/mandate { returnTo?: 'app', addAccount?: true, purpose?: 'savings' }
+ * POST /api/payments/mandate { returnTo?: 'app', addAccount?: true, purpose?: 'savings', bank?: string }
  * Start a direct debit for the customer's current plan (or on another bank account).
  * purpose 'savings': for a savings plan paid from the bank, so no bike plan is needed.
+ * bank: the id of the bank they chose (GET → bankOptions); it decides who sets it up.
  * Returns the provider's page where they choose their account and authorise it (small transfer).
  */
 export const POST = withAuth(async (req: NextRequest, ctx: ApiContext) => {
@@ -51,13 +54,14 @@ export const POST = withAuth(async (req: NextRequest, ctx: ApiContext) => {
   const fromApp = body.returnTo === 'app';
   const addAccount = body.addAccount === true;
   const forSavings = body.purpose === 'savings';
+  const bank = typeof body.bank === 'string' ? body.bank.slice(0, 100) : null;
   const log = logger.child({ requestId: ctx.requestId, route: 'payments/mandate', userId });
 
   const limited = await checkRateLimit(`mandate:${userId}`, { maxRequests: 8, windowSeconds: 86_400 });
   if (!limited.allowed) return rateLimitResponse(limited);
 
   try {
-    const data = await startDirectDebit(userId, { fromApp, addAccount, forSavings });
+    const data = await startDirectDebit(userId, { fromApp, addAccount, forSavings, bank });
     return NextResponse.json({ success: true, data });
   } catch (err) {
     if (err instanceof DirectDebitError) return NextResponse.json({ error: err.message }, { status: err.status });

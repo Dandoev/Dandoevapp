@@ -7,7 +7,8 @@ import { APP_NAME } from '@/lib/constants';
 import { formatNaira } from '@/lib/utils';
 
 type Mandate = { id?: string; provider?: string; status: string; readyToDebit: boolean; bankName: string | null; accountLast4: string | null; amountLimit: number; endDate: string; url: string | null };
-type State = { enabled: boolean; hasLoan: boolean; mandate: Mandate | null; accounts?: Mandate[]; canAddAccount?: boolean; maxAccounts?: number; supportedBanks?: string[] | null };
+type Bank = { id: string; name: string; note?: string };
+type State = { enabled: boolean; hasLoan: boolean; mandate: Mandate | null; accounts?: Mandate[]; canAddAccount?: boolean; maxAccounts?: number; bankOptions?: Bank[] | null };
 
 /**
  * Direct debit for plan repayments (Paystack, or Mono for older ones). The provider returns the
@@ -19,6 +20,9 @@ export default function DirectDebitPage() {
     const [error, setError] = useState<string | null>(null);
     const [returnedSignedOut, setReturnedSignedOut] = useState(false);
     const [linkProblem, setLinkProblem] = useState<string | null>(null);
+    const [bank, setBank] = useState('');
+    // Opened from the texted link: no sign-in, only the bank question.
+    const [link, setLink] = useState<{ u: string; t: string; banks: Bank[] } | null>(null);
 
     useEffect(() => {
         // From the link we text riders (/api/direct-debit/start) when it can't go on to the bank page.
@@ -28,9 +32,18 @@ export default function DirectDebitPage() {
                 ? 'This link has expired. Open the DandoEV app → Payments → "Pay automatically from your bank", or ask us to send a new link.'
                 : q.get('error') === 'plan'
                 ? 'There is no current plan on your account to set up direct debit for. If you think this is wrong, please contact us.'
+                : q.get('error') === 'bank'
+                ? 'Automatic payments don’t work with that bank yet. Open the link again and choose another bank, or pay from your wallet or with a card.'
                 : q.get('error') === 'limit'
                 ? 'This link has been opened too many times today. Please try again tomorrow, or use the DandoEV app → Payments.'
                 : 'We couldn’t open the direct-debit page just now. Please try the link again in a few minutes, or use the DandoEV app → Payments.');
+            return;
+        }
+        if (q.has('choose') && q.get('u') && q.get('t')) {
+            fetch('/api/direct-debit/banks')
+                .then(r => r.json())
+                .then(d => setLink({ u: q.get('u')!, t: q.get('t')!, banks: d?.data?.banks ?? [] }))
+                .catch(() => setLinkProblem('We couldn’t load the list of banks. Please open the link again in a few minutes.'));
             return;
         }
         const returned = q.has('done');
@@ -63,7 +76,7 @@ export default function DirectDebitPage() {
         try {
             const res = await fetch('/api/payments/mandate', {
                 method: 'POST', credentials: 'same-origin',
-                headers: { 'content-type': 'application/json' }, body: JSON.stringify(addAccount ? { addAccount: true } : {}),
+                headers: { 'content-type': 'application/json' }, body: JSON.stringify({ ...(addAccount ? { addAccount: true } : {}), ...(bank ? { bank } : {}) }),
             });
             const d = await res.json().catch(() => ({}));
             if (!res.ok) { setError(d.error || 'Could not start the direct debit.'); return; }
@@ -75,10 +88,19 @@ export default function DirectDebitPage() {
 
     const m = state?.mandate;
     const onAccounts = (state?.accounts ?? []).filter((a) => a.status === 'ready');
-    const banksNote = state?.supportedBanks?.length ? (
-        <p style={{ color: 'var(--gray-600)', fontSize: 'var(--text-sm)', lineHeight: 1.6, marginBottom: '1rem' }}>
-            <strong>Banks that work:</strong> {state.supportedBanks.join(', ')}. If your bank isn&apos;t listed, you can&apos;t link it yet; you can still pay from your wallet or with a card.
-        </p>
+    const banks = link?.banks ?? state?.bankOptions ?? [];
+    const needsBank = banks.length > 0 && !bank;
+    const bankQuestion = banks.length ? (
+        <div style={{ marginBottom: '1rem' }}>
+            <label htmlFor="debit-bank" className="form-label">Which bank do you want to use?</label>
+            <select id="debit-bank" className="form-input" value={bank} onChange={(e) => setBank(e.target.value)}>
+                <option value="">Choose your bank</option>
+                {banks.map((b) => <option key={b.id} value={b.id}>{b.name}{b.note ? ` (${b.note})` : ''}</option>)}
+            </select>
+            <p style={{ color: 'var(--gray-600)', fontSize: 'var(--text-sm)', lineHeight: 1.6, marginTop: '0.5rem' }}>
+                Bank not on the list? It doesn&apos;t work with automatic payments yet. Choose another of your banks, or pay from your wallet or with a card.
+            </p>
+        </div>
     ) : null;
     const card = { padding: 'var(--space-6)', borderRadius: 'var(--radius-2xl)' } as const;
 
@@ -104,7 +126,22 @@ export default function DirectDebitPage() {
 
                     {linkProblem && <div className="alert alert-warning">{linkProblem}</div>}
 
-                    {!state && !error && !returnedSignedOut && !linkProblem && <p style={{ color: 'var(--gray-500)' }}>Loading…</p>}
+                    {!state && !link && !error && !returnedSignedOut && !linkProblem && <p style={{ color: 'var(--gray-500)' }}>Loading…</p>}
+
+                    {link && (
+                        <>
+                            <p style={{ color: 'var(--gray-700)', fontSize: 'var(--text-sm)', lineHeight: 1.6, marginBottom: '1rem' }}>
+                                Link your bank account so your plan payments are collected automatically on their due dates. On the next page you&apos;ll choose your account and send a small confirmation transfer from it.
+                            </p>
+                            {bankQuestion}
+                            <button className="btn btn-primary w-full" disabled={busy || needsBank} onClick={() => {
+                                setBusy(true);
+                                window.location.assign(`/api/direct-debit/start?${new URLSearchParams({ u: link.u, t: link.t, ...(bank ? { bank } : {}) })}`);
+                            }}>
+                                {busy ? 'Opening your bank page…' : 'Continue'}
+                            </button>
+                        </>
+                    )}
 
                     {state && !state.enabled && <p style={{ color: 'var(--gray-600)' }}>Direct debit isn&apos;t available yet. Your payments will be taken from your wallet or card.</p>}
 
@@ -129,8 +166,8 @@ export default function DirectDebitPage() {
                             <p style={{ color: 'var(--gray-700)', fontSize: 'var(--text-sm)', lineHeight: 1.6, marginBottom: '0.75rem' }}>
                                 Paid into another account? Add it too (up to {state.maxAccounts ?? 3}). If one account is short on a due day, we take the payment from the next one.
                             </p>
-                            {banksNote}
-                            <button className="btn btn-secondary w-full" disabled={busy} onClick={() => start(true)}>
+                            {bankQuestion}
+                            <button className="btn btn-secondary w-full" disabled={busy || needsBank} onClick={() => start(true)}>
                                 {busy ? 'Opening your bank page…' : 'Add another bank account'}
                             </button>
                         </div>
@@ -158,8 +195,8 @@ export default function DirectDebitPage() {
                             <p style={{ color: 'var(--gray-700)', fontSize: 'var(--text-sm)', lineHeight: 1.6, marginBottom: '1rem' }}>
                                 Link your bank account so your plan payments are collected automatically on their due dates. You&apos;ll pick your account and send a small confirmation transfer from it (<strong>₦50</strong>, or ₦100 from some banks). It confirms the account is yours; it doesn&apos;t go to {APP_NAME}. Each payment taken from your bank includes a <strong>₦50</strong> service charge. You can add more accounts afterwards.
                             </p>
-                            {banksNote}
-                            <button className="btn btn-primary w-full" disabled={busy} onClick={() => start()}>
+                            {bankQuestion}
+                            <button className="btn btn-primary w-full" disabled={busy || needsBank} onClick={() => start()}>
                                 {busy ? 'Opening your bank page…' : m?.url ? 'Continue set-up' : 'Set up direct debit'}
                             </button>
                         </>

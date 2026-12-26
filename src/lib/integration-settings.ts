@@ -71,6 +71,13 @@ export const INTEGRATIONS: IntegrationDef[] = [
         options: ['paystack', 'mono'],
         description: 'paystack (default): new direct debits are set up with Paystack, and a rider can add more than one bank account. mono: new ones go to Mono. Direct debits already set up keep being collected by whoever set them up. Paystack must switch Direct Debit on for the business first (support@paystack.com); until then new set-ups fall back to Mono.',
       },
+      {
+        key: 'DIRECT_DEBIT_OPAY_KUDA',
+        label: 'Direct debit for OPay and Kuda (through Mono)',
+        secret: false,
+        options: ['off', 'on'],
+        description: 'off (default): riders can’t choose OPay or Kuda for a direct debit. on: riders who choose them are sent to Mono, everyone else still goes to Paystack. Needs the Mono Payments key. Turn it on for riders only after a real OPay account has been linked and debited. Direct debits already set up keep being collected if you turn it off.',
+      },
     ],
   },
   {

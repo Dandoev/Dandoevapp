@@ -33,39 +33,21 @@ export function SpecTiles({ bike }: { bike: Bike }) {
     );
 }
 
-/** The full specification in groups, for the bike page. */
-export function SpecTable({ bike }: { bike: Bike }) {
+/** What the bike comes with, in words. Never repeat a tile here. */
+function comesWith(bike: Bike): string[] {
     const s = bike.specs;
-    const groups: [string, [string, string | null | undefined | false | 0][]][] = [
-        ['Battery and charging', [
-            ['Battery', batteryLabel(s)], ['Energy stored', s.batteryWh && `${s.batteryWh} Wh`],
-            ['Range on battery', bike.range && `Up to ${bike.range} km`], ['Range with assisted pedalling', s.pedalRangeKm && `Up to ${s.pedalRangeKm} km`],
-            ['Full charge', bike.chargingTime && hours(bike.chargingTime)],
-        ]],
-        ['Motor and speed', [['Motor power', bike.motorPower && `${bike.motorPower} W`], ['Top speed', bike.topSpeed && `${bike.topSpeed} km/h`]]],
-        ['Frame, tyres and brakes', [['Tyres', s.tyres], ['Brakes', s.brakes], ['Weight', bike.weight && `${bike.weight} kg`], ['Maximum load', s.maxLoadKg && `${s.maxLoadKg} kg`]]],
-        ['Dashboard and cover', [['Dashboard', s.dashboard], ['Warranty', bike.warranty], ['Model', bike.model]]],
-    ];
+    return [s.tyres, s.brakes, s.dashboard, ...s.extras, s.maxLoadKg ? `Carries up to ${s.maxLoadKg} kg` : null, s.pedalRangeKm ? `Up to ${s.pedalRangeKm} km with assisted pedalling` : null, bike.warranty ? `Warranty: ${bike.warranty}` : null]
+        .filter((x): x is string => !!x);
+}
+
+/** What the tiles don't already say, as plain bullets on the bike page. */
+export function SpecBullets({ bike }: { bike: Bike }) {
+    const items = comesWith(bike);
+    if (!items.length) return null;
     return (
-        <div style={{ display: 'flex', flexDirection: 'column', gap: '1.25rem' }}>
-            {groups.map(([title, all]) => {
-                const rows = all.filter(([, v]) => v);
-                return rows.length === 0 ? null : (
-                    <section key={title}>
-                        <h3 style={{ fontWeight: 700, fontSize: 'var(--text-base)', marginBottom: '0.5rem' }}>{title}</h3>
-                        <dl style={{ margin: 0, border: '1px solid var(--gray-200)', borderRadius: 'var(--radius-2xl)', padding: '0 1rem' }}>
-                            {rows.map(([label, value], i) => (
-                                <div key={label} style={{ display: 'flex', justifyContent: 'space-between', gap: '1rem', padding: '0.7rem 0', borderTop: i ? '1px solid var(--gray-200)' : 'none', fontSize: 'var(--text-sm)' }}>
-                                    <dt style={{ color: 'var(--gray-700)' }}>{label}</dt>
-                                    <dd style={{ margin: 0, fontWeight: 600, textAlign: 'right' }}>{value}</dd>
-                                </div>
-                            ))}
-                        </dl>
-                    </section>
-                );
-            })}
-            {s.extras.length > 0 && <section><h3 style={{ fontWeight: 700, fontSize: 'var(--text-base)', marginBottom: '0.5rem' }}>Also on this bike</h3><Ticks items={s.extras} /></section>}
-        </div>
+        <ul style={{ listStyle: 'disc', margin: 0, paddingLeft: '1.25rem', display: 'grid', gap: '0.5rem', color: 'var(--gray-900)' }}>
+            {items.map((f, i) => <li key={`${i}-${f}`}>{f}</li>)}
+        </ul>
     );
 }
 
@@ -89,8 +71,7 @@ export function BikeQuickView({ bike, perPayment, onClose }: { bike: Bike; perPa
         document.body.style.overflow = 'hidden';
         return () => { document.body.style.overflow = ''; d?.close(); };
     }, []);
-    const s = bike.specs;
-    const has = [s.tyres, s.brakes, s.dashboard, ...s.extras, s.maxLoadKg ? `Carries up to ${s.maxLoadKg} kg` : null, bike.warranty ? `Warranty: ${bike.warranty}` : null].filter((x): x is string => !!x);
+    const has = comesWith(bike);
     const soldOut = bike.availability === 'out_of_stock' || (bike.availability === 'in_stock' && bike.stockQuantity <= 0);
     return (
         <dialog ref={ref} className="quick-view" aria-labelledby="quick-view-name" onCancel={(e) => { e.preventDefault(); onClose(); }} onClick={(e) => { if (e.target === e.currentTarget) onClose(); }}>

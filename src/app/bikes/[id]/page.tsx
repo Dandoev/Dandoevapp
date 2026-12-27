@@ -12,8 +12,8 @@ import { DEFAULT_SAVINGS_PLANS, quoteSavingsPlan, type SavingsSelection } from '
 import SavingsPlanSheet from '@/components/bnpl/SavingsPlanSheet';
 import { addToCart, useCart } from '@/lib/cart';
 import SiteHeader from '@/components/layout/SiteHeader';
-import { SpecTable, SpecTiles } from '@/components/bikes/BikeSpecs';
-import { ShieldCheck, Truck, PiggyBank, ShoppingCart } from 'lucide-react';
+import { SpecBullets, SpecTiles } from '@/components/bikes/BikeSpecs';
+import { Truck, PiggyBank, ShoppingCart } from 'lucide-react';
 
 export default function BikeDetailPage() {
     const params = useParams();
@@ -144,11 +144,10 @@ export default function BikeDetailPage() {
                             <span style={{ color: 'var(--gray-400)' }}>•</span>
                             <span style={{ color: 'var(--gray-500)', fontSize: 'var(--text-sm)' }}>{bike.reviewCount} reviews</span>
                         </div>
-                        <p style={{ color: 'var(--gray-700)', lineHeight: 1.7, marginBottom: '1.5rem' }}>{bike.description}</p>
-
                         {/* Specs */}
                         <div style={{ marginBottom: '1.5rem' }}><SpecTiles bike={bike} /></div>
-                        <div style={{ marginBottom: '1.5rem' }}><SpecTable bike={bike} /></div>
+                        <p style={{ color: 'var(--gray-700)', lineHeight: 1.7, marginBottom: '1rem' }}>{bike.description}</p>
+                        <div style={{ marginBottom: '1.5rem' }}><SpecBullets bike={bike} /></div>
 
                         {/* Payment Choice */}
                         <div style={{ background: 'var(--gray-50)', borderRadius: 'var(--radius-2xl)', padding: '1.5rem', marginBottom: '1.5rem' }}>
@@ -304,7 +303,6 @@ export default function BikeDetailPage() {
                         />
 
                         <div className="flex items-center gap-2 flex-wrap" style={{ fontSize: 'var(--text-sm)', color: 'var(--gray-500)' }}>
-                            {bike.warranty ? <span className="flex items-center gap-2"><ShieldCheck size={16} color="var(--primary)" /> {bike.warranty} Warranty</span> : null}
                             {termsLoaded ? <span className="flex items-center gap-2"><Truck size={16} color="var(--primary)" /> {deliveryNote(paymentChoice === 'buy' ? 'outright' : 'plan', terms)}</span> : null}
                         </div>
                     </div>

@@ -5,7 +5,7 @@ import { BikeGallery, Button, Card, Chip, IconButton, Pad, SafeTop, Screen, STRO
 import { font, useTheme } from '../theme';
 import { useNav, useParams } from '../navigation';
 import { api } from '../lib/api';
-import { SpecSections, SpecTiles } from '../components/BikeSpecs';
+import { SpecBullets, SpecTiles } from '../components/BikeSpecs';
 import { InsuranceRow } from '../components/InsuranceRow';
 import { BNPL, allowedFrequencies, everyLabel, frequencyTitle, fromAmount, perLabel, quotePlan, recommendedTenure, restDayNote, usableFrequency, useLoanTerms, compulsorySavingsPerPayment } from '../lib/bnpl';
 import { addToCart, maxQtyFor, useCart } from '../lib/cart';
@@ -192,7 +192,7 @@ export default function BikeDetailScreen() {
 
           <View style={{ marginTop: 20 }}><SpecTiles bike={bike} /></View>
           {bike.description ? <T v="body" style={{ marginTop: 18 }}>{bike.description}</T> : null}
-          <View style={{ marginTop: 22, marginBottom: 8 }}><SpecSections bike={bike} /></View>
+          <View style={{ marginTop: 18, marginBottom: 8 }}><SpecBullets bike={bike} /></View>
 
           {bike.bnplEligible ? (
             <View style={{ marginTop: 14, backgroundColor: c.tint, borderRadius: 16, padding: 16 }}>

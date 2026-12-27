@@ -52,45 +52,20 @@ export function SpecTiles({ bike }: { bike: Bike }) {
   );
 }
 
-/** The full specification in groups, for the bike page. */
-export function SpecSections({ bike }: { bike: Bike }) {
+/** What the tiles don't already say, as plain bullets under the description. Never repeat a tile here. */
+export function SpecBullets({ bike }: { bike: Bike }) {
   const c = useTheme();
-  const s = bike.specs;
-  const row = (label: string, value: string | null | undefined | false) => (value ? { label, value } : null);
-  const groups = [
-    { title: 'Battery and charging', rows: [
-      row('Battery', batteryText(bike)),
-      row('Energy stored', s?.batteryWh ? `${s.batteryWh} Wh` : null),
-      row('Range on battery', bike.rangeKm ? `Up to ${bike.rangeKm} km` : null),
-      row('Range with assisted pedalling', s?.pedalRangeKm ? `Up to ${s.pedalRangeKm} km` : null),
-      row('Full charge', Number(bike.chargingTime) ? hours(Number(bike.chargingTime)) : null),
-    ] },
-    { title: 'Motor and speed', rows: [row('Motor power', bike.motorPower ? `${bike.motorPower} W` : null), row('Top speed', bike.topSpeed ? `${bike.topSpeed} km/h` : null)] },
-    { title: 'Frame, tyres and brakes', rows: [
-      row('Tyres', s?.tyres), row('Brakes', s?.brakes),
-      row('Weight', Number(bike.weight) ? `${Number(bike.weight)} kg` : null),
-      row('Maximum load', s?.maxLoadKg ? `${s.maxLoadKg} kg` : null),
-      row('Colour', bike.colors?.join(', ')),
-    ] },
-    { title: 'Dashboard and cover', rows: [row('Dashboard', s?.dashboard), row('Warranty', bike.warranty), row('Model', bike.model)] },
-  ].map(g => ({ ...g, rows: g.rows.filter(Boolean) as { label: string; value: string }[] })).filter(g => g.rows.length);
-  const extras = s ? s.extras : bike.features ?? [];
+  const items = [...comesWith(bike)];
+  if (bike.colors?.length) items.push(`Colour: ${bike.colors.join(', ')}`);
+  if (!items.length) return null;
   return (
-    <View style={{ gap: 22 }}>
-      {groups.map(g => (
-        <View key={g.title}>
-          <T v="headline">{g.title}</T>
-          <Card style={{ marginTop: 10, paddingHorizontal: 18, paddingVertical: 2 }}>
-            {g.rows.map((r, i) => (
-              <View key={r.label} style={{ flexDirection: 'row', justifyContent: 'space-between', gap: 16, paddingVertical: 13, borderTopWidth: i ? 1 : 0, borderTopColor: c.line2 }}>
-                <Text style={{ fontFamily: font.regular, fontSize: 15, color: c.ink2, flexShrink: 1 }}>{r.label}</Text>
-                <Text style={{ fontFamily: font.semibold, fontSize: 15, color: c.ink, flexShrink: 1, textAlign: 'right', fontVariant: ['tabular-nums'] }}>{r.value}</Text>
-              </View>
-            ))}
-          </Card>
+    <View style={{ gap: 10 }}>
+      {items.map((f, i) => (
+        <View key={`${i}-${f}`} style={{ flexDirection: 'row', gap: 10 }}>
+          <T v="body" color={c.ink}>•</T>
+          <T v="body" color={c.ink} style={{ flex: 1 }}>{f}</T>
         </View>
       ))}
-      {extras.length ? <View><T v="headline" style={{ marginBottom: 10 }}>Also on this bike</T><Ticks items={extras} /></View> : null}
     </View>
   );
 }

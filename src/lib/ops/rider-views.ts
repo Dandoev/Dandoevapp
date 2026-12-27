@@ -9,6 +9,7 @@ import { bikeSpecs } from '../bike-specs';
 import { connectionOf, distanceM, hoursLabel, isOpenNow, MODE_NAMES, speedNow } from './common';
 import { getOpsSettings, priceFor } from './settings';
 import { riderPhotoPath } from '../bike-badge';
+import { viewableUrl } from '../storage';
 import { controlBlock } from './rider-control';
 import { riderEmergencyBrief } from './emergency';
 import { riddenTodayKm, tripView } from './trips';
@@ -44,10 +45,25 @@ export function healthLabel(soh: number, minSoh: number): 'good' | 'fair' | 'poo
   return soh >= Math.max(85, minSoh) ? 'good' : 'fair';
 }
 
+/**
+ * The rider's own profile photo as a private link. The app reads the bike every 10 seconds, so the
+ * link (good for an hour) is kept for 50 minutes instead of being signed again each time.
+ */
+const photoLinks = new Map<string, { url: string; until: number }>();
+async function profilePhotoLink(stored: string | null | undefined): Promise<string | null> {
+  if (!stored) return null;
+  const kept = photoLinks.get(stored);
+  if (kept && kept.until > Date.now()) return kept.url;
+  const url = await viewableUrl(stored, 3600).catch(() => null);
+  if (photoLinks.size > 2000) photoLinks.clear();
+  if (url) photoLinks.set(stored, { url, until: Date.now() + 50 * 60_000 });
+  return url;
+}
+
 export async function riderBike(userId: string, bikeUnitId: string) {
   const unit = await prisma.bikeUnit.findUnique({ where: { id: bikeUnitId }, include: { bike: true, opsDevice: true } });
   if (!unit) throw new Error('Bike not found');
-  const user = await prisma.user.findUnique({ where: { id: userId }, select: { firstName: true } });
+  const user = await prisma.user.findUnique({ where: { id: userId }, select: { firstName: true, profileImageUrl: true } });
   const d = unit.opsDevice;
   const lastSeenAt = d?.lastSeenAt ?? null;
   const connection = connectionOf(lastSeenAt);
@@ -58,7 +74,7 @@ export async function riderBike(userId: string, bikeUnitId: string) {
   const nearest = d?.lat != null && d?.lng != null ? await nearestStations(d.lat, d.lng, 1) : [];
   const n = nearest[0];
   // Health is measured by a swap cabinet, so it dates from when this pack was last in one.
-  const [settings, pack, lastTrip, photo, emergency, unreadAlerts, todayKm] = await Promise.all([
+  const [settings, pack, lastTrip, photo, emergency, unreadAlerts, todayKm, riderPhoto] = await Promise.all([
     getOpsSettings(),
     prisma.opsBattery.findFirst({ where: { bikeUnitId }, orderBy: { updatedAt: 'desc' }, select: { soh: true, cycles: true, lastReadingAt: true } }),
     prisma.opsTrip.findFirst({ where: { bikeUnitId, userId, endedAt: { not: null }, km: { gte: 0.1 } }, orderBy: { startedAt: 'desc' } }),
@@ -66,12 +82,14 @@ export async function riderBike(userId: string, bikeUnitId: string) {
     riderEmergencyBrief(userId),
     prisma.opsRiderAlert.count({ where: { userId, readAt: null } }),
     riddenTodayKm(userId, bikeUnitId, d?.odometerKm ?? null),
+    profilePhotoLink(user?.profileImageUrl),
   ]);
   const block = d ? controlBlock(d.locked ? 'unlock' : 'lock', d) : null;
   return {
     model: unit.bike.name,
     chassis: unit.chassisNumber,
     riderFirstName: user?.firstName ?? '',
+    riderPhotoUrl: riderPhoto, // the one they set in the DandoEv app; null if none
     connection,
     lastSeenAt: (lastSeenAt ?? unit.updatedAt).toISOString(),
     chargePercent: charge,

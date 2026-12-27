@@ -90,6 +90,7 @@ class BikeStatus {
     this.batteryVolts,
     this.batteryHealth,
     this.photoUrl,
+    this.riderPhotoUrl,
     this.lastTrip,
     this.specs,
     this.lockedBy,
@@ -125,6 +126,7 @@ class BikeStatus {
       batteryVolts: (j['batteryVolts'] as num?)?.toDouble(),
       batteryHealth: j['batteryHealth'] == null ? null : BatteryHealth.fromJson(j['batteryHealth'] as Map<String, dynamic>),
       photoUrl: switch (j['photoUrl']) { final String p => p.startsWith('/') ? '${Env.apiBaseUrl}$p' : p, _ => null },
+      riderPhotoUrl: j['riderPhotoUrl'] as String?,
       lastTrip: j['lastTrip'] == null ? null : Trip.fromJson(j['lastTrip'] as Map<String, dynamic>),
       lockedBy: j['lockedBy'] as String?,
       lockBlock: j['lockBlock'] == null ? null : ControlBlock.fromJson(j['lockBlock'] as Map<String, dynamic>),
@@ -159,6 +161,9 @@ class BikeStatus {
   final double? batteryVolts;
   final BatteryHealth? batteryHealth;
   final String? photoUrl;
+
+  /// The rider's own picture, set in the DandoEv app. Null when they have none.
+  final String? riderPhotoUrl;
   final Trip? lastTrip;
   final BikeSpecs? specs;
 

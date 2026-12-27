@@ -6,6 +6,7 @@ import 'package:dandoev_rider/features/bike/application/bike_providers.dart';
 import 'package:dandoev_rider/features/bike/data/bike_models.dart';
 import 'package:dandoev_rider/features/hazards/presentation/hazard_map.dart';
 import 'package:dandoev_rider/features/hazards/presentation/report_screen.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
@@ -43,6 +44,12 @@ void main() {
       return const SizedBox.expand();
     };
     addTearDown(() => HazardMap.debugOverride = null);
+    // Answer the location plugin (one channel per platform): with no answer the screen waits for ever.
+    for (final name in ['flutter.baseflow.com/geolocator', 'flutter.baseflow.com/geolocator_android', 'flutter.baseflow.com/geolocator_apple']) {
+      final channel = MethodChannel(name);
+      t.binding.defaultBinaryMessenger.setMockMethodCallHandler(channel, (_) async => throw MissingPluginException());
+      addTearDown(() => t.binding.defaultBinaryMessenger.setMockMethodCallHandler(channel, null));
+    }
     t.view.physicalSize = const Size(390, 844);
     t.view.devicePixelRatio = 1;
     addTearDown(t.view.reset);

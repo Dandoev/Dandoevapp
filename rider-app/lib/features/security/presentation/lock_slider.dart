@@ -104,8 +104,8 @@ class _LockSliderState extends ConsumerState<LockSlider> {
                 // Clear of the knob, on whichever side it rests.
                 padding: EdgeInsets.fromLTRB(on ? 12 : _knob + 12, 8, on ? _knob + 12 : 12, 8),
                 child: Column(mainAxisSize: MainAxisSize.min, children: [
-                  Text(title, textAlign: TextAlign.center, style: AppText.body.copyWith(height: 1.3, fontWeight: FontWeight.w600, color: filled ? Colors.white : c.ink)),
-                  Text(sub, textAlign: TextAlign.center, style: AppText.caption.copyWith(height: 1.35, color: filled ? Colors.white.withValues(alpha: 0.88) : c.ink2)),
+                  Text(title, textAlign: TextAlign.center, style: AppText.body.copyWith(fontSize: 17, height: 1.3, fontWeight: FontWeight.w600, color: filled ? Colors.white : c.ink)),
+                  Text(sub, textAlign: TextAlign.center, style: AppText.caption.copyWith(fontSize: 14, height: 1.35, color: filled ? Colors.white.withValues(alpha: 0.88) : c.ink2)),
                 ]),
               ),
               AnimatedPositioned(

@@ -10,6 +10,7 @@ import '../../../core/widgets/app_button.dart';
 import '../../../core/widgets/cards.dart';
 import '../../auth/application/auth_controller.dart';
 import '../../bike/application/bike_providers.dart';
+import 'rider_avatar.dart';
 
 /// Light, dark, or whatever the phone is set to.
 class _Appearance extends ConsumerWidget {
@@ -65,15 +66,21 @@ class AccountScreen extends ConsumerWidget {
     return Scaffold(
       appBar: AppBar(title: const Text('Account')),
       body: ListView(padding: const EdgeInsets.all(20), children: [
-        if (bike != null)
+        if (bike != null) ...[
+          Row(children: [
+            RiderAvatar(bike.riderPhotoUrl, size: 64),
+            const SizedBox(width: 14),
+            Expanded(child: Text(bike.riderFirstName, style: AppText.title.copyWith(fontSize: 24))),
+          ]),
+          const SizedBox(height: 16),
           InfoCard(
             padding: const EdgeInsets.fromLTRB(18, 4, 18, 4),
             child: Column(children: [
               KeyValueRow('Bike', bike.displayName, first: true),
               KeyValueRow('Chassis', bike.chassis),
-              KeyValueRow('Rider', bike.riderFirstName),
             ]),
           ),
+        ],
         const SizedBox(height: 16),
         InfoCard(
           padding: EdgeInsets.zero,

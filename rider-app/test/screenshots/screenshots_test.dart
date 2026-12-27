@@ -20,6 +20,7 @@ import 'package:dandoev_rider/core/router/app_router.dart';
 import 'package:dandoev_rider/core/storage/drafts.dart';
 import 'package:dandoev_rider/core/storage/session_store.dart';
 import 'package:dandoev_rider/features/auth/application/auth_controller.dart';
+import 'package:dandoev_rider/features/bike/presentation/bike_3d.dart';
 import 'package:dandoev_rider/features/bike/presentation/bike_photo.dart';
 import 'package:dandoev_rider/features/hazards/presentation/hazard_map.dart';
 import 'package:dandoev_rider/features/map/presentation/map_screen.dart';
@@ -206,6 +207,10 @@ void main() {
         child: const RepaintBoundary(key: ValueKey('screen'), child: RiderApp()),
       ));
       await tester.runAsync(() => precacheImage(photo, tester.element(find.byType(RiderApp))));
+      // The 3D bike needs a real phone; its still picture stands in, and must be loaded before the shot.
+      for (final m in Bike3DModel.values) {
+        await tester.runAsync(() => precacheImage(AssetImage(m.still), tester.element(find.byType(RiderApp))));
+      }
       for (var i = 0; i < 6; i++) {
         await tester.pump(const Duration(milliseconds: 300));
       }

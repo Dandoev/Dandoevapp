@@ -240,9 +240,10 @@ class MockBackend extends Interceptor {
   }
 
   Map<String, dynamic> _bike(DateTime now) => {
-        'model': 'City 500',
+        'model': 'G90 Lite',
         'chassis': 'DEV24A0018732',
         'riderFirstName': 'Chinedu',
+        'riderPhotoUrl': null, // a private link, good for an hour
         'connection': 'live', // live | stale | offline
         'lastSeenAt': now.subtract(const Duration(minutes: 2)).toIso8601String(),
         'chargePercent': 17,
@@ -296,7 +297,7 @@ class MockBackend extends Interceptor {
     const each = 14500, count = 52;
     String day(int n) => now.add(Duration(days: (n - 14) * 7 + 3)).toIso8601String().substring(0, 10);
     return {
-      'id': 'loan1', 'bike': 'DandoEv City 500', 'status': 'active', 'started': true, 'everyDays': 7, 'completedAt': null, 'walletBalance': _walletBalance,
+      'id': 'loan1', 'bike': 'DandoEv G90 Lite', 'status': 'active', 'started': true, 'everyDays': 7, 'completedAt': null, 'walletBalance': _walletBalance,
       'paid': each * _paidCount, 'left': each * (count - _paidCount), 'total': each * count, 'lateFees': 0, 'payNow': each,
       'payments': {'total': count, 'paid': _paidCount, 'missed': 0},
       'next': {'id': 'p${_paidCount + 1}', 'number': _paidCount + 1, 'amount': each, 'dueOn': day(_paidCount), 'status': 'upcoming'},

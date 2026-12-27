@@ -54,6 +54,7 @@ dependencies:
   firebase_messaging: ^17.2.0
   cached_network_image: ^4.1.2
   share_plus: ^13.3.1
+  webview_flutter: ^4.14.1
 dev_dependencies:
   flutter_test:
     sdk: flutter
@@ -76,6 +77,8 @@ flutter:
   # Walkthrough photos (see assets/intro/README.md).
   assets:
     - assets/intro/
+    # The turning 3D bike on My bike (see assets/bike3d/README.md).
+    - assets/bike3d/
 
   fonts:
     - family: InterTight

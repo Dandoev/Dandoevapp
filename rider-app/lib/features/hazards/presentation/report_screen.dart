@@ -9,9 +9,9 @@ import '../../../core/storage/drafts.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/widgets/app_button.dart';
-import '../../../core/widgets/cards.dart';
 import '../../../core/widgets/enter.dart';
 import '../../bike/application/bike_providers.dart';
+import 'hazard_map.dart';
 
 /// Screen 9: report a road hazard after stopping safely (BRD ROAD-01). Staff review
 /// it before anyone is alerted; the reporter is never shown to other riders.
@@ -27,8 +27,15 @@ class _ReportScreenState extends ConsumerState<ReportScreen> {
   String? _kind;
   late final _note = TextEditingController(text: ref.read(draftsProvider).read('hazard_note') ?? '');
   XFile? _photo;
-  bool _busy = false, _sent = false;
+  HazardSpot? _at; // where the pin is
+  bool _locating = true, _busy = false, _sent = false;
   String? _error;
+
+  @override
+  void initState() {
+    super.initState();
+    _locate();
+  }
 
   @override
   void dispose() {
@@ -36,7 +43,16 @@ class _ReportScreenState extends ConsumerState<ReportScreen> {
     super.dispose();
   }
 
-  Future<({double lat, double lng})?> _where() async {
+  Future<void> _locate() async {
+    final at = await _where();
+    if (!mounted) return;
+    setState(() {
+      _at = at;
+      _locating = false;
+    });
+  }
+
+  Future<HazardSpot?> _where() async {
     // Prefer the phone's own fix; fall back to the bike's last position.
     try {
       var perm = await Geolocator.checkPermission();
@@ -56,8 +72,8 @@ class _ReportScreenState extends ConsumerState<ReportScreen> {
       _error = null;
     });
     try {
-      final at = await _where();
-      if (at == null) throw ApiException("We couldn't find where you are. Turn on location and try again.");
+      final at = _at;
+      if (at == null) throw ApiException('Tap the map to show where the hazard is.');
       await ref.read(apiClientProvider).post('/api/rider/hazards', {
         'type': _kind,
         'lat': at.lat,
@@ -106,13 +122,31 @@ class _ReportScreenState extends ConsumerState<ReportScreen> {
                     ),
                 ]),
                 const SizedBox(height: 16),
-                InfoCard(
-                  padding: const EdgeInsets.all(16),
-                  child: Row(children: [
-                    Icon(Icons.location_on_rounded, color: c.warn),
-                    const SizedBox(width: 12),
-                    Expanded(child: Text("We'll use your current location. You can move the pin after sending if it's off.", style: AppText.caption.copyWith(color: c.ink2))),
-                  ]),
+                Text('Where is it?', style: AppText.caption.copyWith(fontWeight: FontWeight.w600)),
+                const SizedBox(height: 8),
+                ClipRRect(
+                  borderRadius: BorderRadius.circular(16),
+                  child: SizedBox(
+                    height: 200,
+                    child: _locating
+                        ? ColoredBox(color: c.surface, child: const Center(child: CircularProgressIndicator()))
+                        : HazardMap(
+                            at: _at,
+                            onMoved: (p) => setState(() {
+                              _at = p;
+                              _error = null;
+                            }),
+                          ),
+                  ),
+                ),
+                const SizedBox(height: 8),
+                Text(
+                  _locating
+                      ? 'Finding where you are…'
+                      : _at == null
+                          ? "We couldn't find where you are. Tap the map to show where the hazard is."
+                          : 'Pin in the wrong place? Tap the right spot, or hold the pin and drag it.',
+                  style: AppText.caption.copyWith(color: c.ink2),
                 ),
                 const SizedBox(height: 16),
                 Text('Add a note (optional)', style: AppText.caption.copyWith(fontWeight: FontWeight.w600)),
@@ -141,7 +175,7 @@ class _ReportScreenState extends ConsumerState<ReportScreen> {
             Text('DandoEv checks every report before other riders are alerted. Your name is never shown. In an emergency, call 112.',
                 style: AppText.caption.copyWith(fontSize: 12, color: c.caption), textAlign: TextAlign.center),
             const SizedBox(height: 12),
-            AppButton('Send report', onPressed: _kind == null ? null : _send, loading: _busy),
+            AppButton('Send report', onPressed: _kind == null || _locating ? null : _send, loading: _busy),
           ]),
         ),
       ),

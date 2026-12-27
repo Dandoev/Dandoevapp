@@ -21,6 +21,7 @@ import 'package:dandoev_rider/core/storage/drafts.dart';
 import 'package:dandoev_rider/core/storage/session_store.dart';
 import 'package:dandoev_rider/features/auth/application/auth_controller.dart';
 import 'package:dandoev_rider/features/bike/presentation/bike_photo.dart';
+import 'package:dandoev_rider/features/hazards/presentation/hazard_map.dart';
 import 'package:dandoev_rider/features/map/presentation/map_screen.dart';
 import 'package:dandoev_rider/features/trips/data/trip_models.dart';
 import 'package:dandoev_rider/features/trips/presentation/route_map.dart';
@@ -170,6 +171,7 @@ class _FakeRoutePainter extends CustomPainter {
 void main() {
   setUpAll(loadFonts);
   MapScreen.debugMapOverride = fakeMap;
+  HazardMap.debugOverride = (at, _) => fakeMap(at == null ? const LatLng(6.5095, 3.3711) : LatLng(at.lat, at.lng), {if (at != null) Marker(markerId: const MarkerId('hazard'), position: LatLng(at.lat, at.lng))}, false);
   RouteMap.debugOverride = (points) => CustomPaint(foregroundPainter: _FakeRoutePainter(points), child: fakeMap(LatLng(points.first.lat, points.first.lng), const {}, false));
   // Tests can't download, so the bike photo is a file from the catalogue photos.
   final photo = MemoryImage(File(Platform.environment['BIKE_PHOTO'] ?? '../public/bikes/DandoEv_X5_Lite-removebg-preview.png').readAsBytesSync());

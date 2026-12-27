@@ -21,7 +21,7 @@ function batteryText(bike: Bike): string | null {
 function comesWith(bike: Bike): string[] {
   const s = bike.specs;
   if (!s) return bike.features ?? [];
-  return [s.tyres, s.brakes, s.dashboard, ...s.extras, s.maxLoadKg ? `Carries up to ${s.maxLoadKg} kg` : null, s.pedalRangeKm ? `Up to ${s.pedalRangeKm} km with pedalling` : null, bike.warranty ? `Warranty: ${bike.warranty}` : null]
+  return [s.tyres, s.brakes, s.dashboard, ...s.extras, s.maxLoadKg ? `Carries up to ${s.maxLoadKg} kg` : null, s.pedalRangeKm ? `Up to ${s.pedalRangeKm} km with assisted pedalling` : null, bike.warranty ? `Warranty: ${bike.warranty}` : null]
     .filter(Boolean) as string[];
 }
 
@@ -61,9 +61,9 @@ export function SpecSections({ bike }: { bike: Bike }) {
     { title: 'Battery and charging', rows: [
       row('Battery', batteryText(bike)),
       row('Energy stored', s?.batteryWh ? `${s.batteryWh} Wh` : null),
-      row('Range on a full battery', bike.rangeKm ? `Up to ${bike.rangeKm} km` : null),
-      row('Range with pedalling', s?.pedalRangeKm ? `Up to ${s.pedalRangeKm} km` : null),
-      row('Time to full charge', Number(bike.chargingTime) ? hours(Number(bike.chargingTime)) : null),
+      row('Range on battery', bike.rangeKm ? `Up to ${bike.rangeKm} km` : null),
+      row('Range with assisted pedalling', s?.pedalRangeKm ? `Up to ${s.pedalRangeKm} km` : null),
+      row('Full charge', Number(bike.chargingTime) ? hours(Number(bike.chargingTime)) : null),
     ] },
     { title: 'Motor and speed', rows: [row('Motor power', bike.motorPower ? `${bike.motorPower} W` : null), row('Top speed', bike.topSpeed ? `${bike.topSpeed} km/h` : null)] },
     { title: 'Frame, tyres and brakes', rows: [

@@ -77,14 +77,14 @@ class _Body extends StatelessWidget {
       _Section('Battery', order: 3, note: h == null ? 'Health is measured at a swap station. It shows here after your next swap.' : null, rows: [
         if (s?.battery != null) ('Battery', s!.battery!),
         if (s?.batteryWh != null) ('Energy stored', '${s!.batteryWh} Wh'),
-        if (s?.chargingHours != null) ('Time to full charge', _hours(s!.chargingHours!)),
+        if (s?.chargingHours != null) ('Full charge', _hours(s!.chargingHours!)),
         ('Voltage now', b.batteryVolts == null ? none : '${b.batteryVolts!.toStringAsFixed(1)} V'),
         if (h != null) ('Health', '${h.percent}%, ${h.label.toLowerCase()}'),
         if (h?.cycles != null) ('Charge cycles', '${h!.cycles}'),
         if (h?.readAt != null) ('Health measured', Fmt.day(h!.readAt!)),
       ]),
       _Section('Motor and riding', order: 4, rows: [
-        if (s?.pedalRangeKm != null) ('Range with pedalling', 'Up to ${s!.pedalRangeKm} km'),
+        if (s?.pedalRangeKm != null) ('Range with assisted pedalling', 'Up to ${s!.pedalRangeKm} km'),
         ('Riding mode', b.modeName ?? none),
         ('Speed limit in this mode', b.speedLimitKmh == null ? none : '${b.speedLimitKmh} km/h'),
         ('Total distance', b.odometerKm == null ? none : Fmt.km(b.odometerKm!)),

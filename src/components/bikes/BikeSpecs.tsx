@@ -39,8 +39,8 @@ export function SpecTable({ bike }: { bike: Bike }) {
     const groups: [string, [string, string | null | undefined | false | 0][]][] = [
         ['Battery and charging', [
             ['Battery', batteryLabel(s)], ['Energy stored', s.batteryWh && `${s.batteryWh} Wh`],
-            ['Range on a full battery', bike.range && `Up to ${bike.range} km`], ['Range with pedalling', s.pedalRangeKm && `Up to ${s.pedalRangeKm} km`],
-            ['Time to full charge', bike.chargingTime && hours(bike.chargingTime)],
+            ['Range on battery', bike.range && `Up to ${bike.range} km`], ['Range with assisted pedalling', s.pedalRangeKm && `Up to ${s.pedalRangeKm} km`],
+            ['Full charge', bike.chargingTime && hours(bike.chargingTime)],
         ]],
         ['Motor and speed', [['Motor power', bike.motorPower && `${bike.motorPower} W`], ['Top speed', bike.topSpeed && `${bike.topSpeed} km/h`]]],
         ['Frame, tyres and brakes', [['Tyres', s.tyres], ['Brakes', s.brakes], ['Weight', bike.weight && `${bike.weight} kg`], ['Maximum load', s.maxLoadKg && `${s.maxLoadKg} kg`]]],

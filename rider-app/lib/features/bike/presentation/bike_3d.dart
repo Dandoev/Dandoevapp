@@ -4,26 +4,27 @@ import 'dart:convert';
 import 'package:material_ui/material_ui.dart';
 import 'package:webview_flutter/webview_flutter.dart';
 
+import '../../../core/theme/app_colors.dart';
 import '../../../core/theme/app_theme.dart';
 
 /// The bikes we have a 3D model of. A rider only ever sees their own model: any other bike
 /// shows its photo instead.
 enum Bike3DModel {
-  g90Lite('assets/bike3d/g90-lite.webp', 'tan'),
-  g90('assets/bike3d/g90.webp', 'black');
+  g90,
+  x2,
+  x4,
+  x5,
+  x5lite,
+  x6;
 
-  const Bike3DModel(this.still, this.seat);
-
-  /// The first picture, shown until the 3D bike is ready.
-  final String still;
-  final String seat;
+  /// The bike's picture, lit for the theme: shown until the 3D bike is ready, and in small places.
+  String still({required bool dark}) => 'assets/bike3d/$name${dark ? '-dark' : ''}.webp';
 
   /// From the catalogue name: "DandoEv G90 Lite", "G90_Lite", "g90".
-  static Bike3DModel? of(String model) => switch (model.toLowerCase().replaceAll(RegExp('dandoev|[^a-z0-9]'), '')) {
-        'g90lite' => g90Lite,
-        'g90' => g90,
-        _ => null,
-      };
+  static Bike3DModel? of(String model) {
+    final name = model.toLowerCase().replaceAll(RegExp('dandoev|[^a-z0-9]'), '');
+    return name == 'g90lite' ? g90 : values.asNameMap()[name]; // same bike to look at
+  }
 }
 
 /// The rider's bike in 3D. It turns slowly for a while, then rests; dragging turns it. Drawn by a small
@@ -43,7 +44,7 @@ class Bike3DView extends StatefulWidget {
 class _Bike3DViewState extends State<Bike3DView> with AutomaticKeepAliveClientMixin {
   WebViewController? _web;
   late final AppLifecycleListener _app;
-  bool _loaded = false, _ready = false, _front = true, _showing = true, _reduced = false;
+  bool _loaded = false, _ready = false, _front = true, _showing = true, _reduced = false, _dark = false;
 
   /// Scrolling the dashboard must not load the bike again.
   @override
@@ -67,6 +68,11 @@ class _Bike3DViewState extends State<Bike3DView> with AutomaticKeepAliveClientMi
     if (reduced != _reduced) {
       _reduced = reduced;
       _run('viewer.reduce($reduced)');
+    }
+    final dark = context.colors.isDark;
+    if (dark != _dark) {
+      _dark = dark;
+      _run('viewer.theme($dark)');
     }
     if (showing != _showing) {
       _showing = showing;
@@ -111,7 +117,7 @@ class _Bike3DViewState extends State<Bike3DView> with AutomaticKeepAliveClientMi
   void _start() {
     if (_loaded || !mounted) return;
     _loaded = true;
-    _run('viewer.start(${jsonEncode({'seat': widget.model.seat, 'riding': widget.riding, 'reduced': _reduced})})');
+    _run('viewer.start(${jsonEncode({'model': widget.model.name, 'dark': _dark, 'riding': widget.riding, 'reduced': _reduced})})');
     if (!_showing || !_front) _run('viewer.pause(true)');
   }
 
@@ -143,11 +149,55 @@ class _Bike3DViewState extends State<Bike3DView> with AutomaticKeepAliveClientMi
           if (!_ready)
             OverflowBox(
               maxWidth: double.infinity,
-              child: AspectRatio(aspectRatio: 1, child: Image.asset(widget.model.still, fit: BoxFit.fill, filterQuality: FilterQuality.medium)),
+              child: AspectRatio(aspectRatio: 1, child: Image.asset(widget.model.still(dark: _dark), fit: BoxFit.fill, filterQuality: FilterQuality.medium)),
             ),
           if (web != null) IgnorePointer(child: WebViewWidget(controller: web)),
         ]),
       ),
     );
   }
+}
+
+/// The 3D bike filling a box of its own, without the ring: Bike information and "This is your bike".
+class BikeShowcase extends StatelessWidget {
+  const BikeShowcase(this.model, {super.key, required this.height});
+  final Bike3DModel model;
+  final double height;
+
+  @override
+  Widget build(BuildContext context) => SizedBox(
+        height: height,
+        child: ClipRect(
+          // The picture has room around the bike for the ring; cut most of it off.
+          child: OverflowBox(
+            alignment: const Alignment(0, -0.3),
+            minHeight: height * 1.42,
+            maxHeight: height * 1.42,
+            child: Bike3DView(model, key: ValueKey(model), riding: false),
+          ),
+        ),
+      );
+}
+
+/// The bike's still picture, cut close.
+class BikeStill extends StatelessWidget {
+  const BikeStill(this.model, {super.key, required this.height});
+  final Bike3DModel model;
+  final double height;
+
+  @override
+  Widget build(BuildContext context) => SizedBox(
+        height: height,
+        width: double.infinity,
+        child: ClipRect(
+          child: OverflowBox(
+            alignment: const Alignment(0, -0.3),
+            maxHeight: height * 1.42,
+            minWidth: 0,
+            minHeight: 0,
+            maxWidth: height * 1.42,
+            child: Image.asset(model.still(dark: context.colors.isDark), filterQuality: FilterQuality.medium),
+          ),
+        ),
+      );
 }

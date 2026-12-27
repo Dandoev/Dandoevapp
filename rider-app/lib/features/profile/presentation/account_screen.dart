@@ -10,6 +10,8 @@ import '../../../core/widgets/app_button.dart';
 import '../../../core/widgets/cards.dart';
 import '../../auth/application/auth_controller.dart';
 import '../../bike/application/bike_providers.dart';
+import '../../bike/presentation/bike_3d.dart';
+import '../../bike/presentation/bike_photo.dart';
 import 'rider_avatar.dart';
 
 /// Light, dark, or whatever the phone is set to.
@@ -63,6 +65,7 @@ class AccountScreen extends ConsumerWidget {
     final c = context.colors;
     final support = ref.watch(supportContactProvider);
     final bike = ref.watch(bikeStatusProvider).value;
+    final model = bike == null ? null : Bike3DModel.of(bike.model);
     return Scaffold(
       appBar: AppBar(title: const Text('Account')),
       body: ListView(padding: const EdgeInsets.all(20), children: [
@@ -76,6 +79,11 @@ class AccountScreen extends ConsumerWidget {
           InfoCard(
             padding: const EdgeInsets.fromLTRB(18, 4, 18, 4),
             child: Column(children: [
+              // A still picture: one turning bike at a time is enough.
+              if (model != null)
+                ExcludeSemantics(child: BikeStill(model, height: 150))
+              else if (bike.photoUrl case final url?)
+                Padding(padding: const EdgeInsets.symmetric(vertical: 12), child: BikePhotoCard(url, height: 150)),
               KeyValueRow('Bike', bike.displayName, first: true),
               KeyValueRow('Chassis', bike.chassis),
             ]),

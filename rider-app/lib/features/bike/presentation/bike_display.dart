@@ -9,7 +9,7 @@ import '../data/bike_models.dart';
 import 'bike_stage.dart';
 
 /// The top of the dashboard: the rider's bike inside its charge ring, one big figure and the lock.
-/// Dark in both themes and edge to edge. The figure is the charge, or the speed while riding.
+/// Needs the [AppTheme.display] colours around it. The figure is the charge, or the speed while riding.
 /// A reading the bike hasn't sent shows as a dash, never 0.
 class BikeDisplay extends StatelessWidget {
   const BikeDisplay(this.b, {super.key, required this.header, this.urgent, this.notices = const [], this.todayKm, this.cutOff = false});
@@ -32,40 +32,27 @@ class BikeDisplay extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    const c = AppColors.display;
-    final theme = Theme.of(context);
     final old = b.offline || cutOff;
     final speed = old ? null : b.speedKmh;
     final riding = (speed ?? 0) > 0;
-    return Theme(
-      data: theme.copyWith(extensions: const [c], textTheme: theme.textTheme.apply(bodyColor: c.ink, displayColor: c.ink)),
-      child: DefaultTextStyle.merge(
-        style: TextStyle(color: c.ink),
-        child: Container(
-          padding: const EdgeInsets.only(bottom: 18),
-          decoration: const BoxDecoration(
-            gradient: RadialGradient(center: Alignment(0, -0.08), radius: 0.95, colors: [Color(0xFF40447E), Color(0xFF15162B)]),
-            color: Color(0xFF15162B),
-            borderRadius: BorderRadius.vertical(bottom: Radius.circular(32)),
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 4),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        Padding(padding: const EdgeInsets.fromLTRB(20, 16, 20, 0), child: header),
+        Padding(padding: const EdgeInsets.fromLTRB(20, 4, 20, 0), child: _Status(b, cutOff: cutOff, riding: riding)),
+        if (urgent case final u?) Padding(padding: const EdgeInsets.fromLTRB(20, 12, 20, 0), child: u),
+        BikeStage(b, riding: riding, old: old),
+        // Tucked up under the front of the ring.
+        Transform.translate(
+          offset: const Offset(0, -14),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 20),
+            child: riding ? _Speed(b, speed!) : _Charge(b, old: old, todayKm: b.todayKm ?? todayKm),
           ),
-          child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-            Padding(padding: const EdgeInsets.fromLTRB(20, 16, 20, 0), child: header),
-            Padding(padding: const EdgeInsets.fromLTRB(20, 4, 20, 0), child: _Status(b, cutOff: cutOff, riding: riding)),
-            if (urgent case final u?) Padding(padding: const EdgeInsets.fromLTRB(20, 12, 20, 0), child: u),
-            BikeStage(b, riding: riding, old: old),
-            // Tucked up under the front of the ring.
-            Transform.translate(
-              offset: const Offset(0, -14),
-              child: Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 20),
-                child: riding ? _Speed(b, speed!) : _Charge(b, old: old, todayKm: b.todayKm ?? todayKm),
-              ),
-            ),
-            Padding(padding: const EdgeInsets.symmetric(horizontal: 20), child: LockSlider(b)),
-            for (final n in notices) Padding(padding: const EdgeInsets.fromLTRB(20, 12, 20, 0), child: n),
-          ]),
         ),
-      ),
+        Padding(padding: const EdgeInsets.symmetric(horizontal: 20), child: LockSlider(b)),
+        for (final n in notices) Padding(padding: const EdgeInsets.fromLTRB(20, 12, 20, 0), child: n),
+      ]),
     );
   }
 }
@@ -142,7 +129,7 @@ class _Figure extends StatelessWidget {
             Text(
               l,
               textAlign: TextAlign.center,
-              style: i == 0 ? AppText.heading.copyWith(fontSize: 19, color: c.ink) : AppText.row.copyWith(fontSize: 16, fontWeight: FontWeight.w400, color: c.ink2),
+              style: i == 0 ? AppText.body.copyWith(fontSize: 18, height: 1.35, color: c.ink) : AppText.row.copyWith(fontSize: 16, fontWeight: FontWeight.w400, color: c.ink2),
             ),
         ]),
       ),
@@ -161,7 +148,7 @@ class _Charge extends StatelessWidget {
     final c = context.colors;
     final p = b.chargePercent?.clamp(0, 100);
     final range = b.offline || b.rangeKm == null ? 'Range unavailable' : '${Fmt.km(b.rangeKm!)} left';
-    final lines = [range, if (todayKm != null) '$todayKm km ridden today'];
+    final lines = [[range, if (todayKm != null) '$todayKm km today'].join(', ')];
     return _Figure(
       value: p?.toString() ?? '—',
       unit: p == null ? '' : '%',

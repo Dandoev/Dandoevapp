@@ -95,30 +95,33 @@ class AppColors extends ThemeExtension<AppColors> {
     isDark: true,
   );
 
-  /// The bike display on My bike: a dark panel in both themes, like the one on the handlebar.
+  /// My bike, and the bike panels on Bike information: deep navy with a bright blue light, in both themes.
   static const display = AppColors(
-    paper: Color(0xFF15162B),
-    surface: Color(0xFF15162B),
-    stone: Color(0xFF2C2E4C),
-    line: Color(0xFF2C2E4C),
-    lineSoft: Color(0xFF2C2E4C),
+    paper: Color(0xFF011230),
+    surface: Color(0xFF021A45),
+    stone: Color(0xFF02215A),
+    line: Color(0xFF0E2C63),
+    lineSoft: Color(0xFF0E2C63),
     ink: Color(0xFFFFFFFF),
-    ink2: Color(0xFFC3C4DA),
-    caption: Color(0xFFA9AAC4),
-    brand: Color(0xFF5458E0),
-    brandOnSurface: Color(0xFFA3A6FF),
-    primaryButton: Color(0xFF5458E0),
-    tint: Color(0xFF23264F),
-    charging: Color(0xFF3B3E7A),
-    pos: Color(0xFF4CC38A),
-    posTint: Color(0xFF14301F),
-    warn: Color(0xFFE3A64C),
-    warnTint: Color(0xFF372A12),
-    crit: Color(0xFFF07866),
-    critTint: Color(0xFF3A1C18),
+    ink2: Color(0xFFD3DDF2),
+    caption: Color(0xFFA9B8D6),
+    brand: Color(0xFF0057FE),
+    brandOnSurface: Color(0xFF9CC6FF),
+    primaryButton: Color(0xFF0057FE),
+    tint: Color(0xFF0139B4),
+    charging: Color(0xFF1C4FB0),
+    pos: Color(0xFF08E36D),
+    posTint: Color(0xFF05361F),
+    warn: Color(0xFFFFB400),
+    warnTint: Color(0xFF483001),
+    crit: Color(0xFFFE7B72),
+    critTint: Color(0xFF560A0E),
     scan: Color(0xFF0B0B0D),
     isDark: true,
   );
+
+  /// The light behind the bike and the empty part of its charge ring, on [display].
+  static const glow = Color(0xFF004CEC), ringTrack = Color(0xFF0B58E1);
 
   @override
   AppColors copyWith() => this;

@@ -209,7 +209,9 @@ void main() {
       await tester.runAsync(() => precacheImage(photo, tester.element(find.byType(RiderApp))));
       // The 3D bike needs a real phone; its still picture stands in, and must be loaded before the shot.
       for (final m in Bike3DModel.values) {
-        await tester.runAsync(() => precacheImage(AssetImage(m.still), tester.element(find.byType(RiderApp))));
+        for (final lit in [false, true]) {
+          await tester.runAsync(() => precacheImage(AssetImage(m.still(dark: lit)), tester.element(find.byType(RiderApp))));
+        }
       }
       for (var i = 0; i < 6; i++) {
         await tester.pump(const Duration(milliseconds: 300));

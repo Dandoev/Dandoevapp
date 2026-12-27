@@ -63,29 +63,25 @@ class _BikeScreenState extends ConsumerState<BikeScreen> {
     ref.listen(bikeStatusProvider.select((b) => b.value?.lastTrip?.id), (was, now) {
       if (was != null && now != was) ref.invalidate(tripsProvider);
     });
-    return AnnotatedRegion<SystemUiOverlayStyle>(
-      value: SystemUiOverlayStyle.light,
-      child: Scaffold(
-        body: ColoredBox(
-          // The status bar sits on the display's dark, also once the rest has scrolled up to it.
-          color: AppColors.display.paper,
-          child: SafeArea(
+    return Theme(
+      data: AppTheme.display,
+      child: AnnotatedRegion<SystemUiOverlayStyle>(
+        value: SystemUiOverlayStyle.light,
+        child: Scaffold(
+          body: SafeArea(
             bottom: false,
-            child: ColoredBox(
-              color: context.colors.paper,
-              child: RefreshIndicator(
-                onRefresh: () {
-                  _refreshRest();
-                  return ref.refresh(bikeStatusProvider.future);
-                },
-                child: switch (bike) {
-                  AsyncData(:final value) => _Body(value),
-                  AsyncError(:final error) when !bike.hasValue => ListView(children: [
-                      StateMessage(title: "Couldn't load your bike", body: error.toString(), onRetry: () => ref.invalidate(bikeStatusProvider)),
-                    ]),
-                  _ => bike.hasValue ? _Body(bike.requireValue, cutOff: bike.hasError) : const Center(child: CircularProgressIndicator()),
-                },
-              ),
+            child: RefreshIndicator(
+              onRefresh: () {
+                _refreshRest();
+                return ref.refresh(bikeStatusProvider.future);
+              },
+              child: switch (bike) {
+                AsyncData(:final value) => _Body(value),
+                AsyncError(:final error) when !bike.hasValue => ListView(children: [
+                    StateMessage(title: "Couldn't load your bike", body: error.toString(), onRetry: () => ref.invalidate(bikeStatusProvider)),
+                  ]),
+                _ => bike.hasValue ? _Body(bike.requireValue, cutOff: bike.hasError) : const Center(child: CircularProgressIndicator()),
+              },
             ),
           ),
         ),
@@ -212,8 +208,8 @@ class _Header extends StatelessWidget {
       IconButton.outlined(
         tooltip: 'Emergency',
         onPressed: () => context.push('/emergency'),
-        style: IconButton.styleFrom(side: BorderSide.none, backgroundColor: AppColors.light.crit, fixedSize: const Size(44, 44)),
-        icon: const Icon(Icons.sos_rounded, size: 26, color: Colors.white),
+        style: IconButton.styleFrom(side: BorderSide.none, backgroundColor: c.critTint, fixedSize: const Size(44, 44)),
+        icon: Icon(Icons.sos_rounded, size: 26, color: c.crit),
       ),
       const SizedBox(width: 4),
       IconButton.outlined(
@@ -272,7 +268,7 @@ class _LowCharge extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    const c = AppColors.light; // a light card, to stand out on the dark display
+    final c = context.colors;
     return Material(
       color: c.warnTint,
       borderRadius: BorderRadius.circular(16),
@@ -287,10 +283,10 @@ class _LowCharge extends StatelessWidget {
             Expanded(
               child: Text.rich(
                 TextSpan(children: [
-                  const TextSpan(text: 'Low charge\n', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700)),
-                  TextSpan(text: '${station.name}, ${station.distanceKm} km away\n${station.ready} batteries ready'),
+                  const TextSpan(text: 'Low charge. ', style: TextStyle(fontWeight: FontWeight.w700)),
+                  TextSpan(text: '${station.name} is ${station.distanceKm} km away with ${station.ready} batteries ready.'),
                 ]),
-                style: AppText.caption.copyWith(fontSize: 15, color: c.ink),
+                style: AppText.caption.copyWith(fontSize: 16, color: c.ink),
               ),
             ),
             Icon(Icons.chevron_right_rounded, color: c.warn),

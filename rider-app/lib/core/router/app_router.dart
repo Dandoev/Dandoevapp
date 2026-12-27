@@ -33,6 +33,7 @@ import '../../features/trips/presentation/trips_screen.dart';
 import '../../features/wallet/presentation/top_up_screen.dart';
 import '../../features/wallet/presentation/wallet_screen.dart';
 import '../../features/wallet/presentation/withdraw_screen.dart';
+import '../theme/app_theme.dart';
 
 /// Re-runs the router's redirect whenever the sign-in state changes.
 class _AuthListenable extends ChangeNotifier {
@@ -118,7 +119,9 @@ class _Tabs extends ConsumerWidget {
     final unread = shell.currentIndex != 3 && (ref.watch(bikeStatusProvider).value?.unreadAlerts ?? 0) > 0;
     return Scaffold(
       body: shell,
-      bottomNavigationBar: NavigationBar(
+      bottomNavigationBar: Theme(
+        data: shell.currentIndex == 0 ? AppTheme.display : Theme.of(context), // My bike runs to the bottom of the screen
+        child: NavigationBar(
         selectedIndex: shell.currentIndex,
         onDestinationSelected: (i) {
           if (i == 3) ref.invalidate(alertsProvider); // always the latest, and older dots cleared
@@ -133,7 +136,7 @@ class _Tabs extends ConsumerWidget {
             selectedIcon: const Icon(Icons.notifications_rounded),
             tooltip: unread ? 'Alerts, new' : 'Alerts', label: 'Alerts'),
         ],
-      ),
+      )),
     );
   }
 }

@@ -7,6 +7,7 @@ import '../../../core/theme/app_theme.dart';
 import '../../../core/widgets/app_button.dart';
 import '../../../core/widgets/cards.dart';
 import '../../../core/widgets/enter.dart';
+import '../../bike/presentation/bike_3d.dart';
 import '../application/auth_controller.dart';
 
 /// Screen 3: "This is your bike", shown once after sign-in (BRD REG-04).
@@ -17,6 +18,7 @@ class LinkedScreen extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final c = context.colors;
     final bike = ref.watch(authProvider).bike;
+    final model = bike == null ? null : Bike3DModel.of(bike.model);
     return Scaffold(
       body: SafeArea(
         child: Padding(
@@ -56,15 +58,18 @@ class LinkedScreen extends ConsumerWidget {
                             padding: const EdgeInsets.fromLTRB(20, 20, 20, 6),
                             child: Column(
                               children: [
+                                if (model != null) ...[BikeShowcase(model, height: 200), const SizedBox(height: 12)],
                                 Row(
                                   children: [
-                                    Container(
-                                      width: 56,
-                                      height: 56,
-                                      decoration: BoxDecoration(color: c.tint, borderRadius: BorderRadius.circular(16)),
-                                      child: Icon(Icons.pedal_bike_rounded, color: c.brandOnSurface, size: 30),
-                                    ),
-                                    const SizedBox(width: 16),
+                                    if (model == null) ...[
+                                      Container(
+                                        width: 56,
+                                        height: 56,
+                                        decoration: BoxDecoration(color: c.tint, borderRadius: BorderRadius.circular(16)),
+                                        child: Icon(Icons.pedal_bike_rounded, color: c.brandOnSurface, size: 30),
+                                      ),
+                                      const SizedBox(width: 16),
+                                    ],
                                     Column(
                                       crossAxisAlignment: CrossAxisAlignment.start,
                                       children: [

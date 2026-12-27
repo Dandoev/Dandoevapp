@@ -8,6 +8,13 @@ import '../data/bike_models.dart';
 import 'bike_3d.dart';
 import 'bike_photo.dart';
 
+/// Bright blue in the middle, fading to nothing at the edge.
+RadialGradient bikeGlow([double radius = 0.5]) => RadialGradient(
+  radius: radius,
+  colors: [for (final a in const [1.0, 0.92, 0.78, 0.55, 0.32, 0.14, 0.0]) AppColors.glow.withValues(alpha: a)],
+  stops: const [0, 0.3, 0.48, 0.62, 0.76, 0.88, 1],
+);
+
 /// The rider's bike standing inside a ring on the floor. The ring is the battery: full circle is
 /// 100%, red under 20%, amber under 35%, green while charging, grey when the reading is old.
 class BikeStage extends StatelessWidget {
@@ -31,6 +38,7 @@ class BikeStage extends StatelessWidget {
     final model = Bike3DModel.of(b.model);
     final color = chargeColor(b, c, old: old);
     return LayoutBuilder(builder: (context, box) {
+      final glow = math.min(440.0, box.maxWidth * 1.02);
       final height = math.min(340.0, box.maxWidth * 0.98); // the ring just fits the width
       // The top of the picture is always empty (the handlebar never reaches it), so it takes no room.
       return SizedBox(
@@ -39,27 +47,29 @@ class BikeStage extends StatelessWidget {
           alignment: Alignment.bottomCenter,
           minHeight: height,
           maxHeight: height,
-          child: Stack(fit: StackFit.expand, children: [
+          child: Stack(fit: StackFit.expand, clipBehavior: Clip.none, children: [
+            // The light behind the bike, as wide as the screen. It only lightens, so the text above it stays white.
+            Center(
+              child: OverflowBox(
+                maxWidth: glow,
+                maxHeight: glow,
+                child: DecoratedBox(decoration: BoxDecoration(gradient: bikeGlow(), backgroundBlendMode: BlendMode.lighten), child: const SizedBox.expand()),
+              ),
+            ),
             TweenAnimationBuilder<double>(
               tween: Tween(begin: 0, end: (b.chargePercent ?? 0).clamp(0, 100) / 100),
               duration: AppMotion.reduced(context) ? Duration.zero : const Duration(milliseconds: 900),
               curve: AppMotion.curve,
-              builder: (_, v, _) => CustomPaint(painter: RingPainter(v, color, const Color(0xFF666BB0))),
+              builder: (_, v, _) => CustomPaint(painter: RingPainter(v, color, AppColors.ringTrack)),
             ),
             if (model != null)
               Bike3DView(model, key: ValueKey(model), riding: riding)
             else
-              // A catalogue photo can have a white background, so it gets a white card to stand on.
               Align(
                 alignment: const Alignment(0, -0.1),
                 child: b.photoUrl == null
                     ? BikePhoto(null, height: height * 0.6)
-                    : Container(
-                        width: height * 0.68,
-                        padding: const EdgeInsets.all(12),
-                        decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(AppRadius.card)),
-                        child: BikePhoto(b.photoUrl, height: height * 0.48),
-                      ),
+                    : BikePhotoCard(b.photoUrl!, width: height * 0.68, height: height * 0.55),
               ),
           ]),
         ),

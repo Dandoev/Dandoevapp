@@ -48,6 +48,19 @@ abstract final class AppTheme {
   static ThemeData light() => _build(AppColors.light, Brightness.light);
   static ThemeData dark() => _build(AppColors.dark, Brightness.dark);
 
+  /// My bike and the tab bar under it: the same in light and dark.
+  static final ThemeData display = () {
+    const c = AppColors.display;
+    final t = _build(c, Brightness.dark);
+    return t.copyWith(
+      navigationBarTheme: t.navigationBarTheme.copyWith(
+        backgroundColor: c.paper,
+        labelTextStyle: WidgetStateProperty.resolveWith((s) => AppText.caption.copyWith(fontSize: 12, fontWeight: s.contains(WidgetState.selected) ? FontWeight.w600 : FontWeight.w500, color: c.ink)),
+        iconTheme: const WidgetStatePropertyAll(IconThemeData(color: Color(0xFFFFFFFF))),
+      ),
+    );
+  }();
+
   static ThemeData _build(AppColors c, Brightness b) {
     final base = ThemeData(brightness: b, useMaterial3: true, fontFamily: AppText.family);
     return base.copyWith(

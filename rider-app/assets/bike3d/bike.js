@@ -1,6 +1,6 @@
-// The DandoEv G90 family, modelled from the catalogue photos. Units are metres; the bike faces +x, its chain
-// side is +z. look.seat: "tan" (G90 Lite) or "black" (G90).
-function makeBike(T, look) {
+// The DandoEv bikes, modelled from the catalogue photos. Units are metres; a bike faces +x, its chain side is +z.
+// makeBike(THREE, 'g90' | 'x2' | 'x4' | 'x5' | 'x5lite' | 'x6'). The G90 is here; the others share trail.js.
+function makeBike(T, model) {
   const V = (x, y, z = 0) => new T.Vector3(x, y, z), PI = Math.PI;
   const mat = (color, roughness, metalness = 0, more = {}) => new T.MeshPhysicalMaterial({ color, roughness, metalness, ...more });
   const M = {
@@ -11,8 +11,8 @@ function makeBike(T, look) {
     rim: mat(0x232429, .36, .5, { clearcoat: .4 }),
     steel: mat(0xb9bcc4, .26, .95),
     dark: mat(0x3a3c43, .35, .85),
-    tan: look.seat === "black" ? mat(0x1f1f23, .62) : mat(0x9c5230, .6, 0, { sheen: .4, sheenRoughness: .5 }),
-    stitch: look.seat === "black" ? mat(0x3a3a40, .7) : mat(0x7c3a1d, .7),
+    tan: mat(0x8c3a16, .62, 0, { sheen: .15, sheenRoughness: .5 }),
+    stitch: mat(0x7c3a1d, .7),
     black: mat(0x1c1c20, .7),
     red: mat(0xb3271e, .4, .3),
     lens: mat(0xf4f6ff, .1, 0, { emissive: 0xffffff, emissiveIntensity: .5 }),
@@ -47,6 +47,21 @@ function makeBike(T, look) {
     return add(g, m);
   };
   const plate = (shape, depth, m, parent = bike, bevel = .006) => add(new T.ExtrudeGeometry(shape, { depth, bevelEnabled: bevel > 0, bevelSize: bevel, bevelThickness: bevel, bevelSegments: 4, curveSegments: 24 }), m, null, parent);
+
+  // The sticker on the battery: white with blue lettering, or white print straight on the black case.
+  const label = (w, h, print) => {
+    const cv = document.createElement('canvas'); cv.width = 1024; cv.height = Math.round(1024 * h / w); const x = cv.getContext('2d'), H = cv.height, ink = print ? '#eceef6' : '#17479e';
+    if (!print) { x.fillStyle = '#fbfbfd'; x.beginPath(); x.roundRect ? x.roundRect(4, 4, 1016, H - 8, H * .16) : x.rect(4, 4, 1016, H - 8); x.fill(); }
+    x.strokeStyle = ink; x.lineWidth = H * .05; x.beginPath(); x.arc(H * .52, H / 2, H * .27, 0, 7); x.stroke();
+    x.fillStyle = ink; x.textBaseline = 'middle'; x.textAlign = 'center'; x.font = `800 ${H * .36}px sans-serif`; x.fillText('D', H * .53, H * .515);
+    x.textAlign = 'left'; x.font = `800 ${H * .56}px sans-serif`; x.fillText('DandoEv', H * .95, H * .4, 1024 - H * 1.15);
+    x.fillStyle = print ? ink : '#d3202a'; x.font = `italic 600 ${H * .2}px sans-serif`; x.fillText('...the future is here', H * .97, H * .79, 1024 - H * 1.3);
+    const t = new T.CanvasTexture(cv); t.colorSpace = T.SRGBColorSpace; t.anisotropy = 8;
+    return new T.MeshStandardMaterial({ map: t, transparent: true, roughness: .45, polygonOffset: true, polygonOffsetFactor: -2 });
+  };
+  const sticker = (parent, w, h, y, z, print) => both(q => { const p = new T.Mesh(new T.PlaneGeometry(w, h), label(w, h, print)); p.position.set(-.005, y, q * z); if (q < 0) p.rotation.y = PI; parent.add(p); });
+
+  if (model !== 'g90') { makeTrail({ T, V, PI, M, mat, bike, add, tube, both, rod, disc, loft, plate, sticker }, model); return bike; }
 
   // Wheels ---------------------------------------------------------------------------------------
   const R = .3, t = .06, wheels = [];
@@ -109,9 +124,7 @@ function makeBike(T, look) {
     const m = plate(s, .072, M.pack, pack, .014); m.position.z = -.036;
     const rib = new T.Shape(); rib.moveTo(-.16, -.05); rib.lineTo(.17, -.05); rib.lineTo(.165, -.038); rib.lineTo(-.16, -.038); rib.closePath();
     both(z => { const q = plate(rib, .002, M.dark, pack, .001); q.position.z = z > 0 ? .05 : -.052; });
-    const cv = document.createElement('canvas'); cv.width = 1024; cv.height = 256; const x = cv.getContext('2d'); x.fillStyle = '#e9eaf2'; x.font = '700 150px "Inter Tight",Arial,sans-serif'; x.textAlign = 'center'; x.textBaseline = 'middle'; x.fillText('DandoEv', 512, 132);
-    const tx = new T.CanvasTexture(cv); tx.colorSpace = T.SRGBColorSpace; tx.anisotropy = 8;
-    both(z => { const p = new T.Mesh(new T.PlaneGeometry(.27, .0675), new T.MeshStandardMaterial({ map: tx, transparent: true, roughness: .5, polygonOffset: true, polygonOffsetFactor: -2 })); p.position.set(-.005, .018, z * .0515); if (z < 0) p.rotation.y = PI; pack.add(p); });
+    sticker(pack, .33, .092, .024, .0515);
     disc(.165, .045, .05, .011, .006, M.steel, pack);
   }
   { const s = new T.Shape(); s.moveTo(-.1, .765); s.lineTo(-.005, .8); s.lineTo(-.055, .47); s.lineTo(-.09, .4); s.lineTo(-.15, .47); s.closePath(); const m = plate(s, .05, M.plastic, bike, .01); m.position.z = -.025; } // controller box
@@ -171,6 +184,6 @@ function makeBike(T, look) {
     add(new T.TubeGeometry(new T.CatmullRomCurve3(pts, true, 'catmullrom', 0), 260, .0042, 6, true), M.steel); }
   tube([V(-.575, .27, .095), V(-.555, .2, .09), V(-.535, .165, .08)], .009, M.dark); disc(-.535, .165, .076, .02, .008, M.black); disc(-.56, .215, .076, .02, .008, M.black);
   tube([V(-.1, .28, -.07), V(-.17, .15, -.12), V(-.2, .012, -.17)], .0095, M.frame);
-  bike.userData = { wheels, crank, M, pack };
+  bike.userData = { wheels, crank, M, pack, shift: .13 };
   return bike;
 }

@@ -1,3 +1,5 @@
+import 'dart:io';
+
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:dandoev_rider/core/network/api_client.dart';
 import 'package:dandoev_rider/core/storage/session_store.dart';
@@ -81,11 +83,10 @@ void main() {
 
   testWidgets('dashboard shows the bike in 3D, its charge, the lock and the last 7 days', (t) async {
     await show(t, const BikeScreen());
-    expect(t.widget<Bike3DView>(find.byType(Bike3DView)).model, Bike3DModel.g90Lite);
+    expect(t.widget<Bike3DView>(find.byType(Bike3DView)).model, Bike3DModel.g90);
     expect(find.bySemanticsLabel(RegExp('Battery charge 17 percent')), findsOneWidget);
     expect(find.text('17'), findsOneWidget);
-    expect(find.text('10 km left'), findsOneWidget);
-    expect(find.text('24.9 km ridden today'), findsOneWidget);
+    expect(find.text('10 km left, 24.9 km today'), findsOneWidget);
     expect(find.textContaining('Low charge'), findsOneWidget);
     expect(find.text('Slide to lock'), findsOneWidget);
     expect(find.text('Last 7 days'), findsOneWidget);
@@ -94,9 +95,15 @@ void main() {
   });
 
   testWidgets('the photo is the one the server sends for this rider’s bike', (t) async {
-    await show(t, const BikeInfoScreen(), bike: BikeStatus.fromJson({..._old(), 'photoUrl': 'https://photos.test/their-bike.png'}));
+    await show(t, const BikeInfoScreen(), bike: BikeStatus.fromJson({..._old(), 'model': 'DandoEv X7', 'photoUrl': 'https://photos.test/their-bike.png'}));
     expect(t.widget<BikePhoto>(find.byType(BikePhoto)).url, 'https://photos.test/their-bike.png');
     t.takeException(); // tests can't download
+    await close(t);
+  });
+
+  testWidgets('bike information shows the bike in 3D when we have its model', (t) async {
+    await show(t, const BikeInfoScreen(), bike: BikeStatus.fromJson(_old()));
+    expect(t.widget<Bike3DView>(find.byType(Bike3DView)).model, Bike3DModel.x2);
     await close(t);
   });
 
@@ -132,7 +139,7 @@ void main() {
     await t.pump(const Duration(seconds: 1));
     expect(find.text('11'), findsNothing); // stopped: the charge is back
     expect(find.text('64'), findsOneWidget);
-    expect(find.textContaining('3.0 km ridden today'), findsOneWidget);
+    expect(find.textContaining('3.0 km today'), findsOneWidget);
     await t.pump(const Duration(seconds: 10));
     await t.pump(const Duration(seconds: 1));
     expect(find.textContaining('Can’t update'), findsOneWidget);
@@ -146,18 +153,31 @@ void main() {
     await close(t);
   });
 
+  test('every model has its picture, light and dark', () {
+    for (final m in Bike3DModel.values) {
+      for (final dark in [false, true]) {
+        expect(File(m.still(dark: dark)).existsSync(), isTrue, reason: m.still(dark: dark));
+      }
+    }
+  });
+
   test('only a bike we have modelled gets a 3D view, never a look-alike', () {
-    expect(Bike3DModel.of('DandoEv G90 Lite'), Bike3DModel.g90Lite);
-    expect(Bike3DModel.of('G90_Lite'), Bike3DModel.g90Lite);
+    expect(Bike3DModel.of('DandoEv G90 Lite'), Bike3DModel.g90);
+    expect(Bike3DModel.of('G90_Lite'), Bike3DModel.g90);
     expect(Bike3DModel.of('DandoEV G90'), Bike3DModel.g90);
-    expect(Bike3DModel.of('DandoEv X5 Lite'), isNull);
+    expect(Bike3DModel.of('DandoEv X2'), Bike3DModel.x2);
+    expect(Bike3DModel.of('DandoEv X4'), Bike3DModel.x4);
+    expect(Bike3DModel.of('DandoEv X5'), Bike3DModel.x5);
+    expect(Bike3DModel.of('DandoEv X5 LITE'), Bike3DModel.x5lite);
+    expect(Bike3DModel.of('DandoEv X6'), Bike3DModel.x6);
+    expect(Bike3DModel.of('DandoEv X7'), isNull);
     expect(Bike3DModel.of('G900'), isNull);
   });
 
   testWidgets('a bike with no 3D model shows its own photo in the ring', (t) async {
-    await show(t, const BikeScreen(), bike: BikeStatus.fromJson({..._old(), 'photoUrl': 'https://photos.test/x2.png'}));
+    await show(t, const BikeScreen(), bike: BikeStatus.fromJson({..._old(), 'model': 'DandoEv X7', 'photoUrl': 'https://photos.test/x7.png'}));
     expect(find.byType(Bike3DView), findsNothing);
-    expect(t.widget<BikePhoto>(find.byType(BikePhoto)).url, 'https://photos.test/x2.png');
+    expect(t.widget<BikePhoto>(find.byType(BikePhoto)).url, 'https://photos.test/x7.png');
     t.takeException(); // tests can't download
     await close(t);
   });

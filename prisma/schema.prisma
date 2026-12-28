@@ -1404,6 +1404,7 @@ model OpsBattery {
   flags            Json? // active protection flags
   lastReadingAt    DateTime?
   quarantineReason String?
+  providerTypeId   Int? // Yunku battery type, needed to bind a pack to a rider there
   createdAt        DateTime  @default(now())
   updatedAt        DateTime  @updatedAt
 
@@ -1427,10 +1428,11 @@ model OpsBatteryEvent {
   @@map("ops_battery_events")
 }
 
-/// A battery swap cabinet (China Tower TCP protocol, devType 2).
+/// A battery swap cabinet: China Tower (TCP protocol, devType 2) or Yunku (their HTTPS API).
 model OpsCabinet {
   id          String    @id @default(uuid())
-  code        String    @unique // devId reported by the cabinet
+  code        String    @unique // devId reported by the cabinet, or Yunku's device code
+  provider    String    @default("tower") // tower | yunku
   name        String
   address     String
   lat         Float
@@ -1481,7 +1483,7 @@ model OpsSwap {
   cabinetId      String
   idempotencyKey String    @unique
   status         String // checking_door | return_door_open | checking_battery | collect_door_open | complete | failed
-  returnDoor     Int
+  returnDoor     Int // 0 until a cabinet that picks its own doors has picked
   collectDoor    Int?
   returnedSerial String?
   returnedSoc    Int?
@@ -1492,6 +1494,9 @@ model OpsSwap {
   paymentStatus  String    @default("pending") // pending | paid | failed | not_charged
   ledgerGroupId  String?
   failureReason  String?
+  via            String    @default("app") // app | card (NFC card tapped on the cabinet)
+  providerRecordId String? @unique // Yunku's id for this swap
+  providerResult Int? // Yunku's final result code (20–29)
   stepAt         DateTime  @default(now()) // when the current step started (timeouts)
   startedAt      DateTime  @default(now())
   completedAt    DateTime?
@@ -1688,7 +1693,8 @@ model OpsBikeAlarm {
   @@map("ops_bike_alarms")
 }
 
-/// An NFC card that unlocks one bike (bikes with a card reader only). Added by staff.
+/// An NFC card for one bike: unlocks it (bikes with a card reader), and starts a swap when
+/// tapped on a Yunku cabinet that has one. Added by staff.
 model OpsNfcCard {
   id         String    @id @default(uuid())
   number     String    @unique // 16 hex characters, as the bike reports it
@@ -1725,6 +1731,46 @@ model OpsService {
   @@index([bikeUnitId, status])
   @@index([status, createdAt])
   @@map("ops_services")
+}
+
+/// A fault the rider reported, with photos or videos (private files). Told to the rider as staff handle it.
+model OpsFault {
+  id         String   @id @default(uuid())
+  userId     String
+  bikeUnitId String
+  clientKey  String   @unique // rider + the app's idempotency key: a resent report isn't filed twice
+  area       String // mechanical | electrical | unsure
+  part       String? // brakes, tyres, motor…: FAULT_PARTS in lib/ops/repairs.ts
+  note       String?
+  canRide    Boolean
+  files      String[] @default([])
+  status     String   @default("sent") // sent | looking | fixed | closed
+  reply      String? // what staff last told the rider
+  handledBy  String?
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+
+  @@index([bikeUnitId, status])
+  @@index([status, createdAt])
+  @@map("ops_faults")
+}
+
+/// An authorised repair centre, shown to riders nearest first.
+model OpsServiceCentre {
+  id        String   @id @default(uuid())
+  name      String
+  address   String
+  phone     String?
+  lat       Float
+  lng       Float
+  openFrom  String // "08:00", Lagos
+  openTo    String
+  openDays  Int[] // 0 = Sunday
+  active    Boolean  @default(true)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@map("ops_service_centres")
 }
 
 /// The rider's own check of the bike (tyres, brakes, lights, chain): the bike has no sensors for these.

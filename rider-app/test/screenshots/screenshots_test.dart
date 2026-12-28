@@ -16,6 +16,7 @@ import 'dart:ui' as ui;
 
 import 'package:dandoev_rider/app.dart';
 import 'package:dandoev_rider/core/network/api_client.dart';
+import 'package:dandoev_rider/core/network/mock_backend.dart';
 import 'package:dandoev_rider/core/router/app_router.dart';
 import 'package:dandoev_rider/core/storage/drafts.dart';
 import 'package:dandoev_rider/core/storage/session_store.dart';
@@ -24,6 +25,7 @@ import 'package:dandoev_rider/features/bike/presentation/bike_3d.dart';
 import 'package:dandoev_rider/features/bike/presentation/bike_photo.dart';
 import 'package:dandoev_rider/features/hazards/presentation/hazard_map.dart';
 import 'package:dandoev_rider/features/map/presentation/map_screen.dart';
+import 'package:dandoev_rider/features/swap/application/swap_controller.dart';
 import 'package:dandoev_rider/features/trips/data/trip_models.dart';
 import 'package:dandoev_rider/features/trips/presentation/route_map.dart';
 import 'package:google_maps_flutter/google_maps_flutter.dart';
@@ -270,7 +272,16 @@ void main() {
       testWidgets('04 my bike', (t) => shot(t, '04-my-bike', route: '/bike'));
       testWidgets('05 stations map', (t) => shot(t, '05-stations-map', route: '/map'));
       testWidgets('06 station', (t) => shot(t, '06-station', route: '/station/yaba'));
-      testWidgets('07 swap', (t) => shot(t, '07-swap-scan', route: '/swap/yaba'));
+      testWidgets('07 swap start', (t) => shot(t, '07-swap-scan', route: '/swap/yaba'));
+      testWidgets('29 swap', (t) => shot(t, '29-swap', route: '/swap'));
+      testWidgets('30 swap dark', (t) => shot(t, '30-swap-dark', route: '/swap', dark: true));
+      for (final (name, age, dark) in [('31-swap-return', 5, false), ('32-swap-checking', 11, false), ('33-swap-collect', 15, false), ('34-swap-collect-dark', 15, true), ('35-swap-receipt', 30, false)]) {
+        testWidgets(name, (t) {
+          MockBackend.debugSwapAge = Duration(seconds: age);
+          addTearDown(() => MockBackend.debugSwapAge = Duration.zero);
+          return shot(t, name, route: '/swap/yaba', dark: dark, after: (c) async => unawaited(c.read(swapControllerProvider('yaba').notifier).start()));
+        });
+      }
       testWidgets('08 trips', (t) => shot(t, '08-trips', route: '/trips'));
       testWidgets('09 alerts', (t) => shot(t, '09-alerts', route: '/alerts'));
       testWidgets('10 report', (t) => shot(t, '10-report-hazard', route: '/report'));
@@ -286,6 +297,13 @@ void main() {
       testWidgets('19 ride', (t) => shot(t, '19-ride', route: '/trips/t1'));
       testWidgets('20 bike health', (t) => shot(t, '20-bike-health', route: '/service'));
       testWidgets('21 book a service', (t) => shot(t, '21-book-service', route: '/service/book'));
+      testWidgets('36 report a fault', (t) => shot(t, '36-report-fault', route: '/service/fault', after: (_) async {
+            await t.tap(find.text('Mechanical'));
+            await t.pump();
+            await t.tap(find.text('Brakes'));
+          }));
+      testWidgets('37 service centres', (t) => shot(t, '37-service-centres', route: '/service/centres'));
+      testWidgets('38 service centres dark', (t) => shot(t, '38-service-centres-dark', route: '/service/centres', dark: true));
       testWidgets('22 check my bike', (t) => shot(t, '22-check-bike', route: '/service/check'));
       testWidgets('23 battery swaps', (t) => shot(t, '23-battery-swaps', route: '/swaps'));
       testWidgets('24 trips dark', (t) => shot(t, '24-trips-dark', route: '/trips', dark: true));

@@ -13,7 +13,7 @@ type Settings = {
   bike: { standbyAutoLock: boolean; autoLockMin: number; autoPowerOff: 'default' | 'on' | 'off'; speedLimits: { low: number; medium: number; high: number }; heartbeatSec: number; statusWhileRidingSec: number; trackingSec: number; sensitivity: 1 | 2 | 3; lockButtonEnabled: boolean };
   lock: { stoppedForSec: number; expiresAfterMin: number };
   road: { rules: Record<string, { radiusM: number; hours: number }>; reportsPerHour: number };
-  swap: { stepTimeoutSec: number };
+  swap: { stepTimeoutSec: number; cardTap: boolean };
   service: { intervalKm: number; intervalDays: number; remindBeforeKm: number; remind: boolean; place: string };
 };
 type Key = keyof Settings;
@@ -115,6 +115,7 @@ export default function OpsSettings({ canPricing, canAll }: { canPricing: boolea
 
       <Panel title="Swaps" right={actions('swap', canAll)}>
         <Grid><Num label="Each step times out after" unit="s" v={s.swap.stepTimeoutSec} min={60} on={(v) => upd('swap', { stepTimeoutSec: v })} dis={!canAll} /></Grid>
+        <Check label="Our cabinets have a card reader: tell riders with a card they can tap it to start a swap" v={s.swap.cardTap} on={(v) => upd('swap', { cardTap: v })} dis={!canAll} />
       </Panel>
 
       <Panel title="Service" sub="When a bike is due a service: by distance or by time since the last one, whichever comes first. Riders see this in the app." right={actions('service', canAll)}>

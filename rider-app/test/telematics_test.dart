@@ -277,7 +277,7 @@ void main() {
     await close(t);
   });
 
-  for (final r in ['/bike', '/security', '/security/stolen', '/live', '/trips', '/trips/t1', '/trips/history', '/bike-info', '/service', '/service/book', '/service/check', '/swaps', '/account', '/station/yaba', '/wallet', '/plan', '/emergency', '/emergency/contact']) {
+  for (final r in ['/bike', '/security', '/security/stolen', '/live', '/trips', '/trips/t1', '/trips/history', '/bike-info', '/service', '/service/book', '/service/check', '/service/fault', '/service/centres', '/swap', '/swaps', '/account', '/station/yaba', '/wallet', '/plan', '/emergency', '/emergency/contact']) {
     testWidgets('$r fits a small phone with large text', (t) async {
       await open(t, r, size: const Size(320, 3600), text: 1.4);
       expect(t.takeException(), isNull);

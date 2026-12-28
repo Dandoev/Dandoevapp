@@ -136,6 +136,7 @@ export async function riderSecurity(userId: string, bikeUnitId: string) {
     autoLockMin: autoLockMinutes(d.autoLockMin, s.bike), autoLockChoices: AUTO_LOCK_CHOICES,
     stolenAt: d.lostAt?.toISOString() ?? null,
     position: d.lat != null && d.lng != null ? { lat: d.lat, lng: d.lng, at: (d.fixAt ?? d.lastSeenAt ?? new Date()).toISOString() } : null,
+    cardTap: s.swap.cardTap, // swap cabinets read the cards too
     cards: cards.map((c) => ({ id: c.id, label: c.label, ending: c.number.slice(-4), lastUsedAt: c.lastUsedAt?.toISOString() ?? null })),
     alarms: alarms.filter((a) => a.at >= since).map((a) => ({
       id: a.id, title: ALARM_TITLE[a.code] ?? 'Alarm', at: a.at.toISOString(), falseAlarm: a.falseAlarm,

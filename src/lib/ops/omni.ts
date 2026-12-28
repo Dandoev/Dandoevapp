@@ -73,9 +73,10 @@ export async function handleOmni(msg: OmniMessage): Promise<string[]> {
       out.push(
         omniOut(imei, 'S5', s.bike.sensitivity, 2, s.bike.heartbeatSec, s.bike.statusWhileRidingSec),
         omniOut(imei, 'D1', s.bike.trackingSec),
-        omniOut(imei, 'S4', 0, 0, 0, s.bike.lockButtonEnabled ? 2 : 1, 0, s.bike.speedLimits.low, s.bike.speedLimits.medium, s.bike.speedLimits.high),
+        omniOut(imei, 'S4', 0, 0, 0, 2, 0, s.bike.speedLimits.low, s.bike.speedLimits.medium, s.bike.speedLimits.high),
         omniOut(imei, 'G0'), omniOut(imei, 'I0'), omniOut(imei, 'M0'), omniOut(imei, 'S6'),
         omniOut(imei, 'V1', d.alarmOn ? 2 : 1, 0, 0, 0),
+        omniOut(imei, 'V4', s.bike.lockButtonEnabled ? 1 : 2), // the lock / unlock button on the bike (1.4.8)
       );
       // Protocol 1.4.6: on or off only, the time is the maker's. The first field keeps the speed limits on.
       if (s.bike.autoPowerOff !== 'default') out.push(omniOut(imei, 'V2', 1, s.bike.autoPowerOff === 'on' ? 2 : 1));

@@ -226,15 +226,11 @@ function BikeDrawer({ id, onClose, canControl }: { id: string; onClose: () => vo
               <Field label="Fault code">{d.lastFault ? String(d.lastFault) : 'None'}</Field>
               <Field label="Firmware">{d.firmware}</Field>
               <Field label="SIM ICCID">{d.iccid}</Field>
-              <Field label="Battery pack">{data.battery ? `${data.battery.serial} · ${data.battery.soc ?? '—'}%` : null}</Field>
               {canControl && <button className="btn btn-sm btn-ghost" style={{ marginTop: 6 }} disabled={!!busy} onClick={() => staffAction('detach')}>Remove device (faulty or replacing)</button>}
 
               <SubHead>Security</SubHead>
               <Field label="Alarm sound">{d.alarmOn ? 'On' : 'Off (rider’s choice)'}</Field>
               <Field label="Locks itself when parked">{d.autoLockMin == null ? 'Fleet default' : d.autoLockMin ? `After ${d.autoLockMin} min` : 'Off'}</Field>
-              <Cards cards={data.cards} canControl={canControl} busy={!!busy}
-                add={(number, label) => run('card', () => opsPost(`bikes/${id}/cards`, { number, label }), 'Card added.')}
-                remove={(card) => run('card', () => opsPost(`cards/${card}/remove`), 'Card removed. It no longer opens the bike.')} />
               {data.alarms.map((a) => (
                 <div key={a.id} style={{ display: 'flex', justifyContent: 'space-between', gap: 10, padding: '8px 0', borderBottom: '1px solid var(--gray-100)', fontSize: 14 }}>
                   <span>{ALARMS[a.code] ?? `Alarm ${a.code}`} {a.falseAlarm && <Chip>Rider: it was me</Chip>}</span><span style={{ fontSize: 12, color: 'var(--gray-400)', whiteSpace: 'nowrap' }}>{when(a.at)}</span>
@@ -258,6 +254,13 @@ function BikeDrawer({ id, onClose, canControl }: { id: string; onClose: () => vo
               No IoT device is fitted to this bike, so it can&apos;t be tracked or locked. Use <b>Fit a device</b> with its IMEI.
             </div>
           )}
+
+          <SubHead>Battery and NFC cards</SubHead>
+          <Field label="Battery on this bike">{data.battery ? `${data.battery.serial} · ${data.battery.soc ?? '—'}%` : 'Not on record'}</Field>
+          {canControl && <FitBattery key={data.battery?.serial ?? 'none'} busy={!!busy} fit={(serial) => run('battery', () => opsPost(`bikes/${id}/battery`, { serial }), 'Battery saved.')} />}
+          <Cards cards={data.cards} canControl={canControl} busy={!!busy}
+            add={(number, label) => run('card', () => opsPost(`bikes/${id}/cards`, { number, label }), 'Card added.')}
+            remove={(card) => run('card', () => opsPost(`cards/${card}/remove`), 'Card removed. It no longer works.')} />
 
           <SubHead>Service</SubHead>
           {data.due && <Field label="Next service"><Chip tone={data.due.status === 'due' ? 'bad' : data.due.status === 'soon' ? 'warn' : 'ok'}>{data.due.status === 'due' ? 'Due now' : data.due.status === 'soon' ? 'Soon' : 'Not due'}</Chip> at {data.due.nextKm.toLocaleString('en-NG')} km or {new Date(data.due.nextOn).toLocaleDateString('en-NG', { day: 'numeric', month: 'short' })}</Field>}
@@ -292,6 +295,17 @@ function BikeDrawer({ id, onClose, canControl }: { id: string; onClose: () => vo
   );
 }
 
+/** Swaps keep this up to date; staff set it for a new bike or after changing the battery by hand. */
+function FitBattery({ busy, fit }: { busy: boolean; fit: (serial: string) => Promise<boolean> }) {
+  const [serial, setSerial] = useState('');
+  return (
+    <form style={{ display: 'flex', gap: 8, padding: '10px 0', flexWrap: 'wrap' }} onSubmit={async (e) => { e.preventDefault(); if (await fit(serial)) setSerial(''); }}>
+      <input className="form-input" aria-label="Battery serial" placeholder="Battery serial (BT code)" value={serial} onChange={(e) => setSerial(e.target.value.toUpperCase().replace(/[^0-9A-Z_-]/g, '').slice(0, 64))} style={{ height: 34, flex: '1 1 220px' }} />
+      <button className="btn btn-sm btn-outline" disabled={busy || serial.length < 4}>Set battery</button>
+    </form>
+  );
+}
+
 function Cards({ cards, canControl, busy, add, remove }: { cards: Detail['cards']; canControl: boolean; busy: boolean; add: (number: string, label: string) => Promise<boolean>; remove: (id: string) => void }) {
   const [number, setNumber] = useState('');
   const [label, setLabel] = useState('');
@@ -310,7 +324,7 @@ function Cards({ cards, canControl, busy, add, remove }: { cards: Detail['cards'
           <button className="btn btn-sm btn-outline" disabled={busy || number.length < 8}>Add card</button>
         </form>
       )}
-      {canControl && <p style={{ fontSize: 12, color: 'var(--gray-500)' }}>Cards only work on bikes whose device has a card reader.</p>}
+      {canControl && <p style={{ fontSize: 12, color: 'var(--gray-500)' }}>The same card unlocks this bike (if its device has a card reader) and starts a swap on cabinets with one. To read a new card’s number, tap it on a cabinet and look in Incidents.</p>}
     </>
   );
 }

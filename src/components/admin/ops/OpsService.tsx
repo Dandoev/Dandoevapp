@@ -1,9 +1,11 @@
 'use client';
-// Admin → Operations → Service: riders' service requests. Book a time, record what was done
+// Admin → Operations → Service: riders' service requests, fault reports and service centres. Book a time, record what was done
 // and what it cost (the rider sees both), or add work done before.
 import { useState } from 'react';
 import type { FormEvent, ReactNode } from 'react';
 import { Plus } from 'lucide-react';
+import OpsCentres from './OpsCentres';
+import OpsFaults from './OpsFaults';
 import { Chip, Drawer, Empty, ErrorLine, Field, Filters, naira, opsPost, Panel, rowHover, SubHead, td, th, useOps, useReasonPrompt, useToast, when } from './shared';
 
 type Service = {
@@ -20,7 +22,19 @@ const FILTERS = [{ id: 'open', label: 'Open' }, { id: 'requested', label: 'Asked
 type F = (typeof FILTERS)[number]['id'];
 const day = (d: string | null) => (d ? new Date(d).toLocaleDateString('en-NG', { timeZone: 'Africa/Lagos', weekday: 'short', day: 'numeric', month: 'short' }) : '—');
 
+const PARTS = [{ id: 'services', label: 'Service requests' }, { id: 'faults', label: 'Fault reports' }, { id: 'centres', label: 'Service centres' }] as const;
+
 export default function OpsService({ canControl }: { canControl: boolean }) {
+  const [part, setPart] = useState<(typeof PARTS)[number]['id']>('services');
+  return (
+    <div className="animate-fade-in">
+      <div style={{ marginBottom: 14 }}><Filters value={part} onChange={setPart} options={[...PARTS]} /></div>
+      {part === 'services' ? <Requests canControl={canControl} /> : part === 'faults' ? <OpsFaults canControl={canControl} /> : <OpsCentres canControl={canControl} />}
+    </div>
+  );
+}
+
+function Requests({ canControl }: { canControl: boolean }) {
   const [filter, setFilter] = useState<F>('open');
   const [open, setOpen] = useState<Service | null>(null);
   const [adding, setAdding] = useState(false);
@@ -31,7 +45,7 @@ export default function OpsService({ canControl }: { canControl: boolean }) {
   const finish = (text: string) => { setOpen(null); setAdding(false); toast.show(text); void list.reload(true); };
 
   return (
-    <div className="animate-fade-in">
+    <div>
       <ErrorLine text={list.error} />
       <Panel pad={false} title={<Filters value={filter} onChange={setFilter} options={FILTERS.map((f) => ({ ...f, count: count(f.id) }))} />}
         right={canControl && <button className="btn btn-sm btn-primary" onClick={() => setAdding(true)}><Plus size={15} /> Add past service</button>}>

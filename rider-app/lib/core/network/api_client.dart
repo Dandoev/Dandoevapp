@@ -58,6 +58,14 @@ class ApiClient {
         options: Options(headers: {'Idempotency-Key': idempotencyKey ?? newIdempotencyKey()}),
       ));
 
+  /// Sends one file as a form. [open] is read again on every try. No name is sent: it can say things about the rider.
+  Future<Map<String, dynamic>> upload(String path, Stream<List<int>> Function() open, int length, {void Function(double done)? onProgress}) => _send(() => dio.post<Map<String, dynamic>>(
+        path,
+        data: FormData.fromMap({'file': MultipartFile.fromStream(open, length, filename: 'file')}),
+        options: Options(sendTimeout: const Duration(minutes: 10), receiveTimeout: const Duration(minutes: 2)), // a video on a slow network
+        onSendProgress: (sent, total) => onProgress?.call(total <= 0 ? 0 : sent / total),
+      ));
+
   Future<Map<String, dynamic>> delete(String path) => _send(() => dio.delete<Map<String, dynamic>>(path));
 
   Future<Map<String, dynamic>> _send(Future<Response<Map<String, dynamic>>> Function() call) async {

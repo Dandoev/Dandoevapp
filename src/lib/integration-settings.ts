@@ -128,6 +128,16 @@ export const INTEGRATIONS: IntegrationDef[] = [
     ],
   },
   {
+    provider: 'Yunku swap cabinets',
+    purpose: 'Battery swap cabinets: stations, door control, swaps from the Riders app and from NFC cards tapped on a cabinet',
+    keys: [
+      { key: 'YUNKU_APP_ID', label: 'App ID', secret: false, pattern: /^\d{4,20}$/ },
+      { key: 'YUNKU_APP_KEY', label: 'App key', secret: true, pattern: /^\S{16,}$/, description: 'From Yunku with the app ID. Changing it also changes the card-tap address in Operations → Stations: send Yunku the new one.' },
+      { key: 'YUNKU_PUBLIC_KEY', label: 'Callback public key (RSA)', secret: false, pattern: /^[A-Za-z0-9+/=\s-]{200,}$/, description: 'Ask Yunku for it. Once saved, updates from Yunku without a valid signature are refused. Until then, each result is checked with Yunku before it is used.' },
+      { key: 'YUNKU_BASE_URL', label: 'API address', secret: false, pattern: /^https:\/\/\S+$/, description: 'Only if Yunku gives you a different one. Defaults to https://ebikeleaseapi.gzyunku.net/ebike-lease-api.' },
+    ],
+  },
+  {
     provider: 'IPinfo',
     purpose: 'Approximate location of sign-ins',
     keys: [{ key: 'IPINFO_TOKEN', label: 'Access token', secret: true }],

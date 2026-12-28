@@ -16,6 +16,7 @@ import '../../plan/data/plan_models.dart';
 import '../../plan/presentation/plan_screen.dart' show planDay;
 import '../../profile/presentation/rider_avatar.dart';
 import '../../security/presentation/find_bike_sheet.dart';
+import '../../service/presentation/repair_buttons.dart';
 import '../../trips/data/trip_models.dart';
 import '../../trips/data/trip_providers.dart';
 import '../../wallet/data/wallet_api.dart';
@@ -120,11 +121,13 @@ class _Body extends ConsumerWidget {
             order: 2,
             child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
               _Action(Icons.location_searching_rounded, 'Find bike', () => showFindBike(context)),
-              _Action(Icons.bolt_rounded, 'Swap battery', () => b.nearestStation == null ? context.go('/map') : context.push('/station/${b.nearestStation!.id}')),
+              _Action(Icons.bolt_rounded, 'Swap battery', () => context.push('/swap')),
               _Action(Icons.shield_outlined, 'Security', () => context.push('/security')),
               _Action(Icons.report_outlined, 'Report hazard', () => context.push('/report')),
             ]),
           ),
+          const SizedBox(height: 16),
+          const Enter(order: 3, child: RepairButtons()),
           const SizedBox(height: 16),
           const Enter(order: 3, child: _MoneyCard()),
           if (week != null && days.isNotEmpty) ...[

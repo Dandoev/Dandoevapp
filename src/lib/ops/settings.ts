@@ -24,7 +24,8 @@ export interface OpsSettings {
   };
   lock: { stoppedForSec: number; expiresAfterMin: number };
   road: { rules: Record<string, { radiusM: number; hours: number }>; reportsPerHour: number };
-  swap: { stepTimeoutSec: number };
+  /** cardTap: the cabinets have a card reader, so the app tells riders they can tap their card. */
+  swap: { stepTimeoutSec: number; cardTap: boolean };
   /** A service is due every so many km or days, whichever is first. Riders are only reminded if `remind` is on. */
   service: { intervalKm: number; intervalDays: number; remindBeforeKm: number; remind: boolean; place: string };
 }
@@ -55,7 +56,7 @@ export const DEFAULT_OPS_SETTINGS: OpsSettings = {
     },
     reportsPerHour: 5,
   },
-  swap: { stepTimeoutSec: 180 },
+  swap: { stepTimeoutSec: 180, cardTap: false },
   service: { intervalKm: 1000, intervalDays: 90, remindBeforeKm: 100, remind: false, place: '' },
 };
 

@@ -144,6 +144,8 @@ export async function performAccountDeletion(
     select: { profileScreenshotPath: true, activityScreenshotPath: true, recordingPath: true },
   });
 
+  const faults = await prisma.opsFault.findMany({ where: { userId }, select: { files: true } });
+
   // Keep a minimal label so staff can tell deleted accounts apart (Account Deletions → Deleted accounts):
   // first name, last initial and the last 4 digits of the phone. Nothing else is kept.
   const before = await prisma.user.findUnique({ where: { id: userId }, select: { firstName: true, lastName: true, phone: true, email: true, createdAt: true } });
@@ -169,6 +171,7 @@ export async function performAccountDeletion(
     await tx.opsRiderAlert.deleteMany({ where: { userId } });
     await tx.opsRiderSafety.deleteMany({ where: { userId } }); // someone else's name and number
     await tx.opsEmergency.deleteMany({ where: { userId } });
+    await tx.opsFault.deleteMany({ where: { userId } }); // their words, photos and videos
     await tx.idempotencyKey.deleteMany({ where: { userId } });
     await tx.kycDocument.deleteMany({ where: { userId, loanId: null } });
     await tx.guarantor.updateMany({ where: { userId }, data: { userId: null } });
@@ -234,6 +237,7 @@ export async function performAccountDeletion(
     ...removableDocs.map((d) => d.fileUrl),
     ...riderEvidence.flatMap((r) => [r.profileScreenshotPath, r.activityScreenshotPath, r.recordingPath]),
     photo?.profileImageUrl,
+    ...faults.flatMap((f) => f.files),
   ]);
   log.info({ docsRemoved: removableDocs.length, filesRemoved }, 'Personal data erased');
 

@@ -6,9 +6,11 @@ import 'package:dio/dio.dart';
 ///   POST /api/rider/auth/start    { chassis } | { phone }   → { requestId, maskedPhone }
 ///   POST /api/rider/auth/verify   { requestId, code }       → { token, bike }
 ///   GET  /api/rider/bike                                    → bike status
-///   GET  /api/rider/stations                                → { stations: [...] }
+///   GET  /api/rider/stations                                → { stations: [...], yourChargePercent, yourPrice, prices }
 ///   GET  /api/rider/stations/:id                            → station + prices
-///   POST /api/rider/swaps         { stationId, doorCode }   → swap
+///   GET  /api/rider/stations/by-code?code=                  → the station with this code on its cabinet
+///   POST /api/rider/swaps         { stationId?, doorCode? } → swap (doorCode: the code scanned on the cabinet)
+///   GET  /api/rider/swaps/active                            → { swap } (under way, or null)
 ///   GET  /api/rider/swaps/:id                               → swap (status moves on as the cabinet reports)
 ///   GET  /api/rider/swaps                                   → { swaps: [...] }
 ///   GET  /api/rider/trips?before=                           → { days, trips: [...], more }
@@ -28,6 +30,9 @@ import 'package:dio/dio.dart';
 ///   GET  /api/rider/service                                 → due, condition, booking, history
 ///   POST /api/rider/service/book  { type, preferredOn, note } · /check { items } → service
 ///   DELETE /api/rider/service/book                          → service
+///   GET  /api/rider/faults                                  → { faults: [{ id, title, status, reply, at, updatedAt }] }
+///   POST /api/rider/faults { area, part, note, canRide } (Idempotency-Key) → fault · /faults/:id/files (multipart "file") → fault
+///   GET  /api/rider/service-centres                         → { centres: [{ id, name, address, phone, lat, lng, open, hours, distanceKm }] }
 ///   GET  /api/rider/alerts                                  → { alerts: [...] }
 ///   POST /api/rider/hazards       { type, lat, lng, note }  → { id, status: "in_review" }
 ///   POST /api/rider/push-token     { token, platform: fcm | apns | apns-sandbox } → { ok }
@@ -46,6 +51,10 @@ import 'package:dio/dio.dart';
 ///   GET  /api/support-contact     (public, no sign-in)      → { success, data: { phone, whatsapp, email, hours } }
 class MockBackend extends Interceptor {
   final _swapsStartedAt = <String, DateTime>{};
+  String? _activeSwap;
+
+  /// Moves the sample swap on by this much, to show a later step (tests and screenshots).
+  static Duration debugSwapAge = Duration.zero;
   DateTime? _deletionRequestedAt;
   num _walletBalance = 12500;
   bool _locked = false, _alarmOn = true, _alarmMine = false;
@@ -58,6 +67,10 @@ class MockBackend extends Interceptor {
   Map<String, dynamic>? _emergency;
   bool _tellOnFall = true;
   Map<String, dynamic>? _booking;
+  final _faults = <String, Map<String, dynamic>>{}; // by idempotency key
+
+  /// Test-only: how many of the next fault files fail to send.
+  static int debugFaultFileFails = 0;
   Map<String, dynamic>? _check;
 
   Map<String, dynamic>? _deletion(DateTime now) => _deletionRequestedAt == null
@@ -96,7 +109,11 @@ class MockBackend extends Interceptor {
     }
     if (p == '/api/rider/auth/sign-out') return h.resolve(ok({'ok': true}));
     if (p == '/api/rider/bike') return h.resolve(ok(_bike(now)));
-    if (p == '/api/rider/stations') return h.resolve(ok({'stations': [_yaba(now), _surulere(now), _ebuteMetta(now)]}));
+    if (p == '/api/rider/stations') return h.resolve(ok({'stations': [_yaba(now), _surulere(now), _ebuteMetta(now)], 'yourChargePercent': 17, 'yourPrice': 2000, 'prices': _prices}));
+    if (p == '/api/rider/stations/by-code') {
+      if (!'${o.queryParameters['code']}'.toUpperCase().contains('YK')) return fail(404, "That isn't a DandoEv cabinet code. Scan the code on the cabinet.", 'bad_code');
+      return h.resolve(ok({..._yaba(now), 'yourChargePercent': 17, 'yourPrice': 2000, 'prices': _prices}));
+    }
     if (p.startsWith('/api/rider/stations/')) {
       final s = {'yaba': _yaba(now), 'surulere': _surulere(now)}[p.split('/').last] ?? _yaba(now);
       return h.resolve(ok({...s, 'yourChargePercent': 17, 'yourPrice': 2000, 'prices': _prices}));
@@ -104,6 +121,7 @@ class MockBackend extends Interceptor {
     if (p == '/api/rider/swaps' && o.method == 'POST') {
       final id = 'SWP-261216-${(now.millisecondsSinceEpoch % 10000).toString().padLeft(4, '0')}';
       _swapsStartedAt[id] = now;
+      _activeSwap = id;
       return h.resolve(ok(_swap(id, now)));
     }
     if (p == '/api/rider/swaps') {
@@ -111,6 +129,10 @@ class MockBackend extends Interceptor {
         for (final (i, (st, back, price)) in [('Yaba station', 14, 2000), ('Surulere station', 18, 2000), ('Yaba station', 34, 0)].indexed)
           {'id': 's$i', 'number': 'SWP-2612${20 - i * 2}-004$i', 'stationName': st, 'at': now.subtract(Duration(days: 1 + i * 2)).toIso8601String(), 'returnedChargePercent': back, 'newChargePercent': 98, 'charged': price, 'owed': 0},
       ]}));
+    }
+    if (p == '/api/rider/swaps/active') {
+      final s = _activeSwap == null ? null : _swap(_activeSwap!, now);
+      return h.resolve(ok({'swap': s == null || s['status'] == 'complete' ? null : s}));
     }
     if (p.startsWith('/api/rider/swaps/')) {
       final id = p.split('/').last;
@@ -168,6 +190,24 @@ class MockBackend extends Interceptor {
       if (p.endsWith('/stolen')) _stolenAt = now;
       if (p.endsWith('/dismiss')) _alarmMine = true;
       return h.resolve(ok(_security(now)));
+    }
+    if (p == '/api/rider/service-centres') {
+      return h.resolve(ok({'centres': [
+        {'id': 'c1', 'name': 'DandoEv Service, Yaba', 'address': '14 Commercial Avenue, Sabo, Yaba', 'phone': '+2348030000010', 'lat': 6.5082, 'lng': 3.3770, 'open': true, 'hours': 'Mon–Sat, 08:00 – 18:00', 'distanceKm': 0.9},
+        {'id': 'c2', 'name': 'DandoEv Service, Ikeja', 'address': '3 Allen Avenue, Ikeja', 'phone': null, 'lat': 6.6018, 'lng': 3.3515, 'open': false, 'hours': 'Mon–Fri, 09:00 – 17:00', 'distanceKm': 10.4},
+      ]}));
+    }
+    if (p == '/api/rider/faults' && o.method == 'POST') {
+      final title = {'brakes': 'Brakes', 'chain': 'Chain', 'motor': 'Motor'}[body['part']] ?? 'Fault';
+      return h.resolve(ok(_faults.putIfAbsent(o.headers['Idempotency-Key'] as String, () => {'id': 'f${_faults.length}', 'title': title, 'status': 'sent', 'reply': null, 'at': now.toIso8601String(), 'updatedAt': now.toIso8601String()})));
+    }
+    if (p == '/api/rider/faults') return h.resolve(ok({'faults': _faults.values.toList().reversed.toList()}));
+    if (p.startsWith('/api/rider/faults/')) {
+      if (debugFaultFileFails > 0) {
+        debugFaultFileFails--;
+        return fail(500, 'We couldn’t save that file. Please try again.', 'error');
+      }
+      return h.resolve(ok(_faults.values.firstWhere((f) => p.contains('/${f['id']}/'))));
     }
     if (p.startsWith('/api/rider/service')) {
       if (p.endsWith('/check')) _check = {'at': now.toIso8601String(), 'items': body['items'], 'note': null};
@@ -286,6 +326,7 @@ class MockBackend extends Interceptor {
         'hasDevice': true, 'connection': 'live', 'lastSeenAt': now.toIso8601String(),
         'locked': _locked, 'lockedBy': _locked ? 'rider' : null, 'lockBlock': _block, 'pending': null,
         'alarmOn': _alarmOn, 'autoLockMin': _autoLock, 'autoLockChoices': [0, 5, 10, 15, 30], 'stolenAt': _stolenAt?.toIso8601String(),
+        'cardTap': true,
         'cards': [{'id': 'n1', 'label': 'Blue card', 'ending': '3C4D', 'lastUsedAt': now.subtract(const Duration(days: 1)).toIso8601String()}],
         'alarms': [
           {'id': 'al1', 'title': 'Moved while locked', 'at': now.subtract(const Duration(hours: 6)).toIso8601String(), 'falseAlarm': _alarmMine, 'canDismiss': !_alarmMine},
@@ -356,7 +397,7 @@ class MockBackend extends Interceptor {
   Map<String, dynamic> _yaba(DateTime now) => {
         'id': 'yaba', 'name': 'Yaba station', 'address': 'Herbert Macaulay Way, beside the bus stop',
         'lat': 6.5099, 'lng': 3.3754, 'distanceKm': 1.2, 'open': true, 'hours': '06:00 – 22:00', 'openUntil': '22:00',
-        'ready': 7, 'doors': 12, 'updatedAt': now.subtract(const Duration(minutes: 1)).toIso8601String(),
+        'ready': 7, 'doors': 12, 'cardTap': true, 'updatedAt': now.subtract(const Duration(minutes: 1)).toIso8601String(),
         'doorStates': ['ready', 'ready', 'charging', 'ready', 'empty', 'ready', 'charging', 'ready', 'out', 'ready', 'charging', 'ready'],
       };
 
@@ -376,7 +417,7 @@ class MockBackend extends Interceptor {
 
   /// Moves through the cabinet steps on a timer, standing in for real cabinet events.
   Map<String, dynamic> _swap(String id, DateTime now) {
-    final s = now.difference(_swapsStartedAt[id] ?? now).inSeconds;
+    final s = (now.difference(_swapsStartedAt[id] ?? now) + debugSwapAge).inSeconds;
     final status = s < 2
         ? 'checking_door'
         : s < 10
@@ -388,7 +429,10 @@ class MockBackend extends Interceptor {
                     : 'complete';
     return {
       'id': id,
+      'stationId': 'yaba',
       'stationName': 'Yaba station',
+      'startedAt': (_swapsStartedAt[id] ?? now).toIso8601String(),
+      'via': 'app', // app | card
       'status': status, // checking_door | return_door_open | checking_battery | collect_door_open | complete | failed
       'returnDoor': 5,
       'collectDoor': 9,
@@ -399,6 +443,7 @@ class MockBackend extends Interceptor {
           'returnedChargePercent': 17,
           'newChargePercent': 98,
           'charged': 2000,
+          'owed': 0,
           'completedAt': now.toIso8601String(),
         },
     };

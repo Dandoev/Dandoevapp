@@ -32,7 +32,6 @@ class SwapHistoryScreen extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final c = context.colors;
     final swaps = ref.watch(pastSwapsProvider);
     return Scaffold(
       appBar: AppBar(title: const Text('Battery swaps')),
@@ -43,30 +42,44 @@ class SwapHistoryScreen extends ConsumerWidget {
               padding: EdgeInsets.zero,
               child: Column(children: [
                 for (final (i, s) in value.indexed)
-                  Container(
-                    padding: const EdgeInsets.all(16),
-                    decoration: BoxDecoration(border: i == 0 ? null : Border(top: BorderSide(color: c.lineSoft))),
-                    child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                      Expanded(
-                        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                          Text(s.station, style: AppText.row.copyWith(fontWeight: FontWeight.w600)),
-                          Text('${Fmt.dayTime(s.at)} · ${s.returned ?? '—'}% to ${s.collected ?? '—'}%', style: AppText.caption.copyWith(color: c.caption)),
-                          Text('Receipt ${s.number}', style: AppText.caption.copyWith(color: c.caption)),
-                        ]),
-                      ),
-                      const SizedBox(width: 12),
-                      Column(crossAxisAlignment: CrossAxisAlignment.end, children: [
-                        Text(s.owed > 0 ? Fmt.naira(s.owed) : s.charged > 0 ? Fmt.naira(s.charged) : 'Free', style: AppText.row.copyWith(fontWeight: FontWeight.w600)),
-                        if (s.owed > 0) Text('Not paid', style: AppText.caption.copyWith(fontWeight: FontWeight.w600, color: c.crit)),
-                      ]),
-                    ]),
-                  ),
+                  PastSwapRow(s, first: i == 0),
               ]),
             ),
           ]),
         AsyncError(:final error) => StateMessage(title: "Couldn't load your swaps", body: '$error', onRetry: () => ref.invalidate(pastSwapsProvider)),
         _ => const Center(child: CircularProgressIndicator()),
       },
+    );
+  }
+}
+
+/// One past swap: where and when, the charge out and in, and what it cost.
+class PastSwapRow extends StatelessWidget {
+  const PastSwapRow(this.s, {super.key, this.first = false, this.receipt = true});
+  final PastSwap s;
+  final bool first, receipt;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.colors;
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 14),
+      decoration: BoxDecoration(border: first ? null : Border(top: BorderSide(color: c.lineSoft))),
+      child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Expanded(
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Text(s.station, style: AppText.row.copyWith(fontWeight: FontWeight.w600)),
+            const SizedBox(height: 2),
+            Text('${Fmt.dayTime(s.at)} · ${s.returned ?? '—'}% to ${s.collected ?? '—'}%', style: AppText.caption.copyWith(color: c.caption)),
+            if (receipt) Text('Receipt ${s.number}', style: AppText.caption.copyWith(color: c.caption)),
+          ]),
+        ),
+        const SizedBox(width: 12),
+        Column(crossAxisAlignment: CrossAxisAlignment.end, children: [
+          Text(s.owed > 0 ? Fmt.naira(s.owed) : s.charged > 0 ? Fmt.naira(s.charged) : 'Free', style: AppText.row.copyWith(fontWeight: FontWeight.w600)),
+          if (s.owed > 0) Text('Not paid', style: AppText.caption.copyWith(fontWeight: FontWeight.w600, color: c.crit)),
+        ]),
+      ]),
     );
   }
 }

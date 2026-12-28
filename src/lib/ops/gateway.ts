@@ -14,6 +14,7 @@ import logger from '../logger';
 import { handleOmni, omniDisconnected, parseOmniLine, pendingOmniLines } from './omni';
 import { expireTowerCommands, handleTower, JsonStream, pendingTowerCommands, towerDisconnected } from './tower';
 import { sweepSwaps } from './swap-engine';
+import { syncYunku } from './yunku-cabinets';
 import { sweepTrips } from './trips';
 import { sweepAutoLock } from './rider-control';
 import { sweepFalls } from './emergency';
@@ -143,6 +144,7 @@ async function tick() {
     }
     await expireTowerCommands();
     await sweepSwaps();
+    void syncYunku(); // once a minute; its own pace, so a slow answer holds nothing up
     await sweepBikes();
     // Anything silent for 10 min is offline, whatever the socket says.
     const cutoff = new Date(Date.now() - 10 * 60_000);
@@ -163,9 +165,9 @@ export function startGateway() {
   setInterval(tick, 2000).unref();
 }
 
-/** Without the gateway (e.g. local dev), still keep simulated swaps and timeouts moving. */
+/** Without the gateway (e.g. local dev), still keep simulated swaps, Yunku cabinets and timeouts moving. */
 export function startSweepOnly() {
   if (g.__dandoGateway) return;
   g.__dandoGateway = true;
-  setInterval(() => { sweepSwaps().catch(() => {}); }, 3000).unref();
+  setInterval(() => { sweepSwaps().catch(() => {}); void syncYunku(); }, 3000).unref();
 }

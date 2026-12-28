@@ -1,14 +1,14 @@
 'use client';
-// Admin → Operations → Stations: cabinets, their doors, door control, adding a cabinet
+// Admin → Operations → Stations: cabinets, their doors, door control, the Yunku link, adding a cabinet
 // (or a test cabinet driven by the built-in simulator).
 import { useState } from 'react';
 import type { ChangeEvent } from 'react';
-import { Plus } from 'lucide-react';
+import { Copy, Plus, RefreshCw } from 'lucide-react';
 import { ago, Chip, Drawer, Empty, ErrorLine, Field, opsPost, Panel, SubHead, SWAP_STATUS, useOps, useReasonPrompt, useToast, when } from './shared';
 
 type Door = { id: string; number: number; state: number; batterySerial: string | null; open: boolean; outOfService: boolean; updatedAt: string };
 type Cabinet = {
-  id: string; code: string; name: string; address: string; lat: number; lng: number; openFrom: string; openTo: string; doors: number;
+  id: string; code: string; provider: string; name: string; address: string; lat: number; lng: number; openFrom: string; openTo: string; doors: number;
   online: boolean; lastSeenAt: string | null; status: number | null; maintenance: boolean; simulated: boolean; hours: string; openNow?: boolean;
   softVersion: string | null; hardVersion: string | null; doorList: Door[];
 };
@@ -48,9 +48,10 @@ export default function OpsStations({ canControl }: { canControl: boolean }) {
       <div style={{ display: 'flex', justifyContent: 'flex-end', marginBottom: 12 }}>
         {canControl && <button className="btn btn-sm btn-primary" onClick={() => setEdit('new')}><Plus size={15} /> Add station</button>}
       </div>
+      <YunkuPanel canControl={canControl} onSynced={() => void list.reload(true)} />
       {!list.data && !list.error && <Panel><Empty title="Loading stations…" /></Panel>}
       {list.data && list.data.length === 0 && (
-        <Panel><Empty title="No stations yet" body="Add the cabinet with the device ID it reports (devId). Tick 'test cabinet' to try swaps end to end without hardware." /></Panel>
+        <Panel><Empty title="No stations yet" body="Yunku cabinets appear here by themselves. For others, add the cabinet with the device ID it reports (devId). Tick 'test cabinet' to try swaps end to end without hardware." /></Panel>
       )}
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(320px, 1fr))', gap: 16 }}>
         {list.data?.map((c) => {
@@ -85,6 +86,71 @@ export default function OpsStations({ canControl }: { canControl: boolean }) {
   );
 }
 
+type Yunku = { connected: false } | { connected: true; lastSyncAt: string | null; error: string | null; cabinets: number; signed: boolean; cardTapUrl: string; publicAddress: boolean };
+
+/** The link to Yunku: is it working, the card-tap address they need, and registering batteries. */
+function YunkuPanel({ canControl, onSynced }: { canControl: boolean; onSynced: () => void }) {
+  const { data, reload } = useOps<Yunku>('yunku', 60_000);
+  const [form, setForm] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const toast = useToast();
+  if (!data) return null;
+  if (!data.connected) {
+    return <p style={{ fontSize: 13, color: 'var(--gray-500)', marginBottom: 14 }}>Yunku cabinets aren&apos;t connected. Save the app ID and key in Integrations → Yunku swap cabinets.</p>;
+  }
+  async function act(body: Record<string, unknown>, done: (r: { registered?: number; refused?: string[] }) => string) {
+    setBusy(true);
+    try { const r = await opsPost<{ registered?: number; refused?: string[] }>('yunku', body); toast.show(done(r), !r.refused?.length); await reload(true); onSynced(); return true; }
+    catch (e) { toast.show((e as Error).message, false); return false; }
+    finally { setBusy(false); }
+  }
+  return (
+    <Panel title="Yunku swap cabinets"
+      sub={data.error ? `Last check failed. ${data.error}` : data.lastSyncAt ? `${data.cabinets} ${data.cabinets === 1 ? 'cabinet' : 'cabinets'} on the account · checked ${ago(data.lastSyncAt)}` : 'Not checked yet'}
+      right={<div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
+        <Chip tone={data.error ? 'bad' : data.lastSyncAt ? 'ok' : 'muted'} dot>{data.error ? 'Problem' : data.lastSyncAt ? 'Connected' : 'Waiting'}</Chip>
+        {canControl && <button className="btn btn-sm btn-outline" disabled={busy} onClick={() => act({ action: 'sync' }, () => 'Up to date.')}><RefreshCw size={14} /> Check now</button>}
+      </div>}>
+      <Field label="Card-tap address for Yunku">
+        <span style={{ display: 'inline-flex', gap: 8, alignItems: 'center', maxWidth: '100%' }}>
+          <code style={{ fontSize: 12, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', maxWidth: 300 }}>{data.cardTapUrl}</code>
+          <button className="btn btn-sm btn-ghost" onClick={() => navigator.clipboard.writeText(data.cardTapUrl).then(() => toast.show('Copied. Send it to Yunku.'), () => toast.show('Copy it by hand.', false))}><Copy size={14} /> Copy</button>
+        </span>
+      </Field>
+      <Field label="Signed updates">{data.signed ? <Chip tone="ok">Checked</Chip> : 'Yunku’s public key isn’t saved; results are confirmed with Yunku instead'}</Field>
+      {!data.publicAddress && <p style={{ fontSize: 13, color: 'var(--warning)' }}>This server has no public https address set, so Yunku can&apos;t send updates to it.</p>}
+      {canControl && <button className="btn btn-sm btn-ghost" style={{ marginTop: 6 }} onClick={() => setForm(!form)}>{form ? 'Close' : 'Register batteries'}</button>}
+      {form && <RegisterBatteries busy={busy} act={act} />}
+      {toast.node}
+    </Panel>
+  );
+}
+
+function RegisterBatteries({ busy, act }: { busy: boolean; act: (body: Record<string, unknown>, done: (r: { registered?: number; refused?: string[] }) => string) => Promise<boolean> }) {
+  const [serials, setSerials] = useState('');
+  const [typeId, setTypeId] = useState('');
+  const [type, setType] = useState({ name: '', capacityAh: '', volts: '' });
+  const small = { height: 34 } as const;
+  return (
+    <div style={{ marginTop: 10, display: 'grid', gap: 12 }}>
+      <p style={{ fontSize: 13, color: 'var(--gray-600)' }}>A cabinet locks its door on a battery Yunku doesn&apos;t know, so register each one first.</p>
+      <form style={{ display: 'grid', gap: 8 }} onSubmit={async (e) => { e.preventDefault(); if (await act({ action: 'register', serials, typeId }, (r) => r.refused?.length ? `${r.registered} registered. Yunku refused: ${r.refused.join(', ')}` : `${r.registered} registered.`)) setSerials(''); }}>
+        <textarea className="form-input" rows={3} aria-label="Battery serials" placeholder="Battery serials (BT codes), one per line" value={serials} onChange={(e) => setSerials(e.target.value)} />
+        <div style={{ display: 'flex', gap: 8 }}>
+          <input className="form-input" aria-label="Battery type ID" placeholder="Battery type ID in Yunku" inputMode="numeric" value={typeId} onChange={(e) => setTypeId(e.target.value.replace(/\D/g, ''))} style={{ ...small, maxWidth: 220 }} />
+          <button className="btn btn-sm btn-primary" disabled={busy || !serials.trim() || !typeId}>Register</button>
+        </div>
+      </form>
+      <form style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }} onSubmit={async (e) => { e.preventDefault(); if (await act({ action: 'add_type', ...type }, () => 'Type added. Its ID is in the Yunku console.')) setType({ name: '', capacityAh: '', volts: '' }); }}>
+        <input className="form-input" aria-label="New type name" placeholder="New battery type" value={type.name} onChange={(e) => setType({ ...type, name: e.target.value })} style={{ ...small, flex: '1 1 160px' }} />
+        <input className="form-input" aria-label="Capacity in Ah" placeholder="Ah" inputMode="numeric" value={type.capacityAh} onChange={(e) => setType({ ...type, capacityAh: e.target.value.replace(/\D/g, '') })} style={{ ...small, width: 80 }} />
+        <input className="form-input" aria-label="Volts" placeholder="Volts" inputMode="numeric" value={type.volts} onChange={(e) => setType({ ...type, volts: e.target.value.replace(/\D/g, '') })} style={{ ...small, width: 80 }} />
+        <button className="btn btn-sm btn-outline" disabled={busy || !type.name || !type.capacityAh || !type.volts}>Add type</button>
+      </form>
+    </div>
+  );
+}
+
 function MiniGrid({ doors }: { doors: Door[] }) {
   return (
     <div style={{ display: 'grid', gridTemplateColumns: `repeat(${Math.min(12, Math.max(6, Math.ceil(doors.length / 2)))}, 1fr)`, gap: 3, marginTop: 12 }}>
@@ -110,7 +176,7 @@ function CabinetDrawer({ id, canControl, onClose, onEdit }: { id: string; canCon
     const title = action === 'open' ? `Open door ${door}?` : action === 'out_of_service' ? `Take door ${door} out of service?` : `Put door ${door} back in service?`;
     const r = await reason.ask(title, { body: action === 'open' ? 'Only open a door with a technician at the cabinet. A battery inside can be taken.' : undefined, danger: action === 'open', confirm: action === 'open' ? 'Open door' : 'Confirm' });
     if (!r) return;
-    try { await opsPost(`cabinets/${id}/doors/${door}`, { action, reason: r }); toast.show(action === 'open' ? 'Open command queued.' : 'Saved.'); await reload(true); }
+    try { await opsPost(`cabinets/${id}/doors/${door}`, { action, reason: r }); toast.show(action === 'open' ? (c?.provider === 'yunku' ? 'The cabinet is opening the door.' : 'Open command queued.') : 'Saved.'); await reload(true); }
     catch (e) { toast.show((e as Error).message, false); }
   }
 
@@ -124,10 +190,14 @@ function CabinetDrawer({ id, canControl, onClose, onEdit }: { id: string; canCon
             <Chip tone={c.online ? 'ok' : 'bad'} dot>{c.online ? `Online · ${ago(c.lastSeenAt)}` : `Offline since ${ago(c.lastSeenAt)}`}</Chip>
             {c.status != null && <Chip tone={c.status === 5 ? 'bad' : 'muted'}>{CAB_STATE[c.status] ?? `State ${c.status}`}</Chip>}
             {c.simulated && <Chip tone="info">Test cabinet (simulated)</Chip>}
+            {c.provider === 'yunku' && <Chip>Yunku</Chip>}
             {c.maintenance && <Chip tone="warn">Maintenance: no swaps</Chip>}
             {canControl && <button className="btn btn-sm btn-ghost" style={{ marginLeft: 'auto' }} onClick={() => onEdit(c)}>Edit station</button>}
           </div>
 
+          {c.provider === 'yunku' && c.maintenance && canControl && (
+            <p style={{ fontSize: 13, color: 'var(--gray-600)', marginTop: 10 }}>Riders can&apos;t see this station yet. Check its name, address, location and hours in Edit station, then untick Maintenance.</p>
+          )}
           <SubHead right={<span style={{ fontSize: 12, color: 'var(--gray-500)' }}>Select a door</span>}>Doors</SubHead>
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: 8 }}>
             {c.doorList.map((d) => {

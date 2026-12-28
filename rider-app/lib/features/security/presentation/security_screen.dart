@@ -75,7 +75,7 @@ class _Body extends ConsumerWidget {
       InfoCard(
         padding: EdgeInsets.zero,
         child: s.cards.isEmpty
-            ? const IconRow(icon: Icons.credit_card_rounded, title: 'No cards yet', subtitle: 'If your bike has a card reader, DandoEv can give you a card that unlocks it.')
+            ? IconRow(icon: Icons.credit_card_rounded, title: 'No cards yet', subtitle: s.cardTap ? 'DandoEv can give you a card that starts a battery swap, and unlocks your bike if it has a card reader.' : 'If your bike has a card reader, DandoEv can give you a card that unlocks it.')
             : Column(children: [
                 for (final (i, card) in s.cards.indexed)
                   IconRow(
@@ -88,7 +88,7 @@ class _Body extends ConsumerWidget {
       ),
       if (s.cards.isNotEmpty) ...[
         const SizedBox(height: 8),
-        Text('Lost a card? Call support and we will stop it straight away.', style: AppText.caption.copyWith(color: c.caption)),
+        Text('${s.cardTap ? 'Tap your card on a swap cabinet to start a swap. ' : ''}Lost a card? Call support and we will stop it straight away.', style: AppText.caption.copyWith(color: c.caption)),
       ],
       const SizedBox(height: 24),
       Text('Alarm history', style: AppText.heading),

@@ -53,6 +53,7 @@ class SecurityInfo {
         autoLockChoices = ((j['autoLockChoices'] as List?) ?? const [0]).cast<int>(),
         stolenAt = j['stolenAt'] == null ? null : DateTime.parse(j['stolenAt'] as String),
         cards = ((j['cards'] as List?) ?? const []).map((c) => NfcCard.fromJson(c as Map<String, dynamic>)).toList(),
+        cardTap = j['cardTap'] == true,
         alarms = ((j['alarms'] as List?) ?? const []).map((a) => BikeAlarm.fromJson(a as Map<String, dynamic>)).toList();
   final bool hasDevice, locked, alarmOn;
   final String? lockedBy; // staff | rider | auto | card
@@ -61,5 +62,8 @@ class SecurityInfo {
   final List<int> autoLockChoices;
   final DateTime? stolenAt;
   final List<NfcCard> cards;
+
+  /// Swap cabinets read these cards too.
+  final bool cardTap;
   final List<BikeAlarm> alarms;
 }

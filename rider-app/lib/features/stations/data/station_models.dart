@@ -31,6 +31,7 @@ class Station {
     this.yourChargePercent,
     this.yourPrice,
     this.prices = const [],
+    this.cardTap = false,
   });
 
   factory Station.fromJson(Map<String, dynamic> j) => Station(
@@ -48,7 +49,8 @@ class Station {
         doorStates: ((j['doorStates'] as List?) ?? const []).map((s) => doorStateFrom(s as String)).toList(),
         yourChargePercent: j['yourChargePercent'] as int?,
         yourPrice: (j['yourPrice'] as num?)?.toInt(),
-        prices: ((j['prices'] as List?) ?? const []).map((p) => PriceBand.fromJson(p as Map<String, dynamic>)).toList(),
+        prices: _prices(j['prices']),
+        cardTap: j['cardTap'] == true,
       );
 
   final String id, name, address, hours;
@@ -59,5 +61,24 @@ class Station {
   final List<DoorState> doorStates;
   final int? yourChargePercent;
   final int? yourPrice;
+  final List<PriceBand> prices;
+
+  /// This rider's NFC card can start a swap on this cabinet.
+  final bool cardTap;
+
+  bool get canSwap => open && ready > 0;
+}
+
+List<PriceBand> _prices(Object? j) => ((j as List?) ?? const []).map((p) => PriceBand.fromJson(p as Map<String, dynamic>)).toList();
+
+/// The stations near the rider, and the price of a swap at the charge their bike reports now.
+class StationList {
+  StationList.fromJson(Map<String, dynamic> j)
+      : stations = (j['stations'] as List).map((s) => Station.fromJson(s as Map<String, dynamic>)).toList(),
+        yourChargePercent = j['yourChargePercent'] as int?,
+        yourPrice = (j['yourPrice'] as num?)?.toInt(),
+        prices = _prices(j['prices']);
+  final List<Station> stations;
+  final int? yourChargePercent, yourPrice;
   final List<PriceBand> prices;
 }

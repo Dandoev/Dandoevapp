@@ -12,7 +12,9 @@ import '../../../core/widgets/enter.dart';
 import '../../../core/widgets/status_chip.dart';
 import '../../bike/application/bike_providers.dart';
 import '../../bike/presentation/bike_panel.dart';
+import '../data/repair_models.dart';
 import '../data/service_models.dart';
+import 'repair_buttons.dart';
 
 /// How the bike is, when it's next due, and everything done to it so far.
 class ServiceScreen extends ConsumerWidget {
@@ -24,7 +26,10 @@ class ServiceScreen extends ConsumerWidget {
     return Scaffold(
       appBar: AppBar(title: const Text('Service & Maintenance')),
       body: switch (s) {
-        _ when s.hasValue => RefreshIndicator(onRefresh: () => ref.refresh(serviceProvider.future), child: _Body(s.requireValue)),
+        _ when s.hasValue => RefreshIndicator(onRefresh: () {
+            ref.invalidate(faultsProvider);
+            return ref.refresh(serviceProvider.future);
+          }, child: _Body(s.requireValue)),
         AsyncError(:final error) => StateMessage(title: "Couldn't load your service details", body: '$error', onRetry: () => ref.invalidate(serviceProvider)),
         _ => const Center(child: CircularProgressIndicator()),
       },
@@ -45,6 +50,9 @@ class _Body extends ConsumerWidget {
       Enter(child: _DueCard(s)),
       const SizedBox(height: 12),
       if (s.booking case final b?) _BookingCard(b) else AppButton('Book a service', icon: Icons.build_outlined, onPressed: () => context.push('/service/book')),
+      const SizedBox(height: 12),
+      const Enter(order: 1, child: RepairButtons()),
+      const FaultReports(),
       const SizedBox(height: 24),
       Text('Bike condition', style: AppText.heading),
       const SizedBox(height: 10),

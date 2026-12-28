@@ -8,10 +8,10 @@ type Incident = { id: string; severity: string; kind: string; title: string; det
 
 const KIND: Record<string, string> = {
   bike_alarm: 'Bike alarm', battery_quarantine: 'Battery', cabinet_offline: 'Cabinet offline', cabinet_alarm: 'Cabinet alarm', door_fault: 'Door fault',
-  swap_incomplete: 'Swap', payment_failed: 'Payment', fault_code: 'Controller fault', price_not_set: 'Pricing', geofence: 'Geofence', rider_emergency: 'Rider emergency',
+  swap_incomplete: 'Swap', payment_failed: 'Payment', fault_code: 'Controller fault', price_not_set: 'Pricing', geofence: 'Geofence', rider_emergency: 'Rider emergency', rider_fault: 'Fault report',
 };
 
-export default function OpsIncidents({ go }: { go: (tab: 'ops-bikes' | 'ops-batteries' | 'ops-stations' | 'ops-swaps') => void }) {
+export default function OpsIncidents({ go }: { go: (tab: 'ops-bikes' | 'ops-batteries' | 'ops-stations' | 'ops-swaps' | 'ops-service') => void }) {
   const [status, setStatus] = useState<'open' | 'closed'>('open');
   const { data, error, reload } = useOps<Incident[]>(`incidents?status=${status}`, 20_000);
   const toast = useToast();
@@ -26,7 +26,8 @@ export default function OpsIncidents({ go }: { go: (tab: 'ops-bikes' | 'ops-batt
   }
 
   const goAsset = (i: Incident) => {
-    if (i.assetType === 'bike') go('ops-bikes');
+    if (i.kind === 'rider_fault') go('ops-service');
+    else if (i.assetType === 'bike') go('ops-bikes');
     else if (i.assetType === 'battery') go('ops-batteries');
     else if (i.assetType === 'cabinet') go('ops-stations');
     else if (i.assetType === 'swap') go('ops-swaps');

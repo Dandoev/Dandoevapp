@@ -8,6 +8,9 @@ import { connectionOf, distanceM, hoursLabel, isOpenNow, MODE_NAMES, currentRide
 import { getOpsSettings, saveOpsSetting, type OpsSettingKey, type OpsSettings } from './settings';
 import { alertRider } from './rider-push';
 import { cardNumber, releaseHold } from './omni';
+import { addBatteryType, batteryType, blockBattery, openDoor, pushThresholdToAll, registerBatteries, switchDoor, syncYunku, yunkuLink } from './yunku-cabinets';
+import { callbackToken, yunkuConfig, YunkuError } from './yunku';
+import { publicUrl } from './urls';
 import { serviceDue, SERVICE_TYPES } from './service';
 
 export class OpsError extends Error {
@@ -329,6 +332,8 @@ export async function batteryAction(staffId: string, serial: string, b: { action
   if (!reason) throw new OpsError('Give a reason.');
   const next = { quarantine: 'quarantined', release: p.cabinetId ? 'charging' : p.bikeUnitId ? 'in_bike' : 'in_transit', repair: 'repair', retire: 'retired', missing: 'missing' }[b.action ?? ''];
   if (!next) throw new OpsError('Unknown action');
+  // On a Yunku cabinet, which picks batteries itself, the door is switched off (or on) first.
+  if (b.action !== 'missing') await onYunku(() => blockBattery(serial, b.action !== 'release'));
   await prisma.opsBattery.update({ where: { serial }, data: { status: next, quarantineReason: next === 'quarantined' ? reason : null } });
   await prisma.opsBatteryEvent.create({ data: { batteryId: p.id, kind: b.action!, source: 'staff', details: reason } });
   await audit(staffId, `ops_battery_${b.action}`, 'ops_battery', p.id, `${serial}: ${reason}`);
@@ -355,6 +360,7 @@ export async function saveCabinet(staffId: string, id: string | null, b: Record<
     lat: Number(b.lat), lng: Number(b.lng), openFrom: String(b.openFrom ?? '06:00'), openTo: String(b.openTo ?? '22:00'),
     doors: Math.max(1, Math.min(48, Number(b.doors ?? 12))), simulated: !!b.simulated, maintenance: !!b.maintenance,
   };
+  if (!id && await prisma.opsCabinet.findUnique({ where: { code: data.code }, select: { id: true } })) throw new OpsError('A station with this cabinet ID already exists.', 409);
   if (!data.code || !data.name || !Number.isFinite(data.lat) || !Number.isFinite(data.lng)) throw new OpsError('Code, name and location are required.');
   const c = id ? await prisma.opsCabinet.update({ where: { id }, data }) : await prisma.opsCabinet.create({ data: { ...data, online: data.simulated, lastSeenAt: data.simulated ? new Date() : null } });
   // Make sure every door exists.
@@ -382,12 +388,93 @@ export async function doorAction(staffId: string, cabinetId: string, door: numbe
   if (!reason) throw new OpsError('Give a reason.');
   const d = await prisma.opsCabinetDoor.findUnique({ where: { cabinetId_number: { cabinetId, number: door } } });
   if (!d) throw new OpsError('Door not found', 404);
-  if (b.action === 'open') {
+  const cab = await prisma.opsCabinet.findUniqueOrThrow({ where: { id: cabinetId } });
+  const yunku = cab.provider === 'yunku' && !cab.simulated;
+  if (b.action === 'open' && yunku) {
+    const cmd = await prisma.opsCabinetCommand.create({ data: { cabinetId, door, purpose: 'maintenance', reason, requestedBy: staffId, status: 'sent', sentAt: new Date() } });
+    const end = (status: string, result: string) => prisma.opsCabinetCommand.update({ where: { id: cmd.id }, data: { status, result, finishedAt: new Date() } });
+    try {
+      await openDoor(cab.code, door);
+    } catch (e) {
+      await end('failed', (e as Error).message);
+      throw new OpsError(`The door didn't open. ${(e as Error).message}`, 502);
+    }
+    await end('done', 'Accepted by the cabinet');
+  } else if (b.action === 'open') {
     await prisma.opsCabinetCommand.create({ data: { cabinetId, door, purpose: 'maintenance', reason, requestedBy: staffId } });
   } else if (b.action === 'out_of_service' || b.action === 'in_service') {
+    if (yunku) await onYunku(() => switchDoor(cab.code, door, b.action === 'in_service'));
     await prisma.opsCabinetDoor.update({ where: { id: d.id }, data: { outOfService: b.action === 'out_of_service' } });
   } else throw new OpsError('Unknown action');
   await audit(staffId, `ops_door_${b.action}`, 'ops_cabinet', cabinetId, `Door ${door}: ${reason}`);
+}
+
+// ---------------- Yunku link ----------------
+/** Runs something on a Yunku cabinet; its refusal is shown to staff, and nothing is saved here. */
+async function onYunku<T>(fn: () => Promise<T>): Promise<T> {
+  try {
+    return await fn();
+  } catch (e) {
+    if (e instanceof YunkuError) throw new OpsError(`The cabinet didn't accept it. ${e.message}`, 502);
+    throw e;
+  }
+}
+
+export async function yunkuStatus() {
+  const cfg = await yunkuConfig();
+  if (!cfg) return { connected: false as const };
+  return {
+    connected: true as const, lastSyncAt: yunkuLink.at, error: yunkuLink.error, cabinets: yunkuLink.cabinets,
+    signed: !!cfg.publicKey, cardTapUrl: `${publicUrl()}/api/webhooks/yunku/card/${callbackToken(cfg.appKey, 'card')}`,
+    publicAddress: /^https:/.test(publicUrl()),
+  };
+}
+
+export async function yunkuAction(staffId: string, b: Record<string, unknown>) {
+  if (!(await yunkuConfig())) throw new OpsError('Save the Yunku app ID and key in Admin → Integrations first.', 409);
+  if (b.action === 'sync') {
+    await syncYunku(true);
+    if (yunkuLink.error) throw new OpsError(yunkuLink.error, 502);
+    return yunkuStatus();
+  }
+  if (b.action === 'add_type') {
+    const name = String(b.name ?? '').trim(), ah = Number(b.capacityAh), volts = Number(b.volts);
+    if (!name || !Number.isInteger(ah) || ah < 1 || !Number.isInteger(volts) || volts < 1) throw new OpsError('Enter a name, and whole numbers for Ah and volts.');
+    await onYunku(() => addBatteryType(name, ah, volts));
+    await audit(staffId, 'ops_yunku_battery_type', 'ops_battery', name, `${ah} Ah, ${volts} V`);
+    return {};
+  }
+  if (b.action === 'register') {
+    const serials = [...new Set(String(b.serials ?? '').toUpperCase().split(/[\s,;]+/).filter(Boolean))], typeId = Number(b.typeId);
+    if (!serials.length || serials.length > 200 || serials.some((x) => !/^[A-Z0-9_-]{4,64}$/.test(x))) throw new OpsError('Enter up to 200 battery serials, one per line.');
+    if (!Number.isInteger(typeId) || typeId < 1) throw new OpsError('Enter the battery type ID shown in Yunku.');
+    const refused = await onYunku(() => registerBatteries(serials, typeId));
+    await audit(staffId, 'ops_yunku_batteries', 'ops_battery', String(typeId), `${serials.length - refused.length} registered${refused.length ? `; refused: ${refused.join(', ')}` : ''}`);
+    return { registered: serials.length - refused.length, refused };
+  }
+  throw new OpsError('Unknown action');
+}
+
+/** Records which battery is on a bike. A Yunku cabinet only takes back the battery it knows the rider has. */
+export async function fitBattery(staffId: string, bikeUnitId: string, b: { serial?: string }) {
+  const serial = (b.serial ?? '').trim().toUpperCase();
+  const unit = await prisma.bikeUnit.findUnique({ where: { id: bikeUnitId }, select: { chassisNumber: true } });
+  if (!unit) throw new OpsError('Bike not found', 404);
+  if (!/^[A-Z0-9_-]{4,64}$/.test(serial)) throw new OpsError('Enter the battery serial.');
+  const p = await prisma.opsBattery.findUnique({ where: { serial } });
+  if (p?.bikeUnitId && p.bikeUnitId !== bikeUnitId) throw new OpsError('This battery is on record on another bike. Check the serial.', 409);
+  if (p?.cabinetId) throw new OpsError('This battery is in a cabinet. Take it out first.', 409);
+  if (p && ['quarantined', 'repair', 'retired'].includes(p.status)) throw new OpsError(`This battery is marked ${p.status}. Release it first.`, 409);
+  if (await prisma.opsSwap.count({ where: { bikeUnitId, status: { notIn: ['complete', 'failed'] } } })) throw new OpsError('A swap is under way for this bike. Wait for it to finish.', 409);
+  const typeId = p?.providerTypeId ?? (await yunkuConfig() ? (await batteryType(serial).catch(() => null))?.id : null) ?? null;
+  await prisma.$transaction([
+    prisma.opsBattery.updateMany({ where: { bikeUnitId, serial: { not: serial } }, data: { bikeUnitId: null, status: 'in_transit' } }),
+    prisma.opsBattery.upsert({ where: { serial }, create: { serial, status: 'in_bike', bikeUnitId, providerTypeId: typeId }, update: { status: 'in_bike', bikeUnitId, providerTypeId: typeId } }),
+  ]);
+  const saved = await prisma.opsBattery.findUniqueOrThrow({ where: { serial } });
+  await prisma.opsBatteryEvent.create({ data: { batteryId: saved.id, kind: 'installed', toPlace: `bike:${bikeUnitId}`, source: 'staff' } });
+  await audit(staffId, 'ops_battery_fitted', 'bike_unit', bikeUnitId, `${serial} on ${unit.chassisNumber}`);
+  return { serial, registeredWithYunku: typeId != null };
 }
 
 // ---------------- Road reports ----------------
@@ -485,6 +572,10 @@ export async function saveSettings(staffId: string, key: string, value: unknown)
     }
   }
   await saveOpsSetting(key as OpsSettingKey, value as never, staffId);
+  if (key === 'battery') {
+    const failed = await pushThresholdToAll();
+    if (failed.length) throw new OpsError(`Saved, but these cabinets didn't take the new lowest charge: ${failed.join(', ')}. Save again when they're online.`, 502);
+  }
 }
 
 // ---------------- Geofences (GPS-03) ----------------

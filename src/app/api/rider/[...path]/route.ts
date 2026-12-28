@@ -6,14 +6,18 @@
 //   POST /auth/sign-out
 //   GET  /bike
 //   GET  /stations        GET /stations/:id
-//   POST /swaps           { stationId?, doorCode } (Idempotency-Key header)
-//   GET  /swaps           GET /swaps/:id
+//   GET  /stations/by-code?code=                    (the code scanned on a cabinet → its station)
+//   POST /swaps           { stationId?, doorCode? } (Idempotency-Key header; no code: the cabinet picks the doors)
+//   GET  /swaps           GET /swaps/active        GET /swaps/:id
 //   GET  /trips?before=   GET /trips/:id           (one ride, with its route)
 //   GET  /trips/history?month=2026-12               (a month of rides: battery used, places, totals)
 //   GET  /live                                     (speed, mode and the ride under way)
 //   POST /commands        { kind: lock | unlock | locate | alarm | mode, value? }   GET /commands/:id
 //   GET  /security        POST /security/auto-lock { minutes }  /security/stolen { note }  /security/alarms/:id/dismiss
 //   GET  /service         POST /service/book { type, preferredOn, note }  /service/check { items, note }   DELETE /service/book
+//   GET  /faults          POST /faults { area, part, note, canRide } (Idempotency-Key header)
+//   POST /faults/:id/files (multipart, one photo or video in "file")
+//   GET  /service-centres
 //   GET  /alerts          POST /alerts/read
 //   GET  /plan            POST /plan/pay { paymentId, amount }   (from the wallet)
 //   GET  /emergency       POST /emergency { lat, lng }  /emergency/safe  /emergency/contact { name, phone, tellOnFall }   DELETE /emergency/contact
@@ -37,7 +41,8 @@ import { dismissAlarm, reportStolen, requestRiderCommand, riderCommand, RiderCon
 import { askForHelp, removeContact, riderEmergency, saveContact, sayImOk } from '@/lib/ops/emergency';
 import { payPlan, riderPlan } from '@/lib/ops/rider-plan';
 import { bookService, cancelService, riderService, saveCheck } from '@/lib/ops/service';
-import { startSwap, swapView, SwapError } from '@/lib/ops/swap-engine';
+import { addFaultFile, FAULT_FILE_MAX_MB, faultForUpload, reportFault, riderCentres, riderFaults } from '@/lib/ops/repairs';
+import { activeSwap, cabinetFromCode, startSwap, swapView, SwapError } from '@/lib/ops/swap-engine';
 import { getOpsSettings } from '@/lib/ops/settings';
 import { cancelDeletion, deletionStatus, requestDeletion } from '@/lib/account-deletion-requests';
 import { saveRiderPushToken } from '@/lib/ops/rider-push';
@@ -68,6 +73,11 @@ export async function GET(req: NextRequest, ctx: Ctx) {
       case 'bike':
         return json(await riderBike(rider.userId, rider.bikeUnitId));
       case 'stations': {
+        if (path[1] === 'by-code') {
+          const c = await cabinetFromCode(req.nextUrl.searchParams.get('code') ?? '');
+          const s = c ? await riderStation(rider.bikeUnitId, c.id) : null;
+          return s ? json(s) : fail(404, "That isn't a DandoEv cabinet code. Scan the code on the cabinet.", 'bad_code');
+        }
         if (path[1]) {
           const s = await riderStation(rider.bikeUnitId, path[1]);
           return s ? json(s) : fail(404, 'Station not found');
@@ -76,6 +86,7 @@ export async function GET(req: NextRequest, ctx: Ctx) {
       }
       case 'swaps': {
         if (!path[1]) return json(await riderSwaps(rider.userId));
+        if (path[1] === 'active') return json({ swap: await activeSwap(rider.userId) });
         const v = await swapView(path[1], rider.userId);
         return v ? json(v) : fail(404, 'Swap not found');
       }
@@ -95,6 +106,10 @@ export async function GET(req: NextRequest, ctx: Ctx) {
       }
       case 'service':
         return json(await riderService(rider.userId, rider.bikeUnitId));
+      case 'faults':
+        return json(await riderFaults(rider.userId, rider.bikeUnitId));
+      case 'service-centres':
+        return json(await riderCentres(rider.bikeUnitId));
       case 'plan':
         return json(await riderPlan(rider.userId, rider.bikeUnitId));
       case 'emergency':
@@ -123,6 +138,25 @@ export async function POST(req: NextRequest, ctx: Ctx) {
     } catch (e) {
       logger.error({ error: (e as Error).message, path }, 'Rider wallet POST failed');
       return fail(500, 'Something went wrong. Please try again.');
+    }
+  }
+  // A photo or video for a fault report: a file, not JSON. Everything is checked before it's read.
+  if (path[0] === 'faults' && path[1] && path[2] === 'files') {
+    const rider = await riderFromToken(req.headers.get('authorization'));
+    if (!rider) return fail(401, 'Please sign in again.', 'unauthorised');
+    const tooBig = () => fail(413, `That file is too large. Photos and videos can be up to ${FAULT_FILE_MAX_MB} MB.`, 'too_big');
+    try {
+      const rl = await checkRateLimit(`rider-fault-file:${rider.userId}`, { maxRequests: 40, windowSeconds: 3600 });
+      if (!rl.allowed) return fail(429, 'Please wait a little before sending more.', 'rate_limited');
+      const fault = await faultForUpload(rider.userId, path[1]);
+      if (Number(req.headers.get('content-length') ?? 0) > (FAULT_FILE_MAX_MB + 1) * 1024 * 1024) return tooBig();
+      const file = (await req.formData().catch(() => null))?.get('file');
+      if (!file || typeof file === 'string') return fail(400, 'That file didn’t arrive. Please try again.', 'bad_file');
+      return json(await addFaultFile(fault, Buffer.from(await file.arrayBuffer())));
+    } catch (e) {
+      if (e instanceof RiderControlError) return fail(e.status, e.message, e.code);
+      logger.error({ error: (e as Error).message, path }, 'Rider fault file failed');
+      return fail(500, 'We couldn’t save that file. Please try again.');
     }
   }
   const b = await body(req);
@@ -157,11 +191,13 @@ export async function POST(req: NextRequest, ctx: Ctx) {
     if (path[0] === 'swaps' && !path[1]) {
       const key = req.headers.get('idempotency-key');
       if (!key) return fail(400, 'Missing Idempotency-Key');
+      const rl = await checkRateLimit(`rider-swap:${rider.userId}`, { maxRequests: 20, windowSeconds: 600 });
+      if (!rl.allowed) return fail(429, 'That’s a lot of tries. Wait a few minutes, or call DandoEv.', 'rate_limited');
       const v = await startSwap({
         userId: rider.userId,
         bikeUnitId: rider.bikeUnitId,
         stationId: typeof b.stationId === 'string' ? b.stationId : undefined,
-        doorCode: String(b.doorCode ?? ''),
+        doorCode: typeof b.doorCode === 'string' ? b.doorCode : undefined,
         idempotencyKey: key,
       });
       return json(v);
@@ -183,6 +219,13 @@ export async function POST(req: NextRequest, ctx: Ctx) {
       if (!rl.allowed) return fail(429, 'Please wait a little before trying again.', 'rate_limited');
       await (path[1] === 'book' ? bookService : saveCheck)(rider.userId, rider.bikeUnitId, b);
       return json(await riderService(rider.userId, rider.bikeUnitId));
+    }
+    if (path[0] === 'faults' && !path[1]) {
+      const key = req.headers.get('idempotency-key');
+      if (!key) return fail(400, 'Missing Idempotency-Key');
+      const rl = await checkRateLimit(`rider-fault:${rider.userId}`, { maxRequests: 10, windowSeconds: 3600 });
+      if (!rl.allowed) return fail(429, 'You’ve sent a lot of reports this hour. Call DandoEv if it’s urgent.', 'rate_limited');
+      return json(await reportFault(rider.userId, rider.bikeUnitId, key, b));
     }
     if (path[0] === 'plan' && path[1] === 'pay') {
       const rl = await checkRateLimit(`rider-plan-pay:${rider.userId}`, { maxRequests: 20, windowSeconds: 3600 });

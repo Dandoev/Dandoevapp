@@ -806,7 +806,7 @@ export default function AdminDashboard() {
                                 {activeTab === 'ops-swaps' && 'Battery swaps, and what riders paid for them'}
                                 {activeTab === 'ops-hazards' && 'Road reports from riders: approve to alert riders nearby'}
                                 {activeTab === 'ops-incidents' && 'Work orders from alarms, quarantines, offline cabinets and stuck swaps'}
-                                {activeTab === 'ops-service' && 'Service requests from riders: book, finish, and keep each bike’s history'}
+                                {activeTab === 'ops-service' && 'Service requests and fault reports from riders, and the service centres they can go to'}
                                 {activeTab === 'ops-geofences' && 'Zones for bikes: alerts when a bike leaves or enters. Never locks a bike'}
                                 {activeTab === 'ops-settings' && 'Swap prices, battery limits, bike defaults and road-alert rules'}
                             </p>

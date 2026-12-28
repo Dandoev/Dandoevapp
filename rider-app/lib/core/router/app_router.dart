@@ -23,9 +23,12 @@ import '../../features/security/presentation/security_screen.dart';
 import '../../features/security/presentation/stolen_screen.dart';
 import '../../features/service/presentation/book_service_screen.dart';
 import '../../features/service/presentation/check_screen.dart';
+import '../../features/service/presentation/report_fault_screen.dart';
+import '../../features/service/presentation/service_centres_screen.dart';
 import '../../features/service/presentation/service_screen.dart';
 import '../../features/stations/presentation/station_screen.dart';
 import '../../features/swap/presentation/swap_history_screen.dart';
+import '../../features/swap/presentation/swap_home_screen.dart';
 import '../../features/swap/presentation/swap_screen.dart';
 import '../../features/trips/presentation/history_screen.dart';
 import '../../features/trips/presentation/trip_screen.dart';
@@ -94,11 +97,14 @@ final routerProvider = Provider<GoRouter>((ref) {
       GoRoute(path: '/service', builder: (_, _) => const ServiceScreen()),
       GoRoute(path: '/service/book', builder: (_, _) => const BookServiceScreen()),
       GoRoute(path: '/service/check', builder: (_, _) => const CheckScreen()),
+      GoRoute(path: '/service/fault', builder: (_, _) => const ReportFaultScreen()),
+      GoRoute(path: '/service/centres', builder: (_, _) => const ServiceCentresScreen()),
       GoRoute(path: '/trips/history', builder: (_, _) => const HistoryScreen()), // before :id
       GoRoute(path: '/trips/:id', builder: (_, s) => TripScreen(id: s.pathParameters['id']!)),
       GoRoute(path: '/swaps', builder: (_, _) => const SwapHistoryScreen()),
       GoRoute(path: '/station/:id', builder: (_, s) => StationScreen(id: s.pathParameters['id']!)),
-      GoRoute(path: '/swap/:stationId', builder: (_, s) => SwapScreen(stationId: s.pathParameters['stationId']!)),
+      GoRoute(path: '/swap', builder: (_, _) => const SwapHomeScreen()),
+      GoRoute(path: '/swap/:stationId', builder: (_, s) => SwapScreen(stationId: s.pathParameters['stationId']!, code: s.uri.queryParameters['code'])),
       GoRoute(path: '/report', builder: (_, _) => const ReportScreen()),
       GoRoute(path: '/account', builder: (_, _) => const AccountScreen()),
       GoRoute(path: '/account/delete', builder: (_, _) => const DeleteAccountScreen()),

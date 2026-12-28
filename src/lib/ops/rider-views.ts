@@ -119,7 +119,8 @@ export async function riderBike(userId: string, bikeUnitId: string) {
 }
 
 export async function nearestStations(lat: number | null, lng: number | null, limit = 20) {
-  const cabinets = await prisma.opsCabinet.findMany({ orderBy: { name: 'asc' } });
+  // Yunku cabinets arrive in maintenance and stay out of sight until staff have checked them.
+  const cabinets = await prisma.opsCabinet.findMany({ where: { NOT: { provider: 'yunku', maintenance: true } }, orderBy: { name: 'asc' } });
   const rows = await Promise.all(cabinets.map(async (c) => {
     const doors = await doorViews(c.id);
     const open = !c.maintenance && isOpenNow(c.openFrom, c.openTo) && c.online;
@@ -131,6 +132,8 @@ export async function nearestStations(lat: number | null, lng: number | null, li
       doors: c.doors,
       updatedAt: (c.lastSeenAt ?? c.updatedAt).toISOString(),
       doorStates: doors.map((x) => x.view),
+      // Two cabinet makers: these run on their own code, so the rider needn't pick a door.
+      cardTap: c.provider === 'yunku',
     };
   }));
   return rows.sort((a, b) => a.distanceKm - b.distanceKm).slice(0, limit);
@@ -138,8 +141,16 @@ export async function nearestStations(lat: number | null, lng: number | null, li
 
 export async function riderStations(bikeUnitId: string) {
   const d = await prisma.opsDevice.findUnique({ where: { bikeUnitId } });
-  const list = await nearestStations(d?.lat ?? null, d?.lng ?? null);
-  return { stations: list.map(({ openFrom: _f, openTo, ...s }) => ({ ...s, openUntil: s.open && _f !== openTo ? openTo : null })) };
+  const [list, settings, cards, pack] = await Promise.all([
+    nearestStations(d?.lat ?? null, d?.lng ?? null), getOpsSettings(), prisma.opsNfcCard.count({ where: { bikeUnitId, active: true } }),
+    prisma.opsBattery.findFirst({ where: { bikeUnitId }, orderBy: { updatedAt: 'desc' }, select: { soc: true } }),
+  ]);
+  const percent = d?.chargePercent ?? pack?.soc ?? null;
+  const cardTap = settings.swap.cardTap && cards > 0;
+  return {
+    stations: list.map(({ openFrom: _f, openTo, ...s }) => ({ ...s, cardTap: s.cardTap && cardTap, openUntil: s.open && _f !== openTo ? openTo : null })),
+    yourChargePercent: percent, yourPrice: priceFor(percent, settings.pricing.bands), prices: settings.pricing.bands,
+  };
 }
 
 export async function riderStation(bikeUnitId: string, cabinetId: string) {
@@ -148,9 +159,11 @@ export async function riderStation(bikeUnitId: string, cabinetId: string) {
   const s = list.find((x) => x.id === cabinetId);
   if (!s) return null;
   const settings = await getOpsSettings();
+  const cards = await prisma.opsNfcCard.count({ where: { bikeUnitId, active: true } });
   const { openFrom: f, openTo, ...rest } = s;
   return {
     ...rest,
+    cardTap: rest.cardTap && settings.swap.cardTap && cards > 0,
     openUntil: s.open && f !== openTo ? openTo : null,
     yourChargePercent: d?.chargePercent ?? null,
     yourPrice: priceFor(d?.chargePercent, settings.pricing.bands),

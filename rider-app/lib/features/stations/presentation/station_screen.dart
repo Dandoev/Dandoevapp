@@ -12,6 +12,7 @@ import '../../../core/widgets/door_grid.dart';
 import '../../../core/widgets/enter.dart';
 import '../../../core/widgets/status_chip.dart';
 import '../../wallet/data/wallet_api.dart';
+import '../../swap/presentation/active_swap_card.dart';
 import '../application/station_providers.dart';
 import '../data/station_models.dart';
 
@@ -41,12 +42,13 @@ class _Body extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final c = context.colors;
-    final canSwap = s.open && s.ready > 0;
+    final canSwap = s.canSwap;
     return SafeArea(
       top: false,
       child: Column(children: [
         Expanded(
           child: ListView(padding: const EdgeInsets.fromLTRB(20, 0, 20, 16), children: [
+            const ActiveSwapCard(),
             Enter(child: Text(s.name, style: AppText.title.copyWith(fontSize: 28))),
             const SizedBox(height: 4),
             Text('${s.address} · ${s.distanceKm} km', style: AppText.body.copyWith(fontSize: 15, color: c.ink2)),
@@ -92,6 +94,7 @@ class _Body extends StatelessWidget {
               Enter(order: 2, child: _PriceCard(s)),
               _TopUpHint(s.yourPrice),
             ],
+            if (s.cardTap) ...[const SizedBox(height: 12), const CardTapNote()],
           ]),
         ),
         Padding(
@@ -104,8 +107,8 @@ class _Body extends StatelessWidget {
             ),
             const SizedBox(height: 12),
             AppButton(
-              "I'm at the cabinet: start swap",
-              icon: Icons.qr_code_scanner_rounded,
+              'Swap here',
+              icon: Icons.bolt_rounded,
               onPressed: canSwap ? () => context.push('/swap/${s.id}') : null,
             ),
           ]),

@@ -29,7 +29,7 @@ class _Page {
 
 final _pages = [
   _Page('Your bike, live', 'See your charge, how far you can go, and where your bike is parked.', 'assets/intro/1-bike.jpg', (c) => _BikeArt(c)),
-  _Page('Swap in minutes', 'Find a station with ready batteries, scan the door and swap.', 'assets/intro/2-swap.jpg', (c) => _SwapArt(c)),
+  _Page('Swap in minutes', 'Find a station with ready batteries, scan the cabinet and swap.', 'assets/intro/2-swap.jpg', (c) => _SwapArt(c)),
   _Page('Stay safe', 'Get alerts for road hazards near you, low battery and your bike’s security.', 'assets/intro/3-safe.jpg', (c) => _AlertsArt(c)),
   _Page('Help when you need it', 'Report a problem on the road, or call DandoEv support from the app.', 'assets/intro/4-help.jpg', (c) => _HelpArt(c)),
 ];

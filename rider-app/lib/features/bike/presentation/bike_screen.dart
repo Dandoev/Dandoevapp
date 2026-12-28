@@ -185,7 +185,7 @@ class _Header extends StatelessWidget {
           Semantics(
             container: true, // its own button, not merged with the greeting
             button: true,
-            label: '${b.displayName}. Open bike information',
+            label: 'My ${b.displayName}. Open bike information',
             excludeSemantics: true,
             onTap: () => context.push('/bike-info'),
             child: InkWell(
@@ -197,7 +197,7 @@ class _Header extends StatelessWidget {
                   fit: BoxFit.scaleDown, // one line, so a long name doesn't push the bike down
                   alignment: Alignment.centerLeft,
                   child: Row(children: [
-                    Text(b.displayName, maxLines: 1, style: AppText.title.copyWith(fontSize: 26)),
+                    Text('My ${b.displayName}', maxLines: 1, style: AppText.title.copyWith(fontSize: 26)),
                     const SizedBox(width: 2),
                     Icon(Icons.chevron_right_rounded, size: 26, color: c.caption),
                   ]),

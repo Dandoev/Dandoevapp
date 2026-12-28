@@ -12,10 +12,10 @@ const page = (req: NextRequest, query: string) => {
 };
 
 /**
- * GET /api/direct-debit/start?u=<userId>&t=<exp>.<sig>[&bank=<id>]
+ * GET /api/direct-debit/start?u=<userId>&t=<sent at>.<sig>[&bank=<id>]
  * The link texted to the rider. First our page asks which bank they use, then it comes back here
  * with `bank` and the right provider's page opens to approve the direct debit. Signed, so no
- * sign-in is needed; it can only start that rider's own mandate for their own plan.
+ * sign-in is needed, and it does not expire; it can only start that rider's own mandate for their own plan.
  */
 export async function GET(req: NextRequest) {
   const userId = req.nextUrl.searchParams.get('u');

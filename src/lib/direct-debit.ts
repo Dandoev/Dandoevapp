@@ -25,7 +25,6 @@ import { enqueueNotification } from './queue';
 export const LIVE_LOAN = ['pending', 'under_review', 'approved', 'active', 'defaulted'] as const;
 const REQUIRE_KEY = 'direct_debit_required';
 const SENT_PREFIX = 'direct_debit_link_sent:';
-const LINK_DAYS = 14;
 /** A Paystack link this new is opened again (a double tap); an older one is replaced. */
 const REUSE_PAYSTACK_LINK_MS = 2 * 60_000;
 /** Bank accounts a rider can have direct debits on at once. */
@@ -276,20 +275,23 @@ function linkSecret(): string {
   if (!s) throw new Error('No secret available to sign direct-debit links');
   return s;
 }
-const sign = (userId: string, exp: number) => crypto.createHmac('sha256', linkSecret()).update(`direct-debit:${userId}:${exp}`).digest('base64url').slice(0, 22);
+const sign = (userId: string, stamp: number) => crypto.createHmac('sha256', linkSecret()).update(`direct-debit:${userId}:${stamp}`).digest('base64url').slice(0, 22);
 
+/** The link does not expire: it only works while the rider has a plan and no direct debit yet. */
 export function directDebitLink(userId: string): string {
-  const exp = Math.floor(Date.now() / 1000) + LINK_DAYS * 86_400;
+  const sentAt = Math.floor(Date.now() / 1000);
   const base = (process.env.NEXT_PUBLIC_APP_URL || '').replace(/\/+$/, '');
-  return `${base}/api/direct-debit/start?u=${userId}&t=${exp}.${sign(userId, exp)}`;
+  return `${base}/api/direct-debit/start?u=${userId}&t=${sentAt}.${sign(userId, sentAt)}`;
 }
 
 export function verifyDirectDebitLink(userId: string | null, token: string | null): boolean {
   if (!userId) return false;
-  const [expText, sig] = (token ?? '').split('.');
-  const exp = Number(expText);
-  if (!sig || !Number.isFinite(exp) || exp < Date.now() / 1000) return false;
-  const expected = Buffer.from(sign(userId, exp));
+  // The number is when the link was sent (an end date in older links). It is only part of the
+  // signature, so links that had an end date keep working too.
+  const [stampText, sig] = (token ?? '').split('.');
+  const stamp = Number(stampText);
+  if (!sig || !Number.isFinite(stamp)) return false;
+  const expected = Buffer.from(sign(userId, stamp));
   const given = Buffer.from(sig);
   return expected.length === given.length && crypto.timingSafeEqual(expected, given);
 }

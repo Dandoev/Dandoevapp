@@ -144,7 +144,7 @@ class _Body extends ConsumerWidget {
                   onTap: () => context.push('/live'),
                 ),
                 IconRow(divider: true, icon: Icons.history_rounded, title: 'Ride history', subtitle: 'Where you have been, and the battery it took', onTap: () => context.push('/trips/history')),
-                IconRow(divider: true, icon: Icons.build_outlined, title: 'Bike health', subtitle: 'Service, condition and history', onTap: () => context.push('/service')),
+                IconRow(divider: true, icon: Icons.build_outlined, title: 'Service & Maintenance', subtitle: 'Service, condition and history', onTap: () => context.push('/service')),
                 IconRow(divider: true, icon: Icons.info_outline_rounded, title: 'Bike information', subtitle: 'Full specs, battery and chassis details', onTap: () => context.push('/bike-info')),
                 if (b.nearestStation != null)
                   IconRow(

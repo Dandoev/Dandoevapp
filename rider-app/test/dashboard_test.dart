@@ -13,6 +13,7 @@ import 'package:dandoev_rider/features/bike/presentation/bike_info_screen.dart';
 import 'package:dandoev_rider/features/bike/presentation/bike_photo.dart';
 import 'package:dandoev_rider/features/bike/presentation/bike_screen.dart';
 import 'package:dandoev_rider/features/profile/presentation/account_screen.dart';
+import 'package:dandoev_rider/features/service/presentation/service_screen.dart';
 import 'package:dandoev_rider/features/profile/presentation/rider_avatar.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -104,6 +105,19 @@ void main() {
   testWidgets('bike information shows the bike in 3D when we have its model', (t) async {
     await show(t, const BikeInfoScreen(), bike: BikeStatus.fromJson(_old()));
     expect(t.widget<Bike3DView>(find.byType(Bike3DView)).model, Bike3DModel.x2);
+    await close(t);
+  });
+
+  testWidgets('bike health shows the turning bike, and never says a service was due while on track', (t) async {
+    await show(t, const ServiceScreen(), bike: BikeStatus.fromJson(_old()));
+    expect(t.widget<Bike3DView>(find.byType(Bike3DView)).model, Bike3DModel.x2);
+    expect(find.text('Service & Maintenance'), findsOneWidget);
+    expect(find.text('Next scheduled service'), findsOneWidget);
+    expect(find.textContaining('whichever comes first'), findsOneWidget);
+    for (final old in ['Bike health', 'Condition', 'Unknown', 'Check my bike', 'Service history', 'Nothing recorded yet']) {
+      expect(find.text(old), findsNothing);
+    }
+    expect(find.textContaining('It was due'), findsNothing);
     await close(t);
   });
 

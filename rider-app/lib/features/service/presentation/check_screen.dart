@@ -51,7 +51,7 @@ class _CheckScreenState extends ConsumerState<CheckScreen> {
   Widget build(BuildContext context) {
     final c = context.colors;
     return Scaffold(
-      appBar: AppBar(title: const Text('Check my bike')),
+      appBar: AppBar(title: const Text('Bike inspection')),
       body: ListView(padding: const EdgeInsets.fromLTRB(20, 4, 20, 32), children: [
         for (final (key, name, how) in _items) ...[
           InfoCard(

@@ -253,7 +253,7 @@ export async function serviceAction(staffId: string, id: string, b: { action?: s
     if (rider) await alertRider({ userId: rider, kind: 'service', title: 'Service booked', body: `${when(at)} at ${place}.`, action: 'open_service' });
   } else if (b.action === 'done') {
     await finishService(x.bikeUnitId, { workDone: b.workDone, cost: b.cost, odometerKm: b.odometerKm }, (data) => prisma.opsService.update({ where: { id }, data }));
-    if (rider) await alertRider({ userId: rider, kind: 'service', title: 'Service done', body: 'See what was done and what it cost under Bike health.', action: 'open_service' });
+    if (rider) await alertRider({ userId: rider, kind: 'service', title: 'Service done', body: 'See what was done and what it cost under Service & Maintenance.', action: 'open_service' });
   } else if (b.action === 'cancel') {
     if (!b.reason?.trim()) throw new OpsError('Give a reason.');
     await prisma.opsService.update({ where: { id }, data: { status: 'cancelled' } });

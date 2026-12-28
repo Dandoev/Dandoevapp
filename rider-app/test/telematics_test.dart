@@ -173,7 +173,7 @@ void main() {
   testWidgets('service: check, then book, then cancel', (t) async {
     await open(t, '/service');
     expect(find.text('Problem'), findsOneWidget);
-    await t.tap(find.text('Check my bike'));
+    await t.tap(find.text('Start bike inspection'));
     await settle(t);
     for (var i = 0; i < 4; i++) {
       await t.tap(find.text('Good').at(i));

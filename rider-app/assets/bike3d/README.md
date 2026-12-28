@@ -1,6 +1,6 @@
 # The 3D bikes
 
-Shown on My bike, Bike information and "This is your bike". Only the bike is drawn here, in a small web page that ships
+Shown on My bike, Bike information, Service & Maintenance and "This is your bike". Only the bike is drawn here, in a small web page that ships
 inside the app, so it needs no internet. The ring, the figures and the lock are Flutter
 (`lib/features/bike/presentation/bike_stage.dart`).
 

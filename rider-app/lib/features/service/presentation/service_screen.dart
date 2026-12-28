@@ -10,6 +10,8 @@ import '../../../core/widgets/app_button.dart';
 import '../../../core/widgets/cards.dart';
 import '../../../core/widgets/enter.dart';
 import '../../../core/widgets/status_chip.dart';
+import '../../bike/application/bike_providers.dart';
+import '../../bike/presentation/bike_panel.dart';
 import '../data/service_models.dart';
 
 /// How the bike is, when it's next due, and everything done to it so far.
@@ -20,10 +22,10 @@ class ServiceScreen extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final s = ref.watch(serviceProvider);
     return Scaffold(
-      appBar: AppBar(title: const Text('Bike health')),
+      appBar: AppBar(title: const Text('Service & Maintenance')),
       body: switch (s) {
         _ when s.hasValue => RefreshIndicator(onRefresh: () => ref.refresh(serviceProvider.future), child: _Body(s.requireValue)),
-        AsyncError(:final error) => StateMessage(title: "Couldn't load your bike's health", body: '$error', onRetry: () => ref.invalidate(serviceProvider)),
+        AsyncError(:final error) => StateMessage(title: "Couldn't load your service details", body: '$error', onRetry: () => ref.invalidate(serviceProvider)),
         _ => const Center(child: CircularProgressIndicator()),
       },
     );
@@ -37,12 +39,14 @@ class _Body extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final c = context.colors;
+    final bike = ref.watch(bikeStatusProvider).value;
     return ListView(padding: const EdgeInsets.fromLTRB(20, 4, 20, 32), children: [
+      if (bike != null) ...[Enter(child: BikePanel(bike)), const SizedBox(height: 12)],
       Enter(child: _DueCard(s)),
       const SizedBox(height: 12),
       if (s.booking case final b?) _BookingCard(b) else AppButton('Book a service', icon: Icons.build_outlined, onPressed: () => context.push('/service/book')),
       const SizedBox(height: 24),
-      Text('Condition', style: AppText.heading),
+      Text('Bike condition', style: AppText.heading),
       const SizedBox(height: 10),
       Enter(
         order: 1,
@@ -59,14 +63,14 @@ class _Body extends ConsumerWidget {
       const SizedBox(height: 8),
       Text('The bike can’t feel its own tyres, brakes, lights or chain. A one-minute check from you keeps them right.', style: AppText.caption.copyWith(color: c.caption)),
       const SizedBox(height: 12),
-      AppButton('Check my bike', kind: AppButtonKind.secondary, icon: Icons.checklist_rounded, onPressed: () => context.push('/service/check')),
+      AppButton('Start bike inspection', kind: AppButtonKind.secondary, icon: Icons.checklist_rounded, onPressed: () => context.push('/service/check')),
       const SizedBox(height: 24),
-      Text('Service history', style: AppText.heading),
+      Text('Service & Repair History', style: AppText.heading),
       const SizedBox(height: 10),
       InfoCard(
         padding: EdgeInsets.zero,
         child: s.history.isEmpty
-            ? const IconRow(icon: Icons.history_rounded, title: 'Nothing recorded yet', subtitle: 'Work DandoEv does on your bike shows here, with the cost.')
+            ? const IconRow(icon: Icons.history_rounded, title: 'No service records yet', subtitle: 'Work DandoEv does on your bike shows here, with the cost.')
             : Column(children: [for (final (i, h) in s.history.indexed) _HistoryRow(h, divider: i > 0)]),
       ),
     ]);
@@ -91,7 +95,7 @@ class _DueCard extends StatelessWidget {
     final (title, tone, label) = switch (s.due) {
       'due' => ('Service due now', ChipTone.critical, 'Due'),
       'soon' => ('Service due soon', ChipTone.attention, 'Soon'),
-      _ => ('No service needed yet', ChipTone.good, 'On track'),
+      _ => ('Next scheduled service', ChipTone.good, 'On track'),
     };
     return InfoCard(
       radius: AppRadius.hero,
@@ -103,7 +107,7 @@ class _DueCard extends StatelessWidget {
         ]),
         const SizedBox(height: 6),
         Text(
-          left != null && left > 0 ? 'Next at ${Fmt.km(s.nextKm)} (${Fmt.km(left)} to go) or by ${Fmt.day(s.nextOn)}' : 'It was due at ${Fmt.km(s.nextKm)} or by ${Fmt.day(s.nextOn)}',
+          'Due at ${Fmt.km(s.nextKm)} or ${Fmt.day(s.nextOn)}, whichever comes first',
           style: AppText.caption.copyWith(fontSize: 14, color: c.ink2),
         ),
         if (left != null) ...[
@@ -209,7 +213,7 @@ class _Condition extends StatelessWidget {
         switch (state) {
           'ok' => const StatusChip('Good', tone: ChipTone.good),
           'problem' => const StatusChip('Problem', tone: ChipTone.critical),
-          _ => const StatusChip('Unknown'),
+          _ => const StatusChip('Pending inspection'),
         },
       ]),
     );

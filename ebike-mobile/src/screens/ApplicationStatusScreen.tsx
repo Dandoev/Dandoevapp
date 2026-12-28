@@ -10,6 +10,7 @@ import { dayMonthYear, naira, time } from '../lib/format';
 import type { Bike as BikeT, CreditCheckInfo, Loan } from '../lib/types';
 import { everyLabel } from '../lib/bnpl';
 import { BankCheckCard } from '../components/BankCheckCard';
+import DirectDebitCard from '../components/DirectDebitCard';
 import { GuarantorLinks } from '../components/GuarantorLinks';
 import * as WebBrowser from 'expo-web-browser';
 
@@ -88,6 +89,8 @@ export default function ApplicationStatusScreen() {
                 ? `Please come on ${new Date(loan.pickup.at).toLocaleString('en-NG', { weekday: 'long', day: 'numeric', month: 'long', hour: 'numeric', minute: '2-digit', timeZone: 'Africa/Lagos' })}${loan.pickup.place ? ` at ${loan.pickup.place}` : ''} to pick up your ${loan.bike.name}. We'll unbox it with you and record its numbers; then tap "I've picked up my bike" and scan the QR code the staff member shows you. Your first payment is due that day, then ${everyLabel(loan.repaymentIntervalDays)}.${loan.pickup.note ? ` ${loan.pickup.note}` : ''}`
                 : `Your ${loan.bike.name} is reserved for you. We'll tell you when to come and pick it up. On the day, tap "I've picked up my bike" and scan the QR code the staff member shows you. Your first payment is due that day, then ${everyLabel(loan.repaymentIntervalDays)}.`}
           </StatusHeader>
+          {/* Needed before they collect the bike. */}
+          {!loan.disbursedAt ? <View style={{ marginTop: 20 }}><DirectDebitCard /></View> : null}
           {summary}
         </Pad>
       </Screen>

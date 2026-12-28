@@ -21,6 +21,7 @@
 //   GET  /alerts          POST /alerts/read
 //   GET  /plan            POST /plan/pay { paymentId, amount }   (from the wallet)
 //   GET  /emergency       POST /emergency { lat, lng }  /emergency/safe  /emergency/contact { name, phone, tellOnFall }   DELETE /emergency/contact
+//   GET  /hazards                                   (approved and still live, for the map)
 //   POST /hazards         { type, lat, lng, note, hasPhoto }
 //   POST /push-token      { token, platform: fcm | apns | apns-sandbox }  (this phone's push token)
 //   GET|POST|DELETE /account/deletion-request   (same queue as the DandoEv app: Admin → Account Deletions)
@@ -35,7 +36,7 @@ import { getClientIp } from '@/lib/api-handler';
 import { checkRateLimit, rateLimitResponse } from '@/lib/rate-limiter';
 import logger from '@/lib/logger';
 import { RiderAuthError, riderFromToken, signOutRider, startRiderSignIn, startRiderSignInByPhone, verifyRiderSignIn } from '@/lib/ops/rider-auth';
-import { createHazard, markAlertsRead, riderAlerts, riderBike, riderStation, riderStations, riderSwaps } from '@/lib/ops/rider-views';
+import { createHazard, markAlertsRead, riderAlerts, riderBike, riderHazards, riderStation, riderStations, riderSwaps } from '@/lib/ops/rider-views';
 import { riderHistory, riderTrip, riderTrips } from '@/lib/ops/trips';
 import { dismissAlarm, reportStolen, requestRiderCommand, riderCommand, RiderControlError, riderLive, riderSecurity, setAutoLock } from '@/lib/ops/rider-control';
 import { askForHelp, removeContact, riderEmergency, saveContact, sayImOk } from '@/lib/ops/emergency';
@@ -108,6 +109,8 @@ export async function GET(req: NextRequest, ctx: Ctx) {
         return json(await riderService(rider.userId, rider.bikeUnitId));
       case 'faults':
         return json(await riderFaults(rider.userId, rider.bikeUnitId));
+      case 'hazards':
+        return json(await riderHazards());
       case 'service-centres':
         return json(await riderCentres(rider.bikeUnitId));
       case 'plan':

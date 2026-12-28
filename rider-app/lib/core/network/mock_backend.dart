@@ -34,6 +34,7 @@ import 'package:dio/dio.dart';
 ///   POST /api/rider/faults { area, part, note, canRide } (Idempotency-Key) → fault · /faults/:id/files (multipart "file") → fault
 ///   GET  /api/rider/service-centres                         → { centres: [{ id, name, address, phone, lat, lng, open, hours, distanceKm }] }
 ///   GET  /api/rider/alerts                                  → { alerts: [...] }
+///   GET  /api/rider/hazards       → { hazards: [{ id, type, title, note, lat, lng, radiusM, at }] } (approved, still live)
 ///   POST /api/rider/hazards       { type, lat, lng, note }  → { id, status: "in_review" }
 ///   POST /api/rider/push-token     { token, platform: fcm | apns | apns-sandbox } → { ok }
 ///   GET|POST|DELETE /api/rider/account/deletion-request  { reason? } → { request, reviewDays, blockers }
@@ -273,6 +274,11 @@ class MockBackend extends Interceptor {
           if (q['accountNumber'] != null) return h.resolve(data({'accountName': 'CHINEDU OKAFOR', 'accountNumber': q['accountNumber']}));
           return h.resolve(data([{'name': 'Access Bank', 'code': '044'}, {'name': 'GTBank', 'code': '058'}, {'name': 'Opay', 'code': '999992'}, {'name': 'Zenith Bank', 'code': '057'}]));
       }
+    }
+    if (p == '/api/rider/hazards' && o.method == 'GET') {
+      return h.resolve(ok({'hazards': [
+        {'id': 'h1', 'type': 'flooding', 'title': 'Flooding', 'note': 'Water up to the kerb on both lanes', 'lat': 6.5128, 'lng': 3.3682, 'radiusM': 300, 'at': now.subtract(const Duration(minutes: 24)).toIso8601String()},
+      ]}));
     }
     if (p == '/api/rider/hazards') return h.resolve(ok({'id': 'RPT-${now.millisecondsSinceEpoch % 10000}', 'status': 'in_review'}));
 

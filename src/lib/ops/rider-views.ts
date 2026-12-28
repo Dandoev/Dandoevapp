@@ -205,6 +205,18 @@ export async function markAlertsRead(userId: string) {
 
 const HAZARD_TYPES = ['crash', 'obstruction', 'road_closed', 'flooding', 'other'] as const;
 
+const HAZARD_TITLE: Record<string, string> = { crash: 'Crash', obstruction: 'Obstruction', road_closed: 'Road closed', flooding: 'Flooding', other: 'Road hazard' };
+
+/** Hazards staff have approved and that are still live, for the map. Never who reported them. */
+export async function riderHazards() {
+  const rows = await prisma.opsHazard.findMany({
+    where: { status: 'active', OR: [{ expiresAt: null }, { expiresAt: { gt: new Date() } }] },
+    select: { id: true, type: true, note: true, lat: true, lng: true, radiusM: true, createdAt: true },
+    orderBy: { createdAt: 'desc' }, take: 200,
+  });
+  return { hazards: rows.map((h) => ({ id: h.id, type: h.type, title: HAZARD_TITLE[h.type] ?? HAZARD_TITLE.other, note: h.note, lat: h.lat, lng: h.lng, radiusM: h.radiusM, at: h.createdAt.toISOString() })) };
+}
+
 export async function createHazard(userId: string, body: { type?: string; lat?: number; lng?: number; note?: string | null; hasPhoto?: boolean }) {
   if (!HAZARD_TYPES.includes(body.type as (typeof HAZARD_TYPES)[number])) throw new Error('Choose what is on the road.');
   if (typeof body.lat !== 'number' || typeof body.lng !== 'number' || Math.abs(body.lat) > 90 || Math.abs(body.lng) > 180) throw new Error("We couldn't read your location.");

@@ -59,15 +59,16 @@ class _List extends ConsumerWidget {
       ),
       const SizedBox(height: 14),
       for (final (i, (centre, km)) in centres.indexed) ...[
-        Enter(order: i.clamp(0, 4), child: _CentreCard(centre, km, nearest: i == 0 && known && !finding && centres.length > 1)),
+        Enter(order: i.clamp(0, 4), child: CentreCard(centre, km, nearest: i == 0 && known && !finding && centres.length > 1)),
         const SizedBox(height: 12),
       ],
     ]);
   }
 }
 
-class _CentreCard extends StatelessWidget {
-  const _CentreCard(this.s, this.km, {required this.nearest});
+/// One centre: how far, when it opens, directions and a call button.
+class CentreCard extends StatelessWidget {
+  const CentreCard(this.s, this.km, {super.key, this.nearest = false});
   final ServiceCentre s;
   final double? km;
   final bool nearest;

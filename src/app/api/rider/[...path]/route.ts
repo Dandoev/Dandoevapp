@@ -24,7 +24,7 @@
 //
 // Riders control only their own bike, within the rules in lib/ops/rider-control.ts: never
 // while it's moving, and never undoing a lock made by staff. Nothing here reveals battery
-// serials or custody (BAT-07); riders do see the health of the battery in their own bike.
+// serials, custody (BAT-07) or health (admin only).
 // ============================================================
 import { NextRequest, NextResponse } from 'next/server';
 import { getClientIp } from '@/lib/api-handler';

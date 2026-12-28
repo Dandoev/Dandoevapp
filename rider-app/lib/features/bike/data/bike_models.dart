@@ -20,19 +20,6 @@ class NearestStation {
   final String? openUntil;
 }
 
-/// How worn the battery is, as measured by the last swap cabinet it was in.
-class BatteryHealth {
-  BatteryHealth.fromJson(Map<String, dynamic> j)
-      : percent = (j['percent'] as num).round(),
-        label = switch (j['label']) { 'good' => 'Good', 'fair' => 'Fair', _ => 'Poor' },
-        cycles = (j['cycles'] as num?)?.toInt(),
-        readAt = j['readAt'] == null ? null : DateTime.parse(j['readAt'] as String);
-  final int percent;
-  final String label;
-  final int? cycles;
-  final DateTime? readAt;
-}
-
 /// The bike as sold: this bike's own colour and motor number, and the model's rated figures.
 class BikeSpecs {
   BikeSpecs.fromJson(Map<String, dynamic> j)
@@ -88,7 +75,7 @@ class BikeStatus {
     this.nearestStation,
     this.speedKmh,
     this.batteryVolts,
-    this.batteryHealth,
+    this.batteryCycles,
     this.photoUrl,
     this.riderPhotoUrl,
     this.lastTrip,
@@ -124,7 +111,7 @@ class BikeStatus {
       nearestStation: j['nearestStation'] == null ? null : NearestStation.fromJson(j['nearestStation'] as Map<String, dynamic>),
       speedKmh: (j['speedKmh'] as num?)?.round(),
       batteryVolts: (j['batteryVolts'] as num?)?.toDouble(),
-      batteryHealth: j['batteryHealth'] == null ? null : BatteryHealth.fromJson(j['batteryHealth'] as Map<String, dynamic>),
+      batteryCycles: (j['batteryCycles'] as num?)?.toInt(),
       photoUrl: switch (j['photoUrl']) { final String p => p.startsWith('/') ? '${Env.apiBaseUrl}$p' : p, _ => null },
       riderPhotoUrl: j['riderPhotoUrl'] as String?,
       lastTrip: j['lastTrip'] == null ? null : Trip.fromJson(j['lastTrip'] as Map<String, dynamic>),
@@ -159,7 +146,9 @@ class BikeStatus {
   /// Null when the last reading is too old to call "now".
   final int? speedKmh;
   final double? batteryVolts;
-  final BatteryHealth? batteryHealth;
+
+  /// Full charges used so far, read by a swap cabinet. Null until this battery has been in one.
+  final int? batteryCycles;
   final String? photoUrl;
 
   /// The rider's own picture, set in the DandoEv app. Null when they have none.

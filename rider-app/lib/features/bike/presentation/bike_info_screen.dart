@@ -41,7 +41,6 @@ class _Body extends StatelessWidget {
   Widget build(BuildContext context) {
     final c = context.colors;
     final s = b.specs;
-    final h = b.batteryHealth;
     const none = 'Unavailable';
     final tiles = <(IconData, String, String)>[
       if (s?.motorW != null) (Icons.bolt_rounded, 'Motor', '${s!.motorW} W'),
@@ -74,14 +73,12 @@ class _Body extends StatelessWidget {
         const SizedBox(height: 10),
         Enter(order: 2, child: _Tiles(tiles)),
       ],
-      _Section('Battery', order: 3, note: h == null ? 'Health is measured at a swap station. It shows here after your next swap.' : null, rows: [
+      _Section('Battery', order: 3, rows: [
         if (s?.battery != null) ('Battery', s!.battery!),
         if (s?.batteryWh != null) ('Energy stored', '${s!.batteryWh} Wh'),
         if (s?.chargingHours != null) ('Full charge', _hours(s!.chargingHours!)),
         ('Voltage now', b.batteryVolts == null ? none : '${b.batteryVolts!.toStringAsFixed(1)} V'),
-        if (h != null) ('Health', '${h.percent}%, ${h.label.toLowerCase()}'),
-        if (h?.cycles != null) ('Charge cycles', '${h!.cycles}'),
-        if (h?.readAt != null) ('Health measured', Fmt.day(h!.readAt!)),
+        if (b.batteryCycles != null) ('Charge cycles', '${b.batteryCycles}'),
       ]),
       _Section('Motor and riding', order: 4, rows: [
         if (s?.pedalRangeKm != null) ('Range with assisted pedalling', 'Up to ${s!.pedalRangeKm} km'),
@@ -118,14 +115,13 @@ class _Body extends StatelessWidget {
 }
 
 class _Section extends StatelessWidget {
-  const _Section(this.title, {required this.rows, required this.order, this.note, this.copy = const {}});
+  const _Section(this.title, {required this.rows, required this.order, this.copy = const {}});
 
   /// Rows with a button that copies the value.
   final Set<String> copy;
   final String title;
   final List<(String, String)> rows;
   final int order;
-  final String? note;
 
   @override
   Widget build(BuildContext context) {
@@ -172,10 +168,6 @@ class _Section extends StatelessWidget {
               ),
           ]),
         ),
-        if (note != null) ...[
-          const SizedBox(height: 8),
-          Text(note!, style: AppText.caption.copyWith(color: c.caption)),
-        ],
       ]),
     );
   }

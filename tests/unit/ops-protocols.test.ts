@@ -10,7 +10,6 @@ import { JsonStream } from '@/lib/ops/tower';
 import { parseDoorCode } from '@/lib/ops/swap-engine';
 import { DEFAULT_OPS_SETTINGS, priceFor } from '@/lib/ops/settings';
 import { distanceM, isOpenNow } from '@/lib/ops/common';
-import { healthLabel } from '@/lib/ops/rider-views';
 import { speedNow } from '@/lib/ops/common';
 import { helpText, ridingJustNow } from '@/lib/ops/emergency';
 import { planFigures, type PlanRow } from '@/lib/ops/rider-plan';
@@ -95,12 +94,6 @@ describe('Rider dashboard readings', () => {
     expect(speedNow(0, ago(3600), ago(3600), now)).toBeNull();
     expect(speedNow(null, ago(0), ago(0), now)).toBeNull();
     expect(speedNow(10, null, ago(0), now)).toBeNull();
-  });
-  it('labels battery health around the level staff stop issuing at', () => {
-    expect(healthLabel(85, 75)).toBe('good');
-    expect(healthLabel(84, 75)).toBe('fair');
-    expect(healthLabel(74, 75)).toBe('poor');
-    expect(healthLabel(89, 90)).toBe('poor');
   });
 });
 

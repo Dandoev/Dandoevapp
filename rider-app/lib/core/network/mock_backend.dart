@@ -263,8 +263,8 @@ class MockBackend extends Interceptor {
         'charging': false,
         'speedKmh': 0, // null when the last reading is over a minute old
         'batteryVolts': 47.8,
-        // Measured by a swap cabinet; null until this battery has been in one.
-        'batteryHealth': {'percent': 92, 'label': 'good', 'cycles': 148, 'readAt': now.subtract(const Duration(days: 1)).toIso8601String()},
+        // Read by a swap cabinet; null until this battery has been in one. Battery health is admin only.
+        'batteryCycles': 148,
         'photoUrl': null, // "https://…" or "/…" on the API server
         'lastTrip': {'id': 't1', 'from': 'Ojuelegba', 'to': 'Yaba station', 'startedAt': now.subtract(const Duration(minutes: 50)).toIso8601String(), 'minutes': 33, 'km': 9.4},
         'specs': {'colour': 'Black', 'motorNumber': 'MTR-500-88214', 'motorW': 500, 'batteryVolts': 48, 'batteryAh': 15, 'batteryWh': 720, 'weightKg': 55, 'chargingHours': 5,

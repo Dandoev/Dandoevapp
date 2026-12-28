@@ -1,8 +1,8 @@
 // ============================================================
 // What the rider app may see (BRD BIKE-01, BAT-01, BAT-07, SWAP-02, GPS-02, ROAD-03).
-// Shapes match rider-app/lib/core/network/mock_backend.dart exactly. Riders see the
-// health of the battery in their own bike (owner's decision, Dec 2026, relaxing BAT-07);
-// battery serials, custody and other riders' data never leave these functions.
+// Shapes match rider-app/lib/core/network/mock_backend.dart exactly. Battery health
+// (SOH) is for admin only (owner's decision, 28 Dec 2026); riders see the charge cycles of the
+// battery in their own bike. Serials, custody and other riders' data never leave these functions.
 // ============================================================
 import prisma from '../prisma';
 import { bikeSpecs } from '../bike-specs';
@@ -39,12 +39,6 @@ async function doorViews(cabinetId: string) {
   });
 }
 
-/** Good / fair / poor. Poor is below the health at which staff stop issuing a pack. */
-export function healthLabel(soh: number, minSoh: number): 'good' | 'fair' | 'poor' {
-  if (soh < minSoh) return 'poor';
-  return soh >= Math.max(85, minSoh) ? 'good' : 'fair';
-}
-
 /**
  * The rider's own profile photo as a private link. The app reads the bike every 10 seconds, so the
  * link (good for an hour) is kept for 50 minutes instead of being signed again each time.
@@ -73,10 +67,9 @@ export async function riderBike(userId: string, bikeUnitId: string) {
 
   const nearest = d?.lat != null && d?.lng != null ? await nearestStations(d.lat, d.lng, 1) : [];
   const n = nearest[0];
-  // Health is measured by a swap cabinet, so it dates from when this pack was last in one.
-  const [settings, pack, lastTrip, photo, emergency, unreadAlerts, todayKm, riderPhoto] = await Promise.all([
-    getOpsSettings(),
-    prisma.opsBattery.findFirst({ where: { bikeUnitId }, orderBy: { updatedAt: 'desc' }, select: { soh: true, cycles: true, lastReadingAt: true } }),
+  // Cycles are read by a swap cabinet, so they date from when this pack was last in one.
+  const [pack, lastTrip, photo, emergency, unreadAlerts, todayKm, riderPhoto] = await Promise.all([
+    prisma.opsBattery.findFirst({ where: { bikeUnitId }, orderBy: { updatedAt: 'desc' }, select: { cycles: true } }),
     prisma.opsTrip.findFirst({ where: { bikeUnitId, userId, endedAt: { not: null }, km: { gte: 0.1 } }, orderBy: { startedAt: 'desc' } }),
     riderPhotoPath(unit.bike).catch(() => null),
     riderEmergencyBrief(userId),
@@ -110,9 +103,7 @@ export async function riderBike(userId: string, bikeUnitId: string) {
     charging: d?.charging ?? false,
     speedKmh: speedNow(d?.speedKmh, d?.speedAt, lastSeenAt),
     batteryVolts: d?.batteryVolts || null, // 0 means the controller had no reading
-    batteryHealth: pack?.soh != null
-      ? { percent: pack.soh, label: healthLabel(pack.soh, settings.battery.readyMinSoh), cycles: pack.cycles, readAt: pack.lastReadingAt?.toISOString() ?? null }
-      : null,
+    batteryCycles: pack?.cycles ?? null, // full charges used so far
     photoUrl: photo, // on this server
     lastTrip: lastTrip ? tripView(lastTrip, bikeSpecs(unit.bike).batteryWh) : null,
     // The bike as sold: this unit's colour and motor number, and the model's rated figures.

@@ -224,6 +224,16 @@ void main() {
     });
   }
 
+  testWidgets('bike information shows charge cycles but never battery health, which is admin only', (t) async {
+    // An older server may still send batteryHealth: it must not show.
+    await show(t, const BikeInfoScreen(), bike: BikeStatus.fromJson({..._old(), 'batteryCycles': 148, 'batteryHealth': {'percent': 92, 'label': 'good', 'cycles': 148, 'readAt': null}}));
+    expect(find.text('Charge cycles'), findsOneWidget);
+    expect(find.text('148'), findsOneWidget);
+    expect(find.textContaining('Health'), findsNothing);
+    expect(find.textContaining('92%'), findsNothing);
+    await close(t);
+  });
+
   testWidgets('bike information lists the bike as sold', (t) async {
     await show(t, const BikeInfoScreen());
     expect(find.text('500 W'), findsOneWidget);

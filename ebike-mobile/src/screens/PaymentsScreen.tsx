@@ -48,6 +48,9 @@ export default function PaymentsScreen() {
           </Banner>
         ) : null}
         {!a ? <ErrorState title="Couldn't load your payments" message={acc.error?.message ?? ''} onRetry={acc.refresh} /> : !loan ? (
+          <>
+          {/* Needed before they collect the bike, so it can't wait for the plan to start. */}
+          {a.application?.status === 'approved' ? <DirectDebitCard /> : null}
           <Card style={{ padding: 24, alignItems: 'center' }}>
             <T v="headline">{a.application ? 'Your plan starts when you receive your bike' : 'No plan yet'}</T>
             <T v="caption" style={{ marginTop: 6, textAlign: 'center' }}>
@@ -56,6 +59,7 @@ export default function PaymentsScreen() {
             <Button small title={a.application ? 'View application' : 'Browse bikes'} style={{ marginTop: 18 }}
               onPress={() => (a.application ? nav.push('ApplicationStatus', { loanId: a.application.id }) : setTab('Shop'))} />
           </Card>
+          </>
         ) : (
           <>
             <Card style={{ padding: 20, flexDirection: 'row', gap: 20, alignItems: 'center' }}>

@@ -35,7 +35,7 @@ export const PATCH = withRoles(
       }
       const plainBvn = (() => { try { return decryptField(v.bvnEncrypted); } catch { return null; } })();
       if (action === 'approve' && plainBvn && (await identityTakenByOther(v.userId, 'bvn', plainBvn))) {
-        return NextResponse.json({ error: 'This BVN is already verified on another DandoEV account. Reset KYC on, or delete, that account first.' }, { status: 409 });
+        return NextResponse.json({ error: 'This BVN is already verified on another DandoEv account. Reset KYC on, or delete, that account first.' }, { status: 409 });
       }
 
       await prisma.$transaction(async (tx) => {
@@ -71,7 +71,7 @@ export const PATCH = withRoles(
             action: action === 'approve' ? 'bvn_review_approved' : 'bvn_review_rejected',
             resource: 'bvn_verification',
             resourceId: id,
-            details: `BVN ending ${v.bvnLast4} for user ${v.userId} ${action === 'approve' ? 'approved' : 'rejected'} after review${refusedWatchListed ? ' (it is watch-listed; approving whitelists it for DandoEV)' : ''}. ${notes || ''}`.trim(),
+            details: `BVN ending ${v.bvnLast4} for user ${v.userId} ${action === 'approve' ? 'approved' : 'rejected'} after review${refusedWatchListed ? ' (it is watch-listed; approving whitelists it for DandoEv)' : ''}. ${notes || ''}`.trim(),
           },
         });
       });

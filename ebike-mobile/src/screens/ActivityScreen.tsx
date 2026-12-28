@@ -43,7 +43,7 @@ export default function ActivityScreen() {
   };
   const markOne = (n: Notification) => {
     // About their application: open it, where they can act on it.
-    if (/affordability|plan_offered/.test(n.type)) nav.push('ApplicationStatus');
+    if (/affordability|plan_offered|application_location/.test(n.type)) nav.push('ApplicationStatus');
     if (n.isRead) return;
     api('/api/user/notifications', { method: 'PATCH', body: { id: n.id } }).then(q.reload).catch(() => null);
   };

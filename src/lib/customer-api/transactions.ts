@@ -105,7 +105,7 @@ export const transactionsGet = (async (req: NextRequest, ctx: ApiContext) => {
       let title = details || (amount > 0 ? 'Money in' : 'Money out');
       let subtitle: string | null = null;
       const gift = /^from dandoev \(([^)]+)\)/i.exec(details);
-      if (gift) { kind = /refund/i.test(gift[1]) ? 'refund' : 'topup'; title = 'From DandoEV'; subtitle = gift[1].charAt(0).toUpperCase() + gift[1].slice(1); }
+      if (gift) { kind = /refund/i.test(gift[1]) ? 'refund' : 'topup'; title = 'From DandoEv'; subtitle = gift[1].charAt(0).toUpperCase() + gift[1].slice(1); }
       else if (/saving/i.test(details)) { kind = 'savings'; title = amount < 0 ? 'Daily savings' : 'Savings released'; subtitle = amount < 0 ? 'To savings vault' : 'From savings vault'; }
       else if (/instal|repayment|bnpl/i.test(details)) { kind = 'repayment'; title = 'Repayment'; subtitle = instalment.get(e.reference) ?? 'From wallet'; }
       else if (/late fee/i.test(details)) { kind = 'late_fee'; title = 'Late fee'; }

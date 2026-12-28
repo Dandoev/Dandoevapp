@@ -1,4 +1,4 @@
-# Codemagic: builds the DandoEV iPhone app (ebike-mobile) and sends it to TestFlight.
+# Codemagic: builds the DandoEv iPhone app (ebike-mobile) and sends it to TestFlight.
 #
 # One-time setup in Codemagic (details in the comments below):
 #   1. App Store Connect API key, as three variables in the "prod" group
@@ -24,7 +24,7 @@
 #      website under Admin > Integrations > Push notifications, not here.
 #
 # The build number goes up by itself (never change it by hand): iOS uses TestFlight's
-# latest + 1; Android asks the DandoEV server, which counts 55, 56, … If the number can't
+# latest + 1; Android asks the DandoEv server, which counts 55, 56, … If the number can't
 # be found, the build stops in its first minute. The version shown
 # to customers still comes from "version" in ebike-mobile/app.json.
 
@@ -92,14 +92,14 @@ workflows:
 
   # ----------------------------------------------------------------
   # Android App Bundle (.aab) for the Google Play Store, signed with the
-  # DandoEV upload keystore.
+  # DandoEv upload keystore.
   #
   # One-time setup in Codemagic:
   #   1. Team settings > Code signing identities > Android keystores: upload
   #      the .jks file, enter its keystore password, key alias and key password,
   #      and name the reference  dandoev_upload  (exactly).
   #   2. Required: CRON_SECRET in the "prod" group (secret; the same value as on
-  #      Render). Each build asks the DandoEV server for the next version code: 55,
+  #      Render). Each build asks the DandoEv server for the next version code: 55,
   #      then 56, … (it counts on from 54, the last Play upload). If one was uploaded
   #      with another number, set the count once with
   #        curl -X POST -H "Authorization: Bearer <CRON_SECRET>" \
@@ -142,7 +142,7 @@ workflows:
           done
           if [ -z "$CM_KEYSTORE_PATH" ]; then echo "No keystore: upload it under Code signing identities > Android keystores with the reference name dandoev_upload."; exit 1; fi
 
-      - name: Next version code (55, 56, … from the DandoEV server)
+      - name: Next version code (55, 56, … from the DandoEv server)
         # First, so a problem stops the build within a minute, before anything costly.
         # The server keeps the count (it started after 54, the last Play upload), so each
         # build gets the next number with nothing to change by hand.
@@ -210,8 +210,8 @@ workflows:
         distribution_type: app_store
         bundle_identifier: com.dandoev.mobile
       vars:
-        XCODE_SCHEME: DandoEV
-        XCODE_WORKSPACE: ios/DandoEV.xcworkspace
+        XCODE_SCHEME: DandoEv
+        XCODE_WORKSPACE: ios/DandoEv.xcworkspace
       node: 22
       xcode: latest
       cocoapods: default

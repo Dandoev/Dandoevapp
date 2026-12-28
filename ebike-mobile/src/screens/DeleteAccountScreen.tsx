@@ -118,7 +118,7 @@ export default function DeleteAccountScreen() {
               { title: 'Deleted', subtitle: `By ${dayMonthYear(due)}`, state: 'todo' },
             ]} />
           </Card>
-          <T v="caption" style={{ marginTop: 16 }}>You can keep using DandoEV until then.</T>
+          <T v="caption" style={{ marginTop: 16 }}>You can keep using DandoEv until then.</T>
         </Pad>
       </Screen>
     );

@@ -3,6 +3,7 @@
 // ============================================================
 import { z } from 'zod';
 import { capturedLocationSchema } from './location';
+import { applicantDeviceSchema } from './device-label';
 import { savingsSelectionSchema } from './savings-plans';
 
 // ---- Auth ----
@@ -108,8 +109,12 @@ export const createLoanSchema = z.object({
   })).optional(),
   // Sent by older app versions; accepted but ignored (savings are separate from bike plans)
   savingsPlan: savingsSelectionSchema.optional(),
-  // One-time location captured with the applicant's permission (optional)
+  // One-time location captured with the applicant's permission. Someone who refuses types where they
+  // are instead (the app stores require that choice); staff see the application flagged.
   applicationLocation: capturedLocationSchema.optional(),
+  typedLocation: z.string().trim().min(5, 'Enter the address or area you are applying from').max(200).optional(),
+  // The phone they applied from (older app versions and the website: read from the user-agent)
+  device: applicantDeviceSchema.optional().catch(undefined),
 });
 
 // ---- Payments ----

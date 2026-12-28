@@ -38,14 +38,14 @@ export default function TransactionFeesCard() {
         <div className="card card-elevated" style={{ padding: '1.25rem', marginBottom: '1rem' }}>
             <h3 style={{ fontWeight: 700, marginBottom: 4 }}>Transaction charges</h3>
             <p style={{ fontSize: 'var(--text-sm)', color: 'var(--gray-500)', marginBottom: '0.75rem' }}>
-                What customers pay to move money, so it never costs DandoEV. Card top-ups: Paystack&apos;s fee × the multiplier, paid on top. Bank transfers in: a fixed charge for each range, added on top of what they want in the wallet. Withdrawals: Paystack&apos;s fee × the multiplier, taken from the wallet on top.
+                What customers pay to move money, so it never costs DandoEv. Card top-ups: Paystack&apos;s fee × the multiplier, paid on top. Bank transfers in: a fixed charge for each range, added on top of what they want in the wallet. Withdrawals: Paystack&apos;s fee × the multiplier, taken from the wallet on top.
             </p>
             <label style={row}><input type="checkbox" checked={s.enabled} onChange={e => setS({ ...s, enabled: e.target.checked })} /> <strong>Charge customers</strong></label>
             <div style={row}>Card top-ups and withdrawals: customer pays Paystack&apos;s fee × {num('multiplier')}</div>
             <div style={{ margin: '0.75rem 0' }}>
                 <div style={{ fontSize: 'var(--text-sm)', fontWeight: 600, marginBottom: 4 }}>Bank transfers in: a fixed charge for each range</div>
                 <p style={{ fontSize: 'var(--text-xs)', color: 'var(--gray-500)', marginBottom: 6 }}>
-                    By the amount the customer wants in their wallet. The app tells them to send that amount + the charge. Keep each charge at least Paystack&apos;s fee at the top of its range (1%, at most ₦300), or DandoEV pays the difference.
+                    By the amount the customer wants in their wallet. The app tells them to send that amount + the charge. Keep each charge at least Paystack&apos;s fee at the top of its range (1%, at most ₦300), or DandoEv pays the difference.
                 </p>
                 <div style={{ overflowX: 'auto' }}><table className="table" style={{ maxWidth: 760 }}>
                     <thead><tr><th>Wallet amount</th><th>Charge</th><th>Paystack takes (top of range)</th><th></th></tr></thead>
@@ -83,7 +83,7 @@ export default function TransactionFeesCard() {
                 </div>
             </details>
             <table className="table" style={{ marginBottom: '0.75rem' }}>
-                <thead><tr><th>Example</th><th>Paystack takes</th><th>Customer pays</th><th>DandoEV keeps</th></tr></thead>
+                <thead><tr><th>Example</th><th>Paystack takes</th><th>Customer pays</th><th>DandoEv keeps</th></tr></thead>
                 <tbody>{examples.map(x => <tr key={x.label}><td>{x.label}</td><td>{formatNaira(x.paystack)}</td><td><strong>{formatNaira(x.charge)}</strong></td><td>{formatNaira(x.dandoev)}</td></tr>)}</tbody>
             </table>
             <button className="btn btn-primary btn-sm" disabled={busy} onClick={save}>{busy ? 'Saving…' : 'Save'}</button>

@@ -12,6 +12,8 @@ import { everyLabel } from '../lib/bnpl';
 import { BankCheckCard } from '../components/BankCheckCard';
 import DirectDebitCard from '../components/DirectDebitCard';
 import { GuarantorLinks } from '../components/GuarantorLinks';
+import { LocationRow } from '../components/LocationRow';
+import type { CapturedLocation } from '../lib/location';
 import * as WebBrowser from 'expo-web-browser';
 
 /** 3.24 Under review · 3.25 Approved · 3.26 Not approved */
@@ -189,6 +191,23 @@ export default function ApplicationStatusScreen() {
     </>
   );
 
+  /** They applied without sharing their location: they can add it here, whether or not staff asked. */
+  const addLocation = async (location: CapturedLocation) => {
+    try {
+      await api(`/api/loans/${loan.id}/location`, { method: 'POST', body: { location } });
+      Alert.alert('Location added', 'Thank you. It is now part of your application.');
+      reload();
+    } catch (e) {
+      Alert.alert("Couldn't add your location", e instanceof Error ? e.message : 'Please try again.');
+    }
+  };
+  const locationCard = loan.needsLocation && (
+    <View style={{ marginTop: 16 }}>
+      <LocationRow location={null} onLocation={addLocation}
+        hint={loan.locationRequested ? 'Our team asked for this to help review your application' : 'Optional. It can help us review your application faster'} />
+    </View>
+  );
+
   const bankCard = info && <BankCheckCard loanId={loan.id} info={info} onChanged={reload} />;
 
   // Mono says this plan is more than they can afford: show what they can do instead of waiting.
@@ -216,6 +235,7 @@ export default function ApplicationStatusScreen() {
             </StatusHeader>
           )}
           {offerCard}
+          {locationCard}
           {bankCard}
           {suggestions}
           {summary}
@@ -236,6 +256,7 @@ export default function ApplicationStatusScreen() {
           {`We're reviewing your application for the ${loan.bike.name}. Most decisions take 1–2 working days. We'll send you a notification when it's done.`}
         </StatusHeader>
         {offerCard}
+        {locationCard}
         <Card style={{ padding: 20, marginTop: 28 }}>
           <Timeline steps={[
             { title: 'Submitted', subtitle: `${dayMonthYear(submitted)}, ${time(submitted)}`, state: 'done' },

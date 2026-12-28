@@ -50,7 +50,7 @@ export default function NotificationPermissionScreen() {
           We'll only notify you about your money and your bike. No marketing.
         </T>
         {perm === 'denied' ? (
-          <T v="caption" color={c.warn} style={{ marginTop: 12, textAlign: 'center' }}>Notifications are turned off for DandoEV in your phone's settings.</T>
+          <T v="caption" color={c.warn} style={{ marginTop: 12, textAlign: 'center' }}>Notifications are turned off for DandoEv in your phone's settings.</T>
         ) : perm === 'unsupported' ? (
           <T v="caption" style={{ marginTop: 12, textAlign: 'center' }}>Notifications need a real phone, not a simulator.</T>
         ) : null}

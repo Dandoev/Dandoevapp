@@ -148,8 +148,8 @@ export const verifyDebit = (reference: string) =>
   call<PaystackDebitResult>('GET', `/transaction/verify/${encodeURIComponent(reference)}`);
 
 /**
- * DandoEV's service charge on every Paystack direct debit (naira): debited on top of the
- * payment due. Paystack takes its own fee from what it collects; this stays with DandoEV.
+ * DandoEv's service charge on every Paystack direct debit (naira): debited on top of the
+ * payment due. Paystack takes its own fee from what it collects; this stays with DandoEv.
  */
 export const DIRECT_DEBIT_SERVICE_CHARGE = 50;
 

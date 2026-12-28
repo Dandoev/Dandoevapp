@@ -66,7 +66,7 @@ export async function refundBank(userId: string) {
 /** Refund everything left in the wallet to the customer's own saved account. */
 export async function refundWallet(userId: string, actorId: string) {
   await prisma.$transaction((tx) => unlockAll(tx, userId, `CLOSE-${crypto.randomUUID()}`));
-  // Bonus money from DandoEV isn't refunded (it was for payments only).
+  // Bonus money from DandoEv isn't refunded (it was for payments only).
   const { withdrawable: amount } = await withdrawableBalance(prisma, userId);
   if (amount <= 0) return null;
 
@@ -79,7 +79,7 @@ export async function refundWallet(userId: string, actorId: string) {
     throw new PayoutError(`The saved account is in the name "${accountName}", not the customer's. Refunds only go to the customer's own account.`);
   }
   const result = await payoutFromWallet({
-    userId, amount, actorId, purpose: 'account_closure_refund', reason: 'DandoEV wallet refund (account closed)',
+    userId, amount, actorId, purpose: 'account_closure_refund', reason: 'DandoEv wallet refund (account closed)',
     bank: { code, name: saved.bankName, accountNumber: saved.accountNumber, accountName },
   });
   logger.info({ userId, amount, status: result.status }, 'Wallet refunded on account closure');

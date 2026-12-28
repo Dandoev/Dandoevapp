@@ -5,7 +5,7 @@ import prisma from '@/lib/prisma';
 const placeholder = (e: string) => /@phone\.dandoev\./.test(e);
 
 /**
- * GET /api/admin/staff/search?q=… — people who already have a DandoEV account, by name, email
+ * GET /api/admin/staff/search?q=… — people who already have a DandoEv account, by name, email
  * or phone, to pick from when giving a staff role. Only existing accounts come back: someone
  * new signs up (and verifies their email or phone) first.
  */

@@ -2,7 +2,7 @@ import { describe, it, expect } from 'vitest';
 import { DEFAULT_FEES, feeSettingsSchema, paystackFee, quoteFee, sendForTransferIn, transferInChargeOnArrival, transferInRanges } from '@/lib/fees';
 
 describe('transaction charges', () => {
-  it("customer pays double Paystack's fee and DandoEV keeps the difference", () => {
+  it("customer pays double Paystack's fee and DandoEv keeps the difference", () => {
     expect(quoteFee('payout', 5000)).toEqual({ charge: 20, paystack: 10, dandoev: 10 });
     expect(quoteFee('payout', 20_000)).toEqual({ charge: 50, paystack: 25, dandoev: 25 });
     expect(quoteFee('payout', 100_000)).toEqual({ charge: 100, paystack: 50, dandoev: 50 });
@@ -51,7 +51,7 @@ describe('bank transfer in: a fixed charge for each range, on top', () => {
     expect(transferInChargeOnArrival(10)).toBe(10); // never more than arrived
   });
 
-  it('never costs DandoEV: each charge covers Paystack at the top of its range', () => {
+  it('never costs DandoEv: each charge covers Paystack at the top of its range', () => {
     for (const want of [1000, 5000, 10_000, 20_000, 1_000_000]) {
       const { send, charge } = sendForTransferIn(want);
       expect(charge).toBeGreaterThanOrEqual(paystackFee('transfer_in', send));

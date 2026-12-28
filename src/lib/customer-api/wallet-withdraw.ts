@@ -81,7 +81,7 @@ export const withdrawPost = (async (req: NextRequest, ctx: ApiContext) => {
     return NextResponse.json({ error: bal.reserve.kept > 0 && amount <= Number(wallet.mainBalance)
       ? `You can withdraw up to ₦${bal.withdrawable.toLocaleString('en-NG')}. ${bal.note ?? ''}`.trim()
       : bal.bonus > 0 && amount <= Number(wallet.mainBalance)
-      ? `You can withdraw up to ₦${bal.withdrawable.toLocaleString('en-NG')}. ₦${bal.bonus.toLocaleString('en-NG')} of your wallet is a bonus from DandoEV: it pays your instalments but can't be withdrawn.`
+      ? `You can withdraw up to ₦${bal.withdrawable.toLocaleString('en-NG')}. ₦${bal.bonus.toLocaleString('en-NG')} of your wallet is a bonus from DandoEv: it pays your instalments but can't be withdrawn.`
       : 'That is more than your wallet balance.' }, { status: 400 });
   }
 
@@ -98,7 +98,7 @@ export const withdrawPost = (async (req: NextRequest, ctx: ApiContext) => {
     const bankName = usingNew ? (await listBanks()).find((b) => b.code === code)?.name ?? 'Bank' : user.bankName ?? 'Bank';
     const bank = { code, accountNumber, accountName, name: bankName };
 
-    const result = await payoutFromWallet({ userId: ctx.user.sub, amount: sendAmount, fee: quote.charge, bank, purpose: 'withdrawal', reason: 'DandoEV wallet withdrawal' });
+    const result = await payoutFromWallet({ userId: ctx.user.sub, amount: sendAmount, fee: quote.charge, bank, purpose: 'withdrawal', reason: 'DandoEv wallet withdrawal' });
     // Remember a new account for next time.
     if (usingNew) {
       await prisma.user.update({ where: { id: ctx.user.sub }, data: { bankName: bank.name, bankAccountNumber: encryptField(accountNumber), bankAccountName: accountName } });

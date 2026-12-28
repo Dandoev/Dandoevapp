@@ -6,7 +6,7 @@
 //            and where it comes from: the customer's bank by direct debit ("bank", the default
 //            when they have one set up) or their wallet.
 //   each due day (the daily run, and straight away when it starts):
-//            1. the main wallet pays what it can (bonus money from DandoEV can't be saved);
+//            1. the main wallet pays what it can (bonus money from DandoEv can't be saved);
 //            2. a "bank" plan debits only the rest from the bank: each account with a working
 //               direct debit in turn. A debit the bank is still processing leaves the contribution
 //               "pending" until it settles (payment-settlement.ts puts it in the plan);
@@ -251,7 +251,7 @@ async function debitBank(goal: Goal, amount: number, contributionRef: string): P
         if (outcome === 'pending') return 'processing';
         throw new Error(debit.gateway_response || `Paystack debit ${debit.status}`);
       }
-      const debit = await debitMandate(m.monoMandateId!, total, reference, 'DandoEV savings');
+      const debit = await debitMandate(m.monoMandateId!, total, reference, 'DandoEv savings');
       if (debit.status === 'successful') {
         await settleSuccessfulCharge({ reference, status: 'success', amount: Math.round(total * 100), channel: 'mono_direct_debit' });
         return 'success';

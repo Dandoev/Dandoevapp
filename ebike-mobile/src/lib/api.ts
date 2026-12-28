@@ -4,7 +4,7 @@ import { userAgent } from './device';
 import { Alert } from 'react-native';
 
 let signingOutDeleted = false;
-/** The account was deleted (by DandoEV, or at their request): sign out once and say why. */
+/** The account was deleted (by DandoEv, or at their request): sign out once and say why. */
 async function signOutDeleted(message: string) {
   if (signingOutDeleted) return;
   signingOutDeleted = true;
@@ -37,7 +37,7 @@ async function accessToken(): Promise<string | null> {
 type Options = { method?: 'GET' | 'POST' | 'PATCH' | 'DELETE'; body?: unknown; auth?: boolean; idempotent?: boolean };
 
 /**
- * Calls the DandoEV backend. Throws ApiError with the server's message,
+ * Calls the DandoEv backend. Throws ApiError with the server's message,
  * or with `offline: true` when the request never reached the server.
  */
 export async function api<T = any>(path: string, opts: Options = {}): Promise<T> {
@@ -82,9 +82,9 @@ export async function api<T = any>(path: string, opts: Options = {}): Promise<T>
     }
   }
   if (!res) {
-    // A time-out means we reached the network but DandoEV was slow: don't blame their connection.
-    if (timedOut) throw new ApiError('DandoEV is taking longer than usual to respond. Pull down or tap Try again in a moment.', 0, false);
-    throw new ApiError("We couldn't reach DandoEV. Check your connection and try again.", 0, true);
+    // A time-out means we reached the network but DandoEv was slow: don't blame their connection.
+    if (timedOut) throw new ApiError('DandoEv is taking longer than usual to respond. Pull down or tap Try again in a moment.', 0, false);
+    throw new ApiError("We couldn't reach DandoEv. Check your connection and try again.", 0, true);
   }
 
   const json = await res.json().catch(() => ({}));
@@ -111,7 +111,7 @@ export async function apiForm<T = any>(path: string, form: FormData): Promise<T>
   try {
     res = await fetch(apiUrl(path), { method: 'POST', headers: { Authorization: `Bearer ${token}`, 'User-Agent': userAgent }, body: form });
   } catch {
-    throw new ApiError("We couldn't reach DandoEV. Check your connection and try again.", 0, true);
+    throw new ApiError("We couldn't reach DandoEv. Check your connection and try again.", 0, true);
   }
   const json = await res.json().catch(() => ({}));
   if (res.status === 401 && json.code === 'ACCOUNT_DELETED') signOutDeleted(json.error);

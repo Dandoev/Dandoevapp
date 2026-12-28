@@ -17,7 +17,7 @@ export const GET = withRoles(['super_admin', 'finance_admin'], async (req: NextR
     const period = `${data.period.from ?? 'start'} to ${data.period.to ?? new Date().toISOString().slice(0, 10)}`;
     return csvResponse(`dandoev-money-${period.replace(/ /g, '-')}.csv`, [
       {
-        title: `DandoEV money breakdown, ${period}`,
+        title: `DandoEv money breakdown, ${period}`,
         header: ['Item', 'Amount (₦)'],
         rows: [
           ['Money received (all payments)', t.received],

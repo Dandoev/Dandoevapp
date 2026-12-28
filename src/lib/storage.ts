@@ -188,7 +188,7 @@ export async function uploadPrivateFile(
 
   const mimeType = detectFileType(buffer);
   if (mimeType === 'image/heic') {
-    throw new UploadRejectedError(`${opts.label}: this photo is in iPhone's HEIC format. Update the DandoEV app, or take a screenshot of it and upload that.`);
+    throw new UploadRejectedError(`${opts.label}: this photo is in iPhone's HEIC format. Update the DandoEv app, or take a screenshot of it and upload that.`);
   }
   const kind = mimeType ? KIND_FOR_MIME[mimeType] : undefined;
   if (!mimeType || !kind || !opts.allowed.includes(kind)) {

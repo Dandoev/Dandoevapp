@@ -62,7 +62,7 @@ export async function signIn(method: SignInMethod, identifier: string, password:
       const { data: profile } = await supabase.from('users').select('role').eq('id', data.user.id).single();
       if (profile && ADMIN_ROLES.includes(profile.role)) {
         await supabase.auth.signOut();
-        return { ok: false, error: 'Admin accounts can only sign in on the DandoEV web app.' };
+        return { ok: false, error: 'Admin accounts can only sign in on the DandoEv web app.' };
       }
       fetch(apiUrl('/api/user/sign-in-event'), {
         method: 'POST',
@@ -78,6 +78,6 @@ export async function signIn(method: SignInMethod, identifier: string, password:
     });
     return { ok: true };
   } catch {
-    return { ok: false, error: "We couldn't reach DandoEV. Check your connection and try again." };
+    return { ok: false, error: "We couldn't reach DandoEv. Check your connection and try again." };
   }
 }

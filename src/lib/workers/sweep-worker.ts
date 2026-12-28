@@ -11,7 +11,7 @@ export type DailyOpsResult = {
     collection: { successCount: number; failCount: number } | unknown;
     overdue: number;
     reminders: number;
-    /** Dated payments from DandoEV sent today. */
+    /** Dated payments from DandoEv sent today. */
     credits?: number;
     /** Customers whose locked savings were released (plan finished). */
     savingsReleased?: number;
@@ -46,7 +46,7 @@ export async function performDailyOps(now: Date = new Date()): Promise<DailyOpsR
         const reminders = await runRepaymentReminders();
         log.info({ reminderCount: reminders }, 'Repayment reminders sent');
 
-        // 5. Payments from DandoEV dated for today (bonuses, refunds…). Never stops the run.
+        // 5. Payments from DandoEv dated for today (bonuses, refunds…). Never stops the run.
         const credits = await runDueCredits().catch((e) => { log.error({ error: (e as Error).message }, 'Dated credits failed'); return 0; });
 
         // 6. Release locked savings of customers whose plan is over.

@@ -40,7 +40,7 @@ export async function POST(req: NextRequest) {
   }
   try {
     logger.info({ phone: maskPhone(phone), route: 'auth/password-reset/send-code' }, 'Dispatching password reset OTP');
-    const smsRes = await sendSms(phone, `Your DandoEV password reset code is ${result.code}. It expires in ${CODE_TTL_SECONDS / 60} minutes. Never share it with anyone.`, 'otp');
+    const smsRes = await sendSms(phone, `Your DandoEv password reset code is ${result.code}. It expires in ${CODE_TTL_SECONDS / 60} minutes. Never share it with anyone.`, 'otp');
     logger.info({ phone: maskPhone(phone), messageId: smsRes?.message_id, route: 'auth/password-reset/send-code' }, 'Password reset OTP sent');
   } catch (error: any) {
     await clearCode(resetCodeKey(phone)).catch(() => {});

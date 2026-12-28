@@ -131,7 +131,7 @@ export default function PayNowScreen() {
         {stage === 'waiting' ? (
           <T v="body" style={{ marginTop: 20, textAlign: 'center' }}>Finish paying in the Paystack page that opened, then come back and tap “I’ve paid”.</T>
         ) : (
-          <Note icon={ShieldCheck} iconColor={c.pos}>You'll pay on Paystack's secure page by card, bank transfer or USSD. DandoEV never sees your card details.</Note>
+          <Note icon={ShieldCheck} iconColor={c.pos}>You'll pay on Paystack's secure page by card, bank transfer or USSD. DandoEv never sees your card details.</Note>
         )}
       </Pad>
     </Screen>

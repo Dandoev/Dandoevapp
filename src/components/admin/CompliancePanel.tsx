@@ -171,7 +171,7 @@ export default function CompliancePanel({ bvn, address, face, docs, guarantorPro
           {x.watchListed && <Field label="Watch-list"><Mismatch>BVN is watch-listed</Mismatch></Field>}
           {x.failureReason && <Field label="Reason">{x.failureReason}</Field>}
         </div>
-        {x.watchListed && x.status === 'failed' && <div style={{ fontSize: 'var(--text-xs)', color: 'var(--gray-600)', margin: '0 0 0.5rem' }}>The app refused this BVN because the banks have watch-listed it (fraud or bad-debt reports). Approving whitelists it for DandoEV: only do so after you have checked the customer.</div>}
+        {x.watchListed && x.status === 'failed' && <div style={{ fontSize: 'var(--text-xs)', color: 'var(--gray-600)', margin: '0 0 0.5rem' }}>The app refused this BVN because the banks have watch-listed it (fraud or bad-debt reports). Approving whitelists it for DandoEv: only do so after you have checked the customer.</div>}
         <Actions confirmText={x.watchListed ? `${personName}'s BVN is watch-listed by the banks. Approve it anyway (whitelist) and mark it verified?` : `Mark ${personName}'s BVN as verified?`} onApprove={() => onBvn(x.id, 'approve')} onReject={(r) => onBvn(x.id, 'reject', r)} />
       </>
     );

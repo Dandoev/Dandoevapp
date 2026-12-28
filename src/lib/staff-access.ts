@@ -33,7 +33,7 @@ interface Stored {
 }
 
 export const DEFAULT_DESCRIPTIONS: Record<StaffRole, string> = {
-  super_admin: 'Runs DandoEV: everything in the dashboard, including staff, roles, settings and integration keys.',
+  super_admin: 'Runs DandoEv: everything in the dashboard, including staff, roles, settings and integration keys.',
   finance_admin: 'Money: payments, bank accounts, reconciliation, defaults, reports and loan settings; approves applications.',
   compliance_officer: 'Checks people: identity (KYC), riders, account deletions and the audit log.',
   operations_admin: 'Logistics: bikes and stock, riders, the fleet map, sales and customer accounts.',

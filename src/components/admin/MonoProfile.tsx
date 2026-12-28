@@ -174,7 +174,7 @@ const Err = ({ what, error }: { what: string; error: string }) => (
     <div style={{ fontSize: 'var(--text-xs)', color: 'var(--danger)', padding: '0.3rem 0' }}>{what}: {error}</div>
 );
 
-/** Super admin: pull everything Mono holds for this customer into DandoEV. Asked on demand; each look is audit-logged. */
+/** Super admin: pull everything Mono holds for this customer into DandoEv. Asked on demand; each look is audit-logged. */
 export default function MonoProfile({ userId: initialUserId }: { userId: string }) {
     const [state, setState] = useState<Profile | 'loading' | { error: string } | null>(null);
     // Switched to another account of the same customer (see otherAccounts).
@@ -205,13 +205,13 @@ export default function MonoProfile({ userId: initialUserId }: { userId: string 
         <div>
             {switchedTo && (
                 <div className="alert alert-info" style={{ marginBottom: '0.75rem', fontSize: 'var(--text-sm)' }}>
-                    Showing {switchedTo}&apos;s other DandoEV account.{' '}
+                    Showing {switchedTo}&apos;s other DandoEv account.{' '}
                     <button className="btn btn-ghost btn-sm" onClick={() => { setUserId(initialUserId); setSwitchedTo(null); load(initialUserId); }}>Back to the first account</button>
                 </div>
             )}
             {others.length > 0 && (
                 <div style={{ border: '1px solid var(--warning)', background: 'rgba(245,158,11,0.06)', borderRadius: 10, padding: '0.75rem', marginBottom: '0.9rem', fontSize: 'var(--text-sm)' }}>
-                    <strong>This account has no Mono data, but this customer has another DandoEV account that does.</strong>
+                    <strong>This account has no Mono data, but this customer has another DandoEv account that does.</strong>
                     {others.map((o) => (
                         <div key={o.id} className="flex items-center justify-between" style={{ gap: '0.75rem', marginTop: '0.5rem' }}>
                             <span>{o.name}{o.contact ? ` · ${o.contact}` : ''} · joined {new Date(o.joined).toLocaleDateString('en-NG', { day: 'numeric', month: 'short', year: 'numeric' })}<br />

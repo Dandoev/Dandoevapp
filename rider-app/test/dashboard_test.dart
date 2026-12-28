@@ -178,7 +178,7 @@ void main() {
   test('only a bike we have modelled gets a 3D view, never a look-alike', () {
     expect(Bike3DModel.of('DandoEv G90 Lite'), Bike3DModel.g90);
     expect(Bike3DModel.of('G90_Lite'), Bike3DModel.g90);
-    expect(Bike3DModel.of('DandoEV G90'), Bike3DModel.g90);
+    expect(Bike3DModel.of('DandoEv G90'), Bike3DModel.g90);
     expect(Bike3DModel.of('DandoEv X2'), Bike3DModel.x2);
     expect(Bike3DModel.of('DandoEv X4'), Bike3DModel.x4);
     expect(Bike3DModel.of('DandoEv X5'), Bike3DModel.x5);

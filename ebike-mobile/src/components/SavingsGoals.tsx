@@ -166,7 +166,7 @@ export default function SavingsGoals() {
               <Text style={{ fontFamily: font.semibold, fontSize: 24, color: c.ink, fontVariant: ['tabular-nums'] }}>{naira(g.savedAmount)}</Text>
               <LockedTag />
             </View>
-            <T v="caption" style={{ marginTop: 2 }}>{g.status === 'stopped' ? 'Stopped by DandoEV' : `${naira(g.amount)} every ${every}`}</T>
+            <T v="caption" style={{ marginTop: 2 }}>{g.status === 'stopped' ? 'Stopped by DandoEv' : `${naira(g.amount)} every ${every}`}</T>
             <View style={{ marginTop: 10, gap: 2 }}>
               <Row label="Paid from" value={g.source === 'bank' ? 'Wallet, then bank' : 'Wallet'} />
               {g.status === 'active' && new Date(g.nextDueAt) <= new Date(g.releaseDate) ? <Row label="Next saving" value={dayMonthYear(g.nextDueAt)} /> : null}

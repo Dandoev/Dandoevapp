@@ -39,7 +39,7 @@ export const PATCH = withAuth(
         return NextResponse.json({ error: 'Check your date of birth.' }, { status: 400 });
       }
       const years = age(dob);
-      if (years < 18) return NextResponse.json({ error: 'You must be 18 or older to use DandoEV.' }, { status: 400 });
+      if (years < 18) return NextResponse.json({ error: 'You must be 18 or older to use DandoEv.' }, { status: 400 });
       if (years > 100) return NextResponse.json({ error: 'Check your date of birth.' }, { status: 400 });
     }
 

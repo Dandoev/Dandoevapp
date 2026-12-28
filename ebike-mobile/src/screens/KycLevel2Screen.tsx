@@ -464,7 +464,7 @@ export default function KycLevel2Screen() {
             <Card style={{ padding: 14, backgroundColor: c.tint, borderColor: 'transparent' }}>
               <Checkbox checked={consent} onChange={setConsent}>
                 <Text style={{ fontFamily: font.regular, fontSize: 13.5, lineHeight: 19, color: c.ink }}>
-                  I agree that DandoEV and {providerName} verify my NIN and match my live selfie with my official NIMC record.
+                  I agree that DandoEv and {providerName} verify my NIN and match my live selfie with my official NIMC record.
                 </Text>
               </Checkbox>
             </Card>

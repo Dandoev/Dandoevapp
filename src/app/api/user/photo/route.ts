@@ -15,7 +15,7 @@ export const GET = withAuth(async (_req: NextRequest, ctx: ApiContext) => {
 
 /**
  * POST /api/user/photo (multipart "file") — set your profile photo.
- * Kept in private storage (it's a picture of you): only you and DandoEV staff can see it.
+ * Kept in private storage (it's a picture of you): only you and DandoEv staff can see it.
  */
 export const POST = withAuth(async (req: NextRequest, ctx: ApiContext) => {
   const rl = await checkRateLimit(`profile-photo:${ctx.user.sub}`, { maxRequests: 10, windowSeconds: 3600 });

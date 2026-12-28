@@ -13,13 +13,13 @@ import { Bike, AlertTriangle } from 'lucide-react';
 const BNPL_STEPS = ['KYC Verification', 'Financial', 'Loan Terms', 'Guarantor', 'Submit'];
 /**
  * Ask the browser for the applicant's location once. Resolves to undefined if
- * they decline, the device can't tell, or it takes too long — never blocks submission.
+ * they decline, the device can't tell, or it takes too long (they type where they are instead).
  */
 function getOneTimeLocation(): Promise<{ latitude: number; longitude: number; accuracy: number } | undefined> {
     return new Promise((resolve) => {
         if (typeof navigator === 'undefined' || !navigator.geolocation) return resolve(undefined);
         navigator.geolocation.getCurrentPosition(
-            (pos) => resolve({ latitude: pos.coords.latitude, longitude: pos.coords.longitude, accuracy: pos.coords.accuracy }),
+            (pos) => resolve({ latitude: pos.coords.latitude, longitude: pos.coords.longitude, accuracy: Math.min(pos.coords.accuracy, 100_000) }),
             () => resolve(undefined),
             { enableHighAccuracy: true, timeout: 10000, maximumAge: 60000 }
         );
@@ -68,7 +68,18 @@ export default function LoanTermsPage() {
     const repaymentIntervalDays = chosenFrequency && frequencies.includes(chosenFrequency) ? chosenFrequency : defaultFrequency(terms);
     const frequency = frequencyOf(repaymentIntervalDays);
     const [accepted, setAccepted] = useState(false);
-    const [shareLocation, setShareLocation] = useState(false);
+    const [applicationLocation, setApplicationLocation] = useState<{ latitude: number; longitude: number; accuracy: number } | null>(null);
+    const [locating, setLocating] = useState(false);
+    const [locationFailed, setLocationFailed] = useState(false);
+    const [typedLocation, setTypedLocation] = useState('');
+    const hasLocation = !!applicationLocation || typedLocation.trim().length >= 5;
+    const shareLocation = async () => {
+        setLocating(true);
+        setLocationFailed(false);
+        const loc = await getOneTimeLocation();
+        setLocating(false);
+        if (loc) setApplicationLocation(loc); else setLocationFailed(true);
+    };
     const [loading, setLoading] = useState(false);
     
     // Delivery State
@@ -267,25 +278,36 @@ export default function LoanTermsPage() {
                             I have read and agree to the <Link href="/terms" target="_blank" style={{ color: 'var(--primary)', fontWeight: 600, textDecoration: 'underline' }}>Full Terms & Conditions</Link>, Privacy Policy, and BNPL Agreement.
                         </div>
                     </label>
-                    <label style={{ display: 'flex', alignItems: 'flex-start', gap: '0.75rem', cursor: 'pointer', marginTop: '0.75rem' }}>
-                        <input type="checkbox" checked={shareLocation} onChange={e => setShareLocation(e.target.checked)}
-                            style={{ marginTop: '0.25rem', width: '18px', height: '18px', accentColor: 'var(--primary)' }} />
-                        <div style={{ fontSize: 'var(--text-sm)', color: 'var(--gray-700)' }}>
-                            <strong>Optional:</strong> share my current location once to help verify my application address. DandoEv does not track your phone.
+                    <div style={{ marginTop: '1rem', fontSize: 'var(--text-sm)', color: 'var(--gray-700)' }}>
+                        <div style={{ marginBottom: '0.5rem' }}>
+                            <strong>Where you are applying from:</strong> we record it once to help verify your address, with the device you apply from. DandoEv does not track your phone.
                         </div>
-                    </label>
+                        <button type="button" className="btn btn-ghost btn-sm" onClick={shareLocation} disabled={locating}>
+                            {locating ? 'Finding your location…' : applicationLocation ? '✓ Location added' : 'Share my location'}
+                        </button>
+                        {locationFailed && (
+                            <div role="alert" style={{ marginTop: '0.5rem', color: 'var(--danger)' }}>
+                                We couldn&apos;t get your location. Try again, or type where you are below.
+                            </div>
+                        )}
+                        {!applicationLocation && (
+                            <div className="form-group" style={{ marginTop: '0.75rem' }}>
+                                <label className="form-label" htmlFor="typed-location">Or type the address or area you are in now</label>
+                                <input id="typed-location" className="form-input" maxLength={200} placeholder="e.g. 12 Allen Avenue, Ikeja, Lagos" value={typedLocation} onChange={e => setTypedLocation(e.target.value)} />
+                            </div>
+                        )}
+                    </div>
                 </div>
 
                 <div className="flex justify-between" style={{ marginTop: '1.5rem' }}>
                     <Link href="/bnpl/financial" className="btn btn-ghost">← Back</Link>
                     <button 
                         onClick={async () => {
-                            if (!accepted || (deliveryType === 'home' && (!deliveryState || !deliveryAddress))) return;
+                            if (!accepted || !hasLocation || (deliveryType === 'home' && (!deliveryState || !deliveryAddress))) return;
                             setLoading(true);
                             try {
                                 const saved = JSON.parse(sessionStorage.getItem('bnpl_data') || '{}');
                                 const token = document.cookie.split('token=')[1]?.split(';')[0];
-                                const applicationLocation = shareLocation ? await getOneTimeLocation() : undefined;
                                 
                                 const payload = { 
                                     bikeId: bike.id,
@@ -324,8 +346,9 @@ export default function LoanTermsPage() {
                                         phone: g.phone,
                                         relationship: g.relationship
                                     })) || [],
-                                    // One-time location, only if the applicant opted in
-                                    applicationLocation,
+                                    // One-time location, or what they typed instead
+                                    applicationLocation: applicationLocation ?? undefined,
+                                    typedLocation: applicationLocation ? undefined : typedLocation.trim(),
                                     // Documents are uploaded during the KYC step and attached to the loan by the server.
                                 };
                                 
@@ -335,8 +358,8 @@ export default function LoanTermsPage() {
                             } catch (e) { alert('Something went wrong. Please try again.'); }
                             finally { setLoading(false); }
                         }}
-                        className={`btn btn-primary ${(!accepted || (deliveryType === 'home' && (!deliveryState || !deliveryAddress)) || loading) ? 'disabled' : ''}`}
-                        style={{ pointerEvents: (accepted && (deliveryType === 'pickup' || (deliveryState && deliveryAddress)) && !loading) ? 'auto' : 'none', opacity: (accepted && (deliveryType === 'pickup' || (deliveryState && deliveryAddress))) ? 1 : 0.5 }}>
+                        className={`btn btn-primary ${(!accepted || !hasLocation || (deliveryType === 'home' && (!deliveryState || !deliveryAddress)) || loading) ? 'disabled' : ''}`}
+                        style={{ pointerEvents: (accepted && hasLocation && (deliveryType === 'pickup' || (deliveryState && deliveryAddress)) && !loading) ? 'auto' : 'none', opacity: (accepted && hasLocation && (deliveryType === 'pickup' || (deliveryState && deliveryAddress))) ? 1 : 0.5 }}>
                         {loading ? 'Saving…' : 'Continue to guarantors →'}
                     </button>
                 </div>

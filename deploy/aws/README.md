@@ -1,4 +1,4 @@
-# DandoEV on AWS (EC2)
+# DandoEv on AWS (EC2)
 
 The server runs the same app as Render: website, API and background workers. It uses the same
 database (Supabase) and Redis (Upstash), so both can run side by side while you test. The daily

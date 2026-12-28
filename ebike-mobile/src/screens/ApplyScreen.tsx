@@ -12,7 +12,9 @@ import { api } from '../lib/api';
 import { missingDetails } from '../lib/profileCheck';
 import { isKycDone, nextScreenFor } from '../lib/kycLimits';
 import type { KycProgress, Me } from '../lib/types';
-import { captureLocationOnce } from '../lib/location';
+import type { CapturedLocation } from '../lib/location';
+import { LocationRow } from '../components/LocationRow';
+import { applicantDevice } from '../lib/device';
 import { InsuranceRow } from '../components/InsuranceRow';
 import { BNPL, allowedFrequencies, everyLabel, frequencyTitle, perLabel, quotePlan, restDayNote, recommendedTenure, usableFrequency, useLoanTerms } from '../lib/bnpl';
 import { chosenPlan, choosePlan, takeReadyForReview, type ChosenPlan } from '../lib/applyFlow';
@@ -58,7 +60,10 @@ export default function ApplyScreen() {
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [submitting, setSubmitting] = useState(false);
   const [consent, setConsent] = useDraft(`${d}.consent`, false);
-  const [shareLocation, setShareLocation] = useDraft(`${d}.shareLocation`, false);
+  // Read once when they tap the row on the review, never kept on the phone. Or typed, if they'd rather not share it.
+  const [location, setLocation] = useState<CapturedLocation | null>(null);
+  const [typedLocation, setTypedLocation] = useState('');
+  const hasLocation = !!location || typedLocation.trim().length >= 5;
   // The account number is never stored on the phone: it's typed again.
   const [f, setF] = useDraft<Finance>(`${d}.finance`, { method: '', bankName: '', bankCode: '', bankAccountNumber: '', bankAccountName: '' }, { omit: ['bankAccountNumber', 'bankAccountName'] });
   const [gate, setGate] = useState<Gate>('loading');
@@ -121,10 +126,9 @@ export default function ApplyScreen() {
 
   const submit = async () => {
     if (!consent) { Alert.alert('Consent needed', 'Please confirm the credit check to submit your application.'); return; }
+    if (!hasLocation) { Alert.alert('Where are you applying from?', 'Share your location, or type the address or area you are in now.'); return; }
     setSubmitting(true);
     try {
-      // Optional, one-time, only if the applicant ticked the box and allows it.
-      const applicationLocation = shareLocation ? await captureLocationOnce() : null;
       const manual = !savedBank && f.method === 'manual';
       const res = await api<{ data?: { id: string } }>('/api/loans', {
         method: 'POST',
@@ -142,7 +146,8 @@ export default function ApplyScreen() {
           monthlyRepayment: quote.installmentAmount,
           totalRepayable: quote.totalRepayable,
           ...(manual ? { bankName: f.bankName.trim(), bankAccountNumber: f.bankAccountNumber, bankAccountName: f.bankAccountName.trim() } : {}),
-          ...(applicationLocation ? { applicationLocation } : {}),
+          ...(location ? { applicationLocation: location } : { typedLocation: typedLocation.trim() }),
+          device: applicantDevice,
         },
       });
       clearDrafts(d);
@@ -188,14 +193,14 @@ export default function ApplyScreen() {
     <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
       <Screen
         topBar={<TopBar title={STEP_TITLES[step]} onBack={back} />}
-        footer={step < 1 ? <Button title="Continue" onPress={next} /> : <Button title="Submit application" onPress={submit} loading={submitting} disabled={!consent} />}
+        footer={step < 1 ? <Button title="Continue" onPress={next} /> : <Button title="Submit application" onPress={submit} loading={submitting} disabled={!consent || !hasLocation} />}
       >
         <Pad>
           <StepBar total={3} current={step === 0 ? 1 : 3} />
           {step === 0 ? <Financial f={f} setF={setF} errors={errors} savedBank={savedBank} /> : null}
           {step === 1 ? (
             <Review bike={bike} quote={quote} f={f} kyc={kyc} savedBank={savedBank} consent={consent} setConsent={setConsent}
-              shareLocation={shareLocation} setShareLocation={setShareLocation} edit={setStep}
+              location={location} setLocation={setLocation} typedLocation={typedLocation} setTypedLocation={setTypedLocation} edit={setStep}
               price={Number(bike.price)} tenure={tenure} frequency={frequency}
               onPlan={(t: number, d: number) => updatePlan({ tenure: t, repaymentIntervalDays: d })}
               addGuarantors={() => nav.push('KycGuarantors', { bike, apply: true })} />
@@ -292,7 +297,7 @@ function Financial({ f, setF, errors, savedBank }: { f: Finance; setF: (v: Finan
   );
 }
 
-function Review({ bike, quote, price, tenure, frequency, onPlan, addGuarantors, f, kyc, savedBank, consent, setConsent, shareLocation, setShareLocation, edit }: any) {
+function Review({ bike, quote, price, tenure, frequency, onPlan, addGuarantors, f, kyc, savedBank, consent, setConsent, location, setLocation, typedLocation, setTypedLocation, edit }: any) {
   const c = useTheme();
   const [changing, setChanging] = useState(false);
   const editLink = (s: number) => <Text onPress={() => edit(s)} style={{ fontFamily: font.semibold, fontSize: 14, color: c.brandOnSurface }}>Edit</Text>;
@@ -329,21 +334,35 @@ function Review({ bike, quote, price, tenure, frequency, onPlan, addGuarantors, 
           <Cell leading={<Users size={18} color={c.crit} />} title="Guarantors" subtitle={kyc?.guarantors?.state === 'needs_info' ? 'A guarantor declined: add someone else' : 'Add your 2 guarantors before you submit'} right={<Text onPress={addGuarantors} style={{ fontFamily: font.semibold, fontSize: 14, color: c.brandOnSurface }}>Add</Text>} />
         )}
       </Group>
+      <WhereYouAre location={location} setLocation={setLocation} typed={typedLocation} setTyped={setTypedLocation} />
       <View style={{ marginTop: 18 }}>
         <Checkbox checked={consent} onChange={setConsent}>
           <Text style={{ fontFamily: font.regular, fontSize: 13.5, lineHeight: 19, color: c.ink2 }}>
-            I allow DandoEV to check my credit history using my BVN, and confirm these details are true.
-          </Text>
-        </Checkbox>
-      </View>
-      <View style={{ marginTop: 12 }}>
-        <Checkbox checked={shareLocation} onChange={setShareLocation}>
-          <Text style={{ fontFamily: font.regular, fontSize: 13.5, lineHeight: 19, color: c.ink2 }}>
-            Share my location once with this application (optional). It helps us confirm where you live and is never tracked.
+            I allow DandoEv to check my credit history using my BVN, and confirm these details are true.
           </Text>
         </Checkbox>
       </View>
     </View>
+  );
+}
+
+/** Where they are applying from: the phone's location, or typed if they'd rather not share it. */
+function WhereYouAre({ location, setLocation, typed, setTyped }: { location: CapturedLocation | null; setLocation: (v: CapturedLocation) => void; typed: string; setTyped: (v: string) => void }) {
+  const c = useTheme();
+  const [typing, setTyping] = useState(!!typed);
+  return (
+    <>
+      <LocationRow location={location} onLocation={setLocation} onProblem={() => setTyping(true)} hint="Helps us confirm where you live" />
+      {location ? null : typing ? (
+        <View style={{ marginTop: 14 }}>
+          <Field label="Or type the address or area you are in now" value={typed} onChangeText={setTyped} placeholder="e.g. 12 Allen Avenue, Ikeja, Lagos" maxLength={200}
+            helper="You can still apply. Our team may need to check your address with you, which can take longer." />
+        </View>
+      ) : (
+        <Text onPress={() => setTyping(true)} accessibilityRole="button" style={{ fontFamily: font.semibold, fontSize: 14, color: c.brandOnSurface, marginTop: 12 }}>Type where I am instead</Text>
+      )}
+      <Note icon={ShieldCheck}>If you share it, we record your location once. We also record the phone you apply from. We don't track you.</Note>
+    </>
   );
 }
 

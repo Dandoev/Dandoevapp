@@ -6,6 +6,7 @@ vi.mock('@/lib/integration-settings', () => ({ getSetting: async (key: string) =
 import { distanceKm, classifyDistance, geocodeAddress } from '@/lib/address-check';
 import { signupSchema, createLoanSchema, createOrderSchema, initializePaymentSchema } from '@/lib/schemas';
 import { capturedLocationSchema } from '@/lib/location';
+import { applicantDeviceLabel } from '@/lib/device-label';
 import { calculateInstallment, isValidNigerianPhone, isValidBVN } from '@/lib/utils';
 
 beforeEach(() => {
@@ -61,6 +62,19 @@ describe('application location vs stated address', () => {
   });
 });
 
+describe('the device an application was sent from', () => {
+  it('names the phone from what the app sends', () => {
+    expect(applicantDeviceLabel({ brand: 'Samsung', model: 'SM-A546B', os: 'Android 14', appVersion: '1.1.2' }, null)).toBe('Samsung SM-A546B · Android 14 · DandoEv app 1.1.2');
+    expect(applicantDeviceLabel({ brand: 'Tecno', model: 'TECNO KL4' }, null)).toBe('TECNO KL4 · DandoEv app');
+  });
+  it('falls back to the user-agent for older apps and the website', () => {
+    expect(applicantDeviceLabel(undefined, 'DandoEv/1.1.2 (Android 14; Pixel 7)')).toBe('Pixel 7 · DandoEv app');
+    expect(applicantDeviceLabel(undefined, 'DandoEV/1.1.2 (Android 14; Pixel 7)')).toBe('Pixel 7 · DandoEv app'); // the older spelling
+    expect(applicantDeviceLabel(undefined, 'Mozilla/5.0 (Windows NT 10.0) Chrome/120 Safari/537.36')).toBe('Chrome on Windows');
+    expect(applicantDeviceLabel(undefined, null)).toBe('Web browser');
+  });
+});
+
 describe('input validation', () => {
   const signup = { firstName: 'Chinedu', lastName: 'Okafor', email: 'C@Example.com', password: 'Strong#Pass1' };
   it('accepts a valid signup and lower-cases the email', () => {
@@ -77,6 +91,12 @@ describe('input validation', () => {
     expect(createLoanSchema.safeParse(loan).success).toBe(true);
     expect(createLoanSchema.safeParse({ ...loan, bvn: '123' }).success).toBe(false);
     expect(createLoanSchema.safeParse({ ...loan, ninNumber: '1234567890a' }).success).toBe(false);
+  });
+
+  it('lets someone who does not share their location type where they are', () => {
+    const loan = { bikeId: crypto.randomUUID(), bikeName: 'S', bikePrice: 1, loanAmount: 1, interestRate: 4, tenure: 12, monthlyRepayment: 1, totalRepayable: 1 };
+    expect(createLoanSchema.safeParse({ ...loan, typedLocation: '12 Allen Avenue, Ikeja' }).success).toBe(true);
+    expect(createLoanSchema.safeParse({ ...loan, typedLocation: ' a ' }).success).toBe(false);
   });
 
   it('rejects impossible coordinates for a shared location', () => {

@@ -47,7 +47,7 @@ export default function GuarantorShareLinks({ loanId }: { loanId: string }) {
     const share = async (g: G) => {
         if (!g.inviteLink || !g.shareMessage) return;
         if (navigator.share) {
-            try { await navigator.share({ title: 'DandoEV guarantor form', text: g.shareMessage }); return; } catch { /* closed: fall back to copy */ }
+            try { await navigator.share({ title: 'DandoEv guarantor form', text: g.shareMessage }); return; } catch { /* closed: fall back to copy */ }
         }
         await copy(g);
     };

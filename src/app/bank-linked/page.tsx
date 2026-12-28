@@ -17,7 +17,7 @@ export default function BankLinkedPage() {
       <div style={{ maxWidth: 420, textAlign: 'center' }}>
         <h1 style={{ fontSize: 24, fontWeight: 700, color: '#0E0F2A', margin: 0 }}>Bank account connected</h1>
         <p style={{ color: '#5B5D76', marginTop: 12, lineHeight: 1.5 }}>
-          Thank you. You can go back to the DandoEV app now. We&apos;ll use this to review your application.
+          Thank you. You can go back to the DandoEv app now. We&apos;ll use this to review your application.
         </p>
       </div>
     </main>

@@ -29,14 +29,14 @@ export default function DirectDebitPage() {
         const q = new URLSearchParams(window.location.search);
         if (q.has('expired') || q.has('error')) {
             setLinkProblem(q.has('expired')
-                ? 'This link isn’t complete or isn’t valid. Open the full link from your SMS again, open the DandoEV app → Payments → "Pay automatically from your bank", or ask us to send a new link.'
+                ? 'This link isn’t complete or isn’t valid. Open the full link from your SMS again, open the DandoEv app → Payments → "Pay automatically from your bank", or ask us to send a new link.'
                 : q.get('error') === 'plan'
                 ? 'There is no current plan on your account to set up direct debit for. If you think this is wrong, please contact us.'
                 : q.get('error') === 'bank'
                 ? 'Automatic payments don’t work with that bank yet. Open the link again and choose another bank, or pay from your wallet or with a card.'
                 : q.get('error') === 'limit'
-                ? 'This link has been opened too many times today. Please try again tomorrow, or use the DandoEV app → Payments.'
-                : 'We couldn’t open the direct-debit page just now. Please try the link again in a few minutes, or use the DandoEV app → Payments.');
+                ? 'This link has been opened too many times today. Please try again tomorrow, or use the DandoEv app → Payments.'
+                : 'We couldn’t open the direct-debit page just now. Please try the link again in a few minutes, or use the DandoEv app → Payments.');
             return;
         }
         if (q.has('choose') && q.get('u') && q.get('t')) {

@@ -27,7 +27,7 @@ export default function LockScreen({ onUnlock, onSwitchAccount }: { onUnlock: ()
 
   const promptBiometric = useCallback(async (b: Biometrics) => {
     setError(null);
-    const ok = await authenticate(`Unlock DandoEV with ${b.label}`).catch(() => false);
+    const ok = await authenticate(`Unlock DandoEv with ${b.label}`).catch(() => false);
     if (ok) handlers.current.onUnlock();
   }, []);
 

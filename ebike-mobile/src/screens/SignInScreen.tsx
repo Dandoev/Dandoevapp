@@ -61,7 +61,7 @@ export default function SignInScreen() {
       <Screen
         topBar={<TopBar onBack={nav.canGoBack ? nav.back : undefined} />}
         footer={<Text style={{ textAlign: 'center', fontFamily: font.regular, fontSize: 14, color: c.ink2, paddingBottom: 6 }}>
-          New to DandoEV? <Text onPress={() => nav.replace('SignUp')} style={{ color: c.brandOnSurface, fontFamily: font.semibold }}>Create account</Text>
+          New to DandoEv? <Text onPress={() => nav.replace('SignUp')} style={{ color: c.brandOnSurface, fontFamily: font.semibold }}>Create account</Text>
         </Text>}
       >
         <Pad style={{ paddingTop: 12 }}>

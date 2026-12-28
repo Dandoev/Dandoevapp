@@ -1,10 +1,10 @@
 // ============================================================
-// Money DandoEV gives customers: a bonus, a refund, compensation after a complaint, or a
+// Money DandoEv gives customers: a bonus, a refund, compensation after a complaint, or a
 // goodwill top-up. It goes into the customer's main wallet (they can pay with it or withdraw
-// it) and is always marked as coming from DandoEV, so it can be told apart from money the
+// it) and is always marked as coming from DandoEv, so it can be told apart from money the
 // customer paid in:
 //   ledger: debit  expense:customer_credits:<kind>   credit  wallet_main:<userId>
-//   reference credit-<batchId>-<userId>, details "From DandoEV (<kind>): <reason>"
+//   reference credit-<batchId>-<userId>, details "From DandoEv (<kind>): <reason>"
 //
 // One customer or a group (everyone, riders with a running plan, verified customers), now or
 // on a date. A dated one waits in the list (it can be cancelled) and is sent by the daily run.
@@ -101,7 +101,7 @@ export async function audience(group: CreditGroup): Promise<string[]> {
 /** Pay one customer from a batch. False if they were already paid from it. */
 async function payOne(batch: CreditBatch, userId: string): Promise<boolean> {
   const reference = `credit-${batch.id}-${userId}`;
-  const details = `From DandoEV (${CREDIT_KINDS[batch.kind].toLowerCase()}): ${batch.reason}`.slice(0, 250);
+  const details = `From DandoEv (${CREDIT_KINDS[batch.kind].toLowerCase()}): ${batch.reason}`.slice(0, 250);
   const paid = await prisma.$transaction(async (tx) => {
     const already = await tx.ledgerEntry.findFirst({ where: { reference, account: `wallet_main:${userId}` }, select: { id: true } });
     if (already) return false;
@@ -117,8 +117,8 @@ async function payOne(batch: CreditBatch, userId: string): Promise<boolean> {
   });
   if (paid) {
     await enqueueNotification({
-      userId, type: 'payment_success', title: `${naira(batch.amount)} from DandoEV`,
-      message: batch.message?.trim() || `We have added ${naira(batch.amount)} to your DandoEV wallet (${CREDIT_KINDS[batch.kind].toLowerCase()}).`,
+      userId, type: 'payment_success', title: `${naira(batch.amount)} from DandoEv`,
+      message: batch.message?.trim() || `We have added ${naira(batch.amount)} to your DandoEv wallet (${CREDIT_KINDS[batch.kind].toLowerCase()}).`,
       channels: ['push', 'email'],
     }).catch(() => null);
   }
@@ -192,7 +192,7 @@ export async function runDueCredits(): Promise<number> {
   return due.length;
 }
 
-/** What DandoEV has given one customer (for the admin wallet panel). */
+/** What DandoEv has given one customer (for the admin wallet panel). */
 export async function creditsFor(userId: string) {
   const rows = await prisma.ledgerEntry.findMany({
     where: { account: `wallet_main:${userId}`, reference: { startsWith: 'credit-' } },

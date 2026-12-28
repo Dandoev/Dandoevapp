@@ -81,7 +81,7 @@ export default function TransactionsScreen() {
       const html = statementHtml(month, data.items.filter(i => i.status === 'success'), data.totals, me);
       const { uri } = await Print.printToFileAsync({ html, width: 595, height: 842 });
       if (await Sharing.isAvailableAsync()) {
-        await Sharing.shareAsync(uri, { mimeType: 'application/pdf', UTI: 'com.adobe.pdf', dialogTitle: 'DandoEV statement' });
+        await Sharing.shareAsync(uri, { mimeType: 'application/pdf', UTI: 'com.adobe.pdf', dialogTitle: 'DandoEv statement' });
       } else {
         Alert.alert('Statement saved', uri);
       }
@@ -188,7 +188,7 @@ function statementHtml(month: Date, items: Transaction[], totals: Totals, me: Me
     .in { color: #1E7A4C; }
     .foot { margin-top: 22px; color: #8A8B9A; font-size: 9px; }
   </style></head><body>
-    <div class="brand">DANDOEV</div>
+    <div class="brand">DandoEv</div>
     <h1>Statement · ${esc(title)}</h1>
     <div class="muted">${esc(`${me.firstName} ${me.lastName}`)} · ${esc(me.email ?? me.phone ?? "")}</div>
     <div class="boxes">
@@ -198,6 +198,6 @@ function statementHtml(month: Date, items: Transaction[], totals: Totals, me: Me
     </div>
     ${items.length ? `<table><thead><tr><th style="width:22%">Date</th><th>Description</th><th style="text-align:right">Amount</th></tr></thead><tbody>${rows}</tbody></table>`
       : '<p class="muted">No completed transactions this month.</p>'}
-    <div class="foot">Generated ${esc(dayMonthYear(new Date()))} from the DandoEV app. Amounts in Nigerian naira.</div>
+    <div class="foot">Generated ${esc(dayMonthYear(new Date()))} from the DandoEv app. Amounts in Nigerian naira.</div>
   </body></html>`;
 }

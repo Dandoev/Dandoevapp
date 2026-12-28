@@ -72,7 +72,7 @@ export async function POST(req: NextRequest) {
 
     if (ADMIN_ROLES.includes(user.role)) {
       await supabaseAdmin.auth.admin.signOut(data.session.access_token).catch(() => null);
-      return NextResponse.json({ error: 'Admin accounts can only sign in on the DandoEV web app.' }, { status: 403 });
+      return NextResponse.json({ error: 'Admin accounts can only sign in on the DandoEv web app.' }, { status: 403 });
     }
 
     await prisma.user.update({ where: { id: user.id }, data: { lastLoginAt: new Date() } });

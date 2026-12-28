@@ -83,7 +83,7 @@ export async function changeName(input: {
     });
     await saveNotice(tx, {
       userId, type: 'name_changed', title: 'Your name was changed',
-      message: `The name on your DandoEV account is now ${to}.${byStaff ? ' Our team corrected it.' : ''} If this is wrong, please contact us.`,
+      message: `The name on your DandoEv account is now ${to}.${byStaff ? ' Our team corrected it.' : ''} If this is wrong, please contact us.`,
     }, outbox);
   });
   pushNotices(outbox);

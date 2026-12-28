@@ -137,11 +137,11 @@ async function notifyCustomer(userId: string, action: AccountAction, extra = '')
   if (!user) return null;
   const first = user.firstName || 'there';
   const text = action === 'delete'
-    ? `DandoEV: Hello ${first}, your DandoEV account has been closed by our team.${extra} You can register again any time in the DandoEV app. Questions? Contact DandoEV support.`
-    : `DandoEV: Hello ${first}, your KYC has been reset by our team. Please open the DandoEV app and complete your KYC again to apply for Buy Now, Pay Later.`;
+    ? `DandoEv: Hello ${first}, your DandoEv account has been closed by our team.${extra} You can register again any time in the DandoEv app. Questions? Contact DandoEv support.`
+    : `DandoEv: Hello ${first}, your KYC has been reset by our team. Please open the DandoEv app and complete your KYC again to apply for Buy Now, Pay Later.`;
   try {
     if (!isPlaceholderEmail(user.email)) {
-      await sendEmail(user.email, action === 'delete' ? 'Your DandoEV account has been closed' : 'Please complete your KYC again', `<p>${text.replace(/^DandoEV: /, '')}</p>`);
+      await sendEmail(user.email, action === 'delete' ? 'Your DandoEv account has been closed' : 'Please complete your KYC again', `<p>${text.replace(/^DandoEv: /i, '')}</p>`);
       return 'email';
     }
     if (user.phone) {
@@ -206,7 +206,7 @@ export async function resetCustomerKyc(userId: string, actor: { id: string; ip?:
   if (!preview) throw new AccountActionError('Customer not found', 404);
   if (preview.blockers.length) throw new AccountActionError(preview.blockers.join(' '));
 
-  const cancelled = await cancelOpenApplications(userId, `Cancelled: KYC reset by DandoEV (${reason}).`);
+  const cancelled = await cancelOpenApplications(userId, `Cancelled: KYC reset by DandoEv (${reason}).`);
   await eraseKyc(userId, true);
   forgetUserProfile(userId);
   const notified = await notifyCustomer(userId, 'reset_kyc');
@@ -298,7 +298,7 @@ export async function deleteCustomerAccount(
   }
 
   if (force) forced = await closeForForceDelete(userId, reason);
-  const cancelled = await cancelOpenApplications(userId, `Cancelled: account closed by DandoEV (${reason}).`);
+  const cancelled = await cancelOpenApplications(userId, `Cancelled: account closed by DandoEv (${reason}).`);
   // Tell them first: their phone and email are erased by the deletion.
   const moneyNote = [
     debtPaid > 0 ? ` ${ngn(debtPaid)} from your wallet paid what was left on your plan.` : '',

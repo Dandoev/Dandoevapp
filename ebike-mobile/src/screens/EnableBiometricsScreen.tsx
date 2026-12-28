@@ -33,7 +33,7 @@ export default function EnableBiometricsScreen() {
 
   const turnOn = async () => {
     setBusy(true);
-    const ok = await authenticate(`Turn on ${label} for DandoEV`).catch(() => false);
+    const ok = await authenticate(`Turn on ${label} for DandoEv`).catch(() => false);
     setBusy(false);
     if (!ok) { Alert.alert(`${Title} wasn't turned on`, 'You can try again any time from Profile.'); return; }
     await setBiometricLock(true);
@@ -51,7 +51,7 @@ export default function EnableBiometricsScreen() {
         </View>
         <T v="title1" style={{ marginTop: 26, textAlign: 'center' }}>{bio?.isFace || (!bio && Platform.OS === 'ios') ? 'Sign in with a glance' : 'Sign in with a touch'}</T>
         <T v="body" style={{ marginTop: 10, textAlign: 'center', maxWidth: 300 }}>
-          {`Use ${label} to open DandoEV instead of typing your password. Your ${bio?.isFace ? 'face data' : bio?.kind === 'iris' ? 'iris data' : 'fingerprint'} never leaves this phone.`}
+          {`Use ${label} to open DandoEv instead of typing your password. Your ${bio?.isFace ? 'face data' : bio?.kind === 'iris' ? 'iris data' : 'fingerprint'} never leaves this phone.`}
         </T>
         {bio && !bio.available ? (
           <T v="caption" color={c.warn} style={{ marginTop: 12, textAlign: 'center' }}>

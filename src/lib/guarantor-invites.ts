@@ -56,7 +56,7 @@ export async function shareableInviteLink(g: { id: string; status: string; invit
 
 /** The message that goes with a shared link. */
 export const inviteShareMessage = (guarantorName: string, applicant: string, link: string) =>
-  `Hello ${guarantorName.split(' ')[0]}, I named you as my guarantor for a DandoEV bike payment plan. Please open this link to fill in your details (name, photo, NIN and documents) and submit: ${link}\n— ${applicant}`;
+  `Hello ${guarantorName.split(' ')[0]}, I named you as my guarantor for a DandoEv bike payment plan. Please open this link to fill in your details (name, photo, NIN and documents) and submit: ${link}\n— ${applicant}`;
 
 /**
  * Text (and email) one guarantor their link. Sent directly, not through the background
@@ -67,7 +67,7 @@ async function deliverInvite(g: Guarantor, applicant: string, bikeName: string |
   const token = await freshToken(g);
   const link = inviteUrl(token);
   const first = g.fullName.split(' ')[0];
-  const sms = `DandoEV: Hello ${first}, ${applicant} named you as their guarantor for a ${bikeName ?? 'bike'} payment plan. Fill in your details and documents here: ${link}`;
+  const sms = `DandoEv: Hello ${first}, ${applicant} named you as their guarantor for a ${bikeName ?? 'bike'} payment plan. Fill in your details and documents here: ${link}`;
   const log = logger.child({ service: 'guarantor-invites', guarantorId: g.id });
   let delivered = false;
   if (g.phone) {
@@ -81,7 +81,7 @@ async function deliverInvite(g: Guarantor, applicant: string, bikeName: string |
   if (g.email) {
     try {
       await sendEmail(g.email, `${applicant} asked you to be their guarantor`,
-        `<p>Hello ${first},</p><p>${applicant} named you as their guarantor for a ${bikeName ?? 'DandoEV bike'} payment plan.</p><p><a href="${link}">Open your guarantor form</a> to add your photo, NIN and documents. The link is valid for ${INVITE_DAYS} days.</p>`);
+        `<p>Hello ${first},</p><p>${applicant} named you as their guarantor for a ${bikeName ?? 'DandoEv bike'} payment plan.</p><p><a href="${link}">Open your guarantor form</a> to add your photo, NIN and documents. The link is valid for ${INVITE_DAYS} days.</p>`);
       delivered = true;
     } catch (error) {
       log.error({ error: (error as Error).message }, 'Guarantor invite email failed');

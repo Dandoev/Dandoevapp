@@ -12,7 +12,7 @@ import logger from '@/lib/logger';
 
 type Params = { params: Promise<{ token: string }> };
 
-const CONSENT = 'I confirm the information I have given is accurate. I agree to guarantee this payment plan: if the customer does not pay, DandoEV may contact me and I may be asked to pay the amount owed.';
+const CONSENT = 'I confirm the information I have given is accurate. I agree to guarantee this payment plan: if the customer does not pay, DandoEv may contact me and I may be asked to pay the amount owed.';
 
 const ip = (req: NextRequest) => req.headers.get('x-forwarded-for')?.split(',')[0]?.trim() || 'unknown';
 
@@ -54,7 +54,7 @@ export async function GET(req: NextRequest, { params }: Params) {
     data: {
       // Only the applicant's first name and initial: the link travels by SMS.
       applicant: `${g.applicant.firstName} ${g.applicant.lastName.charAt(0)}.`,
-      bikeName: g.loan?.bike?.name ?? 'DandoEV bike',
+      bikeName: g.loan?.bike?.name ?? 'DandoEv bike',
       installmentAmount: Number(g.loan?.monthlyRepayment ?? 0),
       frequency: g.loan ? frequencyOf(g.loan.repaymentIntervalDays).label : '',
       tenure: g.loan?.tenure ?? null,

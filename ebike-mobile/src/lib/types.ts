@@ -1,4 +1,4 @@
-/** Shapes returned by the DandoEV API (decimals arrive as strings or numbers). */
+/** Shapes returned by the DandoEv API (decimals arrive as strings or numbers). */
 export type Num = number | string;
 
 export type Bike = {
@@ -66,6 +66,10 @@ export type Loan = {
   disbursedAt?: string | null;
   /** Mono affordability across the bank accounts they connected. */
   affordability?: Affordability | null;
+  /** Being reviewed without the phone's location: they can still add it. */
+  needsLocation?: boolean;
+  /** Staff asked them to add it. */
+  locationRequested?: boolean;
   bike: { name: string; brand: string; price: Num; images: string[] };
   guarantors: Guarantor[];
   repayments: Repayment[];

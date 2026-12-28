@@ -1,7 +1,7 @@
 import { useColorScheme, TextStyle } from 'react-native';
 
 /**
- * DandoEV design tokens — see docs/design/DandoEV-Mobile-UI-Template.pdf.
+ * DandoEv design tokens — see docs/design/DandoEV-Mobile-UI-Template.pdf.
  * Components read colours from `useTheme()` and never hard-code hex values,
  * so light and dark mode stay in sync.
  */

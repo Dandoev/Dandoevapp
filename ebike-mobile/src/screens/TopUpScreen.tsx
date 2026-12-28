@@ -234,7 +234,7 @@ export default function TopUpScreen() {
               {method === 'transfer' ? (
                 <View style={{ marginTop: 14, padding: 14, borderRadius: 14, backgroundColor: c.paper, flexDirection: 'row', alignItems: 'center' }}>
                   <View style={{ flex: 1 }}>
-                    <T v="caption" style={{ fontSize: 12 }}>{`Your DandoEV account · ${transfer.bankName}`}</T>
+                    <T v="caption" style={{ fontSize: 12 }}>{`Your DandoEv account · ${transfer.bankName}`}</T>
                     <Text selectable style={{ fontFamily: font.semibold, fontSize: 22, color: c.ink, letterSpacing: 1, marginTop: 2, fontVariant: ['tabular-nums'] }}>
                       {transfer.accountNumber.replace(/(\d{4})(\d{3})(\d+)/, '$1 $2 $3')}
                     </Text>
@@ -260,7 +260,7 @@ export default function TopUpScreen() {
           ) : null}
           {stage === 'waiting'
             ? <T v="body" style={{ marginTop: 20, textAlign: 'center' }}>Finish paying in the Paystack page that opened, then come back and tap “I’ve paid”.</T>
-            : <Note icon={ShieldCheck} iconColor={c.pos}>Card payments happen on Paystack's secure page. DandoEV never sees your card details.</Note>}
+            : <Note icon={ShieldCheck} iconColor={c.pos}>Card payments happen on Paystack's secure page. DandoEv never sees your card details.</Note>}
         </Pad>
       </Screen>
     </KeyboardAvoidingView>

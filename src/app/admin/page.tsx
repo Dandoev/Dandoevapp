@@ -1063,6 +1063,9 @@ export default function AdminDashboard() {
                                                     🗓 Pickup {new Date(loan.pickup.at).toLocaleString('en-NG', { weekday: 'short', day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit', timeZone: 'Africa/Lagos' })}
                                                 </span>
                                             )}
+                                            {['pending', 'under_review'].includes(loan.status) && !loan.locationCheckpoints?.length && (
+                                                <span className="badge badge-warning" title={loan.typedLocation ? `Typed instead: ${loan.typedLocation}` : undefined}>⚠ Location not shared</span>
+                                            )}
                                             <span className={`badge ${getStatusColor(loan.status)}`}>{capitalize(loan.status)}</span>
                                             {/* The decision, without opening the card (approve asks for the bike's numbers). */}
                                             {['pending', 'under_review'].includes(loan.status) && (<>
@@ -1091,11 +1094,30 @@ export default function AdminDashboard() {
                                     </div>
 
                                     {openLoans.has(loan.id) && (<>
+                                    {/* The phone or browser the application was sent from (not recorded on older applications) */}
+                                    <div style={{ fontSize: 'var(--text-xs)', color: 'var(--gray-500)', marginBottom: '0.5rem' }}>
+                                        📱 {loan.applicationDevice ? <>Applied from <strong style={{ color: 'var(--gray-700)' }}>{loan.applicationDevice}</strong></> : 'Device not recorded.'}
+                                    </div>
                                     {/* Where they applied from vs the address they gave */}
                                     {(() => {
                                         const cp = loan.locationCheckpoints?.[0];
                                         if (!cp) {
-                                            return <div style={{ fontSize: 'var(--text-xs)', color: 'var(--gray-500)', marginBottom: '0.75rem' }}>📍 Applicant did not share their location.</div>;
+                                            return (
+                                                <div className="flex items-center gap-2" style={{ marginBottom: '0.75rem', flexWrap: 'wrap', fontSize: 'var(--text-xs)' }}>
+                                                    <span className="badge badge-warning">⚠ Applicant did not share their location</span>
+                                                    {loan.typedLocation && <span>They typed: <strong>{loan.typedLocation}</strong> (not checked)</span>}
+                                                    {loan.locationRequestedAt && <span style={{ color: 'var(--gray-500)' }}>Asked on {new Date(loan.locationRequestedAt).toLocaleString('en-NG')}</span>}
+                                                    {['pending', 'under_review'].includes(loan.status) && (
+                                                        <button className="btn btn-ghost btn-sm" style={{ fontSize: 'var(--text-xs)' }} onClick={async () => {
+                                                            const res = await fetch(`/api/admin/loans/${loan.id}/request-location`, { method: 'POST' });
+                                                            const d = await res.json().catch(() => ({}));
+                                                            alert(d.message || d.error || 'Could not send the request.');
+                                                            const lRes = await fetch('/api/loans?scope=all');
+                                                            if (lRes.ok) { const l = await lRes.json(); setLoans(l.data || []); }
+                                                        }}>{loan.locationRequestedAt ? 'Ask again' : 'Ask for location'}</button>
+                                                    )}
+                                                </div>
+                                            );
                                         }
                                         const km = cp.distanceFromStatedKm;
                                         const tone = cp.addressCheck === 'far' ? 'danger' : cp.addressCheck === 'same_area' ? 'warning' : cp.addressCheck === 'match' ? 'success' : 'default';
@@ -1109,6 +1131,9 @@ export default function AdminDashboard() {
                                         return (
                                             <div className="flex items-center gap-2" style={{ marginBottom: '0.75rem', flexWrap: 'wrap', fontSize: 'var(--text-xs)' }}>
                                                 <span className={`badge badge-${tone}`}>📍 {text}</span>
+                                                {loan.createdAt && new Date(cp.recordedAt).getTime() - new Date(loan.createdAt).getTime() > 10 * 60_000 && (
+                                                    <span style={{ color: 'var(--gray-500)' }}>(added later, {new Date(cp.recordedAt).toLocaleString('en-NG')}{loan.typedLocation ? `; first typed: ${loan.typedLocation}` : ''})</span>
+                                                )}
                                                 {cp.statedPrecision === 'APPROXIMATE' && cp.addressCheck !== 'not_found' && (
                                                     <span style={{ color: 'var(--gray-500)' }}>(address only placed to the town)</span>
                                                 )}

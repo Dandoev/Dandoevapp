@@ -94,7 +94,7 @@ export default function ForgotPasswordScreen() {
       <Screen topBar={<TopBar onClose={nav.back} />} footer={<Button title="Back to sign in" onPress={nav.back} />}>
         <Pad style={{ paddingTop: 40 }}>
           <StatusHeader icon={MailCheck} tone="pos" title="Check your email">
-            {`If ${email.trim()} has a DandoEV account, you'll get a link to set a new password. It expires in 1 hour.`}
+            {`If ${email.trim()} has a DandoEv account, you'll get a link to set a new password. It expires in 1 hour.`}
           </StatusHeader>
         </Pad>
       </Screen>

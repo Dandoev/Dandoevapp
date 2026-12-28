@@ -175,6 +175,7 @@ export async function performAccountDeletion(
     await tx.idempotencyKey.deleteMany({ where: { userId } });
     await tx.kycDocument.deleteMany({ where: { userId, loanId: null } });
     await tx.guarantor.updateMany({ where: { userId }, data: { userId: null } });
+    await tx.auditLog.updateMany({ where: { userId, action: 'loan_location_typed' }, data: { details: null } }); // an address they typed
 
     await tx.user.update({
       where: { id: userId },

@@ -41,7 +41,7 @@ export const POST = withAuth(
     // Dojah runs the check now (older app versions still call this): ask them to update.
     if (await dojahEnabled()) {
       return NextResponse.json(
-        { error: 'Please update the DandoEV app to do your face check, or upload a selfie photo instead.', code: 'USE_DOJAH' },
+        { error: 'Please update the DandoEv app to do your face check, or upload a selfie photo instead.', code: 'USE_DOJAH' },
         { status: 409 }
       );
     }
@@ -133,7 +133,7 @@ export const POST = withAuth(
 
       const session = await initiateMonoProve({
         customer: {
-          name: `${user.firstName} ${user.lastName}`.trim() || 'DandoEV Customer',
+          name: `${user.firstName} ${user.lastName}`.trim() || 'DandoEv Customer',
           email: user.email,
           phone: user.phone.trim(),
           ...(user.address ? { address: [user.address, user.city, user.state].filter(Boolean).join(', ') } : {}),

@@ -152,7 +152,7 @@ function Certificate({ c }: { c: NonNullable<Invite['certificate']> }) {
                     </div>
                     {row('Verified Guarantor:', c.guarantor)}
                     {row('Relationship:', c.relationship ?? '—')}
-                    {row('Financed Asset:', c.asset ?? 'DandoEV bike plan', 'var(--primary)')}
+                    {row('Financed Asset:', c.asset ?? 'DandoEv bike plan', 'var(--primary)')}
                     {c.principal ? row('Financed Principal:', formatNaira(c.principal)) : null}
                     {row('Identity Verification:', c.identity, 'var(--success)')}
                     {row('Timestamp:', <span style={{ fontFamily: 'monospace', fontWeight: 500 }}>{signed}</span>)}

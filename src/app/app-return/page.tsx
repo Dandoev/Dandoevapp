@@ -25,7 +25,7 @@ function AppReturn() {
       <div style={{ maxWidth: 420, textAlign: 'center' }}>
         <h1 style={{ fontSize: 24, fontWeight: 700, color: '#1C1C1F', margin: 0 }}>All done</h1>
         <p style={{ color: '#5B5D76', marginTop: 12, lineHeight: 1.5 }}>
-          {rider ? 'Close this page to go back to the DandoEv Riders app.' : 'You can go back to the DandoEV app now.'}
+          {rider ? 'Close this page to go back to the DandoEv Riders app.' : 'You can go back to the DandoEv app now.'}
         </p>
       </div>
     </main>

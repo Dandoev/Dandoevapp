@@ -35,7 +35,7 @@ export async function sendForceDeleteCode(actorId: string, userId: string, custo
   await prisma.systemConfig.upsert({ where: { key: key(actorId, userId) }, create: { key: key(actorId, userId), value: v }, update: { value: v } });
 
   const sentTo: string[] = [];
-  const text = `DandoEV: ${code} is your code to FORCE DELETE the account of ${customerName}. It expires in ${MINUTES} minutes. If you didn't ask for this, change your password.`;
+  const text = `DandoEv: ${code} is your code to FORCE DELETE the account of ${customerName}. It expires in ${MINUTES} minutes. If you didn't ask for this, change your password.`;
   if (actor.email && !isPlaceholderEmail(actor.email)) {
     await sendEmail(actor.email, 'Code to force delete a customer account',
       `<p>Your code to <strong>force delete</strong> the account of <strong>${customerName.replace(/[<>&]/g, '')}</strong>:</p>

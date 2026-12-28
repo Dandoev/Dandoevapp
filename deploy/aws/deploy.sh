@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Build the latest DandoEV code and switch the live server to it.
+# Build the latest DandoEv code and switch the live server to it.
 #
 #   sudo dandoev-deploy               build the deploy branch now
 #   sudo dandoev-deploy --if-changed  only if GitHub has a newer commit (cron runs this every 5 min)

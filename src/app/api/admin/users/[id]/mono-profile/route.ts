@@ -72,7 +72,7 @@ export const GET = withRoles(['super_admin'], async (req: NextRequest, ctx: ApiC
     data: { userId: ctx.user.sub, action: 'mono_profile_viewed', resource: 'user', resourceId: id, ipAddress: getClientIp(req), details: `Viewed Mono data for ${user.firstName} ${user.lastName}.` },
   }).catch((e) => logger.warn({ error: e.message }, 'Audit log failed'));
 
-  // Nothing from Mono here? The same person may have another DandoEV account that has it.
+  // Nothing from Mono here? The same person may have another DandoEv account that has it.
   let otherAccounts: { id: string; name: string; contact: string | null; joined: Date; hasBank: boolean; hasIdentityCheck: boolean }[] = [];
   if (!prove && accounts.length === 0 && user.firstName && user.lastName) {
     const same = await prisma.user.findMany({

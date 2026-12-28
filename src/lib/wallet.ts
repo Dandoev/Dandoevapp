@@ -149,7 +149,7 @@ export async function creditLockedSavings(
  * Decrements Main Wallet liability and credits platform loan asset/revenue.
  */
 // ---- Bonus money: for payments only ----
-// Bonuses and goodwill top-ups from DandoEV sit in the main wallet but can't be withdrawn.
+// Bonuses and goodwill top-ups from DandoEv sit in the main wallet but can't be withdrawn.
 // How much of the wallet is still bonus is kept in the ledger as a memo pair
 // (bonus_held:<userId> / bonus_memo:<userId>): added when a bonus is given, used up first
 // when the wallet pays an instalment. Withdrawable = main balance − bonus still held.

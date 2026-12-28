@@ -21,7 +21,7 @@ export function identityHash(kind: 'bvn' | 'nin', value: string): string {
 
 export class IdentityInUseError extends Error {
   constructor(public readonly kind: 'bvn' | 'nin') {
-    super(`This ${kind === 'bvn' ? 'BVN' : 'NIN'} is already used on another DandoEV account. Please contact DandoEV support.`);
+    super(`This ${kind === 'bvn' ? 'BVN' : 'NIN'} is already used on another DandoEv account. Please contact DandoEv support.`);
     this.name = 'IdentityInUseError';
   }
 }

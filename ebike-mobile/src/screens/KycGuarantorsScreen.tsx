@@ -134,7 +134,7 @@ export default function KycGuarantorsScreen() {
             <View style={{ marginBottom: 14 }}><Banner tone="warn">A guarantor declined. Please add someone else.</Banner></View>
           ) : null}
           <GuarantorForm g={g} setG={setG} errors={errors} locked={locked} />
-          <Note icon={MessageSquare}>They get a text from DandoEV with their link. You can also share it yourself on WhatsApp after saving.</Note>
+          <Note icon={MessageSquare}>They get a text from DandoEv with their link. You can also share it yourself on WhatsApp after saving.</Note>
         </Pad>
       </Screen>
     </KeyboardAvoidingView>

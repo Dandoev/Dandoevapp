@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# One-time setup of the DandoEV server on a fresh Ubuntu 24.04 machine (AWS EC2).
+# One-time setup of the DandoEv server on a fresh Ubuntu 24.04 machine (AWS EC2).
 # Safe to run again: each step checks what is already there.
 #
 #   sudo bash /srv/dandoev/app-a/deploy/aws/setup.sh <domain>
@@ -29,7 +29,7 @@ step() { echo; echo "==> $*"; }
 if [ ! -f "$ENV_FILE" ]; then
   install -d -m 750 -o root -g dandoev "$ENV_DIR"
   cat > "$ENV_FILE" <<EOF
-# DandoEV server settings. Paste every variable from Render (Dashboard -> dandoevapp ->
+# DandoEv server settings. Paste every variable from Render (Dashboard -> dandoevapp ->
 # Environment) below, one per line: NAME=value
 # Put a value in single quotes if it has spaces, quotes, # or \$ in it:  NAME='a value'
 # A multi-line value (a private key) goes on one line with \n where the line breaks were.
@@ -96,7 +96,7 @@ install -m 755 "$HERE/deploy.sh" /usr/local/bin/dandoev-deploy
 
 cat > /etc/systemd/system/dandoev.service <<EOF
 [Unit]
-Description=DandoEV website, API and background workers
+Description=DandoEv website, API and background workers
 After=network-online.target
 Wants=network-online.target
 

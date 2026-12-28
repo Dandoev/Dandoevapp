@@ -221,7 +221,7 @@ export async function moneyOverview(from?: string | null, to?: string | null) {
   const paidOut = round2(payoutRows.filter((p) => p.status === 'success').reduce((s, x) => s + x.amount, 0));
   const pendingOut = round2(payoutRows.filter((p) => p.status === 'pending').reduce((s, x) => s + x.amount, 0));
   const totalExpenses = round2(expenses.reduce((s, e) => s + e.amount, 0));
-  // Money DandoEV gave customers (bonuses, refunds…) into their wallets, in the period.
+  // Money DandoEv gave customers (bonuses, refunds…) into their wallets, in the period.
   const given = await prisma.ledgerEntry.aggregate({ where: { account: { startsWith: 'expense:customer_credits:' }, ...(createdAt ? { createdAt } : {}) }, _sum: { debit: true } });
   const walletMain = round2(wallets.reduce((s, w) => s + Number(w.mainBalance), 0));
   const walletLocked = round2(wallets.reduce((s, w) => s + Number(w.lockedSaving), 0));
@@ -247,7 +247,7 @@ export async function moneyOverview(from?: string | null, to?: string | null) {
 // ---------------- One customer's wallet ----------------
 
 const WALLET_LABEL: [RegExp, string][] = [
-  [/from dandoev/i, 'From DandoEV'], [/top-up/i, 'Top-up'], [/paid out by dandoev/i, 'Paid out by staff'], [/withdrawal reversed/i, 'Withdrawal returned'], [/withdrawal|refund/i, 'Withdrawal'],
+  [/from dandoev/i, 'From DandoEv'], [/top-up/i, 'Top-up'], [/paid out by dandoev/i, 'Paid out by staff'], [/withdrawal reversed/i, 'Withdrawal returned'], [/withdrawal|refund/i, 'Withdrawal'],
   [/instal|repayment/i, 'Instalment paid'], [/overpayment/i, 'Overpayment returned'], [/order|refunded|cancelled/i, 'Order money returned'],
   [/saving/i, 'Savings'],
 ];

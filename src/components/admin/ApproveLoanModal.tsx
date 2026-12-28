@@ -136,7 +136,7 @@ export default function ApproveLoanModal({ loanId, onClose, onApproved }: { loan
                         </label>
                         <label style={{ display: 'flex', flexDirection: 'column', gap: 4, marginBottom: '0.75rem' }}>
                             <span style={label}>Message to the rider (optional)</span>
-                            <input className="form-input" value={pickupNote} maxLength={300} onChange={(e) => setPickupNote(e.target.value)} placeholder="e.g. Bring your NIN slip and your phone with the DandoEV app." />
+                            <input className="form-input" value={pickupNote} maxLength={300} onChange={(e) => setPickupNote(e.target.value)} placeholder="e.g. Bring your NIN slip and your phone with the DandoEv app." />
                         </label>
                         <div style={{ fontSize: 'var(--text-xs)', color: 'var(--gray-500)', marginBottom: '1rem' }}>
                             {whenText && <>The rider is told by push and email: &ldquo;Please come on {whenText}{place.trim() ? ` at ${place.trim()}` : ''} to pick up your bike.&rdquo; </>}

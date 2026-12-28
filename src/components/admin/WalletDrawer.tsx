@@ -4,7 +4,7 @@ import { useEffect, useState } from 'react';
 import { Download, X } from 'lucide-react';
 import { formatNaira } from '@/lib/utils';
 import UserAvatar from './UserAvatar';
-import { GiveMoneyForm, ReceivedFromDandoEV } from './CustomerCredits';
+import { GiveMoneyForm, ReceivedFromDandoEv } from './CustomerCredits';
 
 type Payer = { name: string | null; bank: string | null; account: string | null; narration: string | null; method: string };
 type Entry = {
@@ -68,7 +68,7 @@ export default function WalletDrawer({ userId, name, onClose }: { userId: string
                             {stat(`Money in (${data.totals.topUps} top-up${data.totals.topUps === 1 ? '' : 's'})`, formatNaira(data.totals.moneyIn), 'var(--success)')}
                             {stat('Money out', formatNaira(data.totals.moneyOut), 'var(--danger)')}
                         </div>
-                        <ReceivedFromDandoEV userId={userId} version={version} />
+                        <ReceivedFromDandoEv userId={userId} version={version} />
                         <GiveMoneyForm userId={userId} name={data.customer.name} onDone={() => setVersion((v) => v + 1)} />
 
                         {!data.matches && (

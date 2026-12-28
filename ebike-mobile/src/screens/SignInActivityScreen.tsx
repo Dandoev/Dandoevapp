@@ -22,7 +22,7 @@ export default function SignInActivityScreen() {
 
   const { current, recent, needsReview } = useMemo(() => {
     const list = q.data ?? [];
-    const cur = list.find(e => e.channel === 'mobile' && e.device === thisDeviceLabel) ?? null;
+    const cur = list.find(e => e.channel === 'mobile' && e.device?.toLowerCase() === thisDeviceLabel.toLowerCase()) ?? null;
     return {
       current: cur,
       recent: list.filter(e => e !== cur),

@@ -3,7 +3,7 @@ import logger from './logger';
 import { getSetting } from './integration-settings';
 
 /**
- * Is DandoEV able to send codes and messages (SMS through Termii, email through Resend)?
+ * Is DandoEv able to send codes and messages (SMS through Termii, email through Resend)?
  *
  *  - messagingChecks(): the settings check shown in Admin → Integrations.
  *  - recordSendFailure(): called by the SMS and email senders when a send fails. It keeps the

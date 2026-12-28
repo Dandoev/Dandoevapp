@@ -8,7 +8,7 @@ import { apiUrl } from '../lib/config';
 
 type Contact = { phone: string; whatsapp: string; email: string; hours: string };
 
-/** Profile → Contact support: call, WhatsApp or email the DandoEV team (contacts set by staff in the admin). */
+/** Profile → Contact support: call, WhatsApp or email the DandoEv team (contacts set by staff in the admin). */
 export default function ContactSupportScreen() {
   const nav = useNav();
   const q = useAsync(async () => {
@@ -25,7 +25,7 @@ export default function ContactSupportScreen() {
   const digits = (n: string) => n.replace(/[^\d+]/g, '');
   // WhatsApp wants the international number without + (0803… becomes 234803…).
   const waNumber = (n: string) => { const d = n.replace(/\D/g, ''); return d.startsWith('0') ? `234${d.slice(1)}` : d; };
-  const hello = encodeURIComponent('Hello DandoEV support, I need help with my account.');
+  const hello = encodeURIComponent('Hello DandoEv support, I need help with my account.');
 
   return (
     <Screen topBar={<TopBar title="Contact support" onBack={nav.back} />}>
@@ -44,7 +44,7 @@ export default function ContactSupportScreen() {
               <Cell icon={MessageCircle} tone="neu" title="Chat on WhatsApp" subtitle={s.whatsapp} chevron
                 onPress={() => open(`whatsapp://send?phone=${waNumber(s.whatsapp)}&text=${hello}`, `https://wa.me/${waNumber(s.whatsapp)}?text=${hello}`)} />
             ) : null}
-            {s.email ? <Cell icon={Mail} tone="neu" title="Email us" subtitle={s.email} chevron onPress={() => open(`mailto:${s.email}?subject=${encodeURIComponent('DandoEV support')}`)} /> : null}
+            {s.email ? <Cell icon={Mail} tone="neu" title="Email us" subtitle={s.email} chevron onPress={() => open(`mailto:${s.email}?subject=${encodeURIComponent('DandoEv support')}`)} /> : null}
             {s.hours ? <Cell icon={Clock} tone="neu" title="Opening hours" subtitle={s.hours} /> : null}
           </Group>
         )}

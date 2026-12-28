@@ -134,7 +134,7 @@ export async function settleSuccessfulCharge(charge: PaystackCharge): Promise<Se
     }
 
     if (transaction.repaymentId) {
-      // A direct debit carries DandoEV's service charge on top: it is income, not repayment.
+      // A direct debit carries DandoEv's service charge on top: it is income, not repayment.
       const serviceCharge = Math.max(0, Math.min(Number(meta.serviceCharge) || 0, amount));
       const toRepayment = Math.round((amount - serviceCharge) * 100) / 100;
       await applyRepayment(tx, transaction.repaymentId, transaction.userId, toRepayment, charge.reference);
@@ -328,7 +328,7 @@ function topUpNotice(userId: string, amount: number, via: string, fee = 0): Noti
   return { userId, type: 'wallet_topup', title: 'Money received', message };
 }
 
-/** DandoEV's transaction charge: kept from money that came in through Paystack. */
+/** DandoEv's transaction charge: kept from money that came in through Paystack. */
 async function bookTransactionCharge(tx: TxClient, fee: number, reference: string, details: string) {
   await postLedgerEntries(tx, [
     { account: 'platform_cash:paystack', debit: fee, credit: 0, reference, details },

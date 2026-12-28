@@ -13,7 +13,7 @@ export const COLUMNS: Record<Kind, Col[]> = {
     { key: 'dueOn', label: 'Due date' }, { key: 'due', label: 'Amount due', money: true }, { key: 'lateFee', label: 'Late fee', money: true },
     { key: 'paid', label: 'Amount paid', money: true }, { key: 'status', label: 'Status' },
     { key: 'paidBy', label: 'Paid by' }, { key: 'charged', label: 'Charged on Paystack/Mono', money: true },
-    { key: 'ourFee', label: 'DandoEV charge', money: true }, { key: 'gatewayFee', label: 'Paystack fee', money: true },
+    { key: 'ourFee', label: 'DandoEv charge', money: true }, { key: 'gatewayFee', label: 'Paystack fee', money: true },
     { key: 'providerRef', label: 'Paystack / Mono ref' }, { key: 'reference', label: 'Reference' },
   ],
   outright: [

@@ -8,7 +8,7 @@ import { CREDIT_GROUPS, CREDIT_KINDS, audience, createBatch, listBatches, todayL
 const ROLES = ['super_admin', 'finance_admin'] as const;
 
 /**
- * GET /api/admin/money/credits: payments DandoEV has made (or dated) to customers.
+ * GET /api/admin/money/credits: payments DandoEv has made (or dated) to customers.
  * ?preview=<group>: how many customers a group covers now.
  */
 export const GET = withRoles([...ROLES], async (req: NextRequest) => {
@@ -31,7 +31,7 @@ const schema = z.object({
 }).refine((b) => !!b.userId !== !!b.group, { message: 'Choose one customer or a group.' });
 
 /**
- * POST /api/admin/money/credits: give money from DandoEV to one customer or a group, now or on a date.
+ * POST /api/admin/money/credits: give money from DandoEv to one customer or a group, now or on a date.
  * Groups are super admin only.
  */
 export const POST = withRoles([...ROLES], async (req: NextRequest, ctx: ApiContext) => {

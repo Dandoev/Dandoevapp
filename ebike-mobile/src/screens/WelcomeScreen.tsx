@@ -18,7 +18,7 @@ export default function WelcomeScreen() {
       {useIsVisible() ? <StatusBar barStyle="light-content" translucent backgroundColor="transparent" /> : null}
       <HeroBackground />
       <SafeTop>
-        <Text style={{ marginLeft: GUTTER, marginTop: 12, fontFamily: font.semibold, fontSize: 13, letterSpacing: 2.3, color: '#FFFFFF' }}>DANDOEV</Text>
+        <Text style={{ marginLeft: GUTTER, marginTop: 12, fontFamily: font.semibold, fontSize: 13, letterSpacing: 2.3, color: '#FFFFFF' }}>DandoEv</Text>
       </SafeTop>
       <View style={{ flex: 1.1, marginHorizontal: GUTTER, marginTop: 18, borderRadius: 28, backgroundColor: '#ECEAE5', overflow: 'hidden' }}>
         {!remoteReady ? <Image source={require('../../assets/welcome-bike.png')} resizeMode="contain" style={photoStyle} /> : null}

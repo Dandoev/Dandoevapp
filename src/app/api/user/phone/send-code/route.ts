@@ -51,7 +51,7 @@ export const POST = withAuth(
       log.info({ phone: maskPhone(phone) }, 'Dispatching phone verification OTP');
       const smsRes = await sendSms(
         phone,
-        `Your DandoEV code is ${result.code}. It expires in ${CODE_TTL_SECONDS / 60} minutes. Never share it with anyone.`,
+        `Your DandoEv code is ${result.code}. It expires in ${CODE_TTL_SECONDS / 60} minutes. Never share it with anyone.`,
         'otp'
       );
       log.info({ phone: maskPhone(phone), messageId: smsRes?.message_id }, 'Phone verification OTP sent');

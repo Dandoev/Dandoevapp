@@ -52,7 +52,7 @@ export default function UpdateGate() {
       if (!newer) return;
       asking = true;
       Alert.alert(
-        'Please update DandoEV',
+        'Please update DandoEv',
         `${info?.message ? `${info.message}\n\n` : ''}A new version is available. Update now to get the latest features and fixes.`,
         [
           { text: 'Later', style: 'cancel', onPress: () => { asking = false; } },
@@ -72,7 +72,7 @@ export default function UpdateGate() {
       <View style={{ flex: 1, backgroundColor: c.paper, justifyContent: 'center', padding: 28 }}>
         <T v="title" style={{ marginBottom: 12 }}>Please update to continue</T>
         <T v="body" style={{ marginBottom: 28 }}>
-          {`${required.message ? `${required.message}\n\n` : ''}This version of DandoEV is no longer supported. Update it from the ${Platform.OS === 'ios' ? 'App Store' : 'Play Store'} to keep using the app.`}
+          {`${required.message ? `${required.message}\n\n` : ''}This version of DandoEv is no longer supported. Update it from the ${Platform.OS === 'ios' ? 'App Store' : 'Play Store'} to keep using the app.`}
         </T>
         <Button title="Update now" onPress={() => { openUpdate(required.storeUrl); }} />
       </View>

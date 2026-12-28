@@ -244,7 +244,7 @@ export async function startDirectDebit(userId: string, opts: { fromApp?: boolean
       amountLimitNaira: amountLimit,
       startDate,
       endDate,
-      description: loan ? 'DandoEV plan repayments' : 'DandoEV savings',
+      description: loan ? 'DandoEv plan repayments' : 'DandoEv savings',
       redirectUrl,
       customer: { name: `${user.firstName} ${user.lastName}`.trim(), email: user.email, phone: user.phone, address: user.address, bvn },
     });
@@ -318,7 +318,7 @@ export async function sendDirectDebitRequest(
     ? 'Your plan is approved. Next, set up automatic payments from your bank. It is part of your plan agreement and is needed before we can hand over your bike.'
     : why === 'handover'
       ? 'We can’t hand over your bike until automatic payments from your bank are set up.'
-      : 'Please set up automatic payments from your bank for your DandoEV plan, as agreed in your plan terms.';
+      : 'Please set up automatic payments from your bank for your DandoEv plan, as agreed in your plan terms.';
   await enqueueNotification({
     userId,
     type: 'direct_debit_request',

@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { withAuth, type ApiContext } from '@/lib/api-handler';
 import { reviewedSignInIds } from '@/lib/sign-in-review';
+import { describeDevice } from '@/lib/device-label';
 import prisma from '@/lib/prisma';
 
 /**
@@ -10,6 +11,8 @@ import prisma from '@/lib/prisma';
  */
 export const GET = withAuth(async (req: NextRequest, ctx: ApiContext) => {
   const userId = ctx.user.sub;
+  // App versions that spelled the name "DandoEV" find "this device" by comparing this exact label.
+  const oldApp = req.headers.get('user-agent')?.startsWith('DandoEV/') ?? false;
   const events = await prisma.signInEvent.findMany({
     where: { userId },
     orderBy: { createdAt: 'desc' },
@@ -24,7 +27,7 @@ export const GET = withAuth(async (req: NextRequest, ctx: ApiContext) => {
     data: events.map((e) => ({
       id: e.id,
       channel: e.channel,
-      device: describeDevice(e.userAgent, e.channel),
+      device: oldApp ? describeDevice(e.userAgent, e.channel).replace('DandoEv app', 'DandoEV app') : describeDevice(e.userAgent, e.channel),
       city: e.city,
       region: e.region,
       country: e.country,
@@ -35,14 +38,3 @@ export const GET = withAuth(async (req: NextRequest, ctx: ApiContext) => {
     })),
   });
 });
-
-/** A short human label from a user-agent string, e.g. "Chrome on Windows" or "Android · DandoEV app". */
-function describeDevice(ua: string | null, channel: string): string {
-  if (!ua) return channel === 'mobile' ? 'DandoEV app' : 'Web browser';
-  const app = /^DandoEV\/[^ ]+ \(([^;)]+)(?:;\s*([^)]+))?\)/.exec(ua);
-  if (app) return `${app[2]?.trim() || app[1].trim()} · DandoEV app`;
-  if (channel === 'mobile') return /iPhone|iOS|CFNetwork|Darwin/i.test(ua) ? 'iPhone · DandoEV app' : 'Android · DandoEV app';
-  const browser = /Edg\//.test(ua) ? 'Edge' : /OPR\//.test(ua) ? 'Opera' : /Chrome\//.test(ua) ? 'Chrome' : /Firefox\//.test(ua) ? 'Firefox' : /Safari\//.test(ua) ? 'Safari' : 'Browser';
-  const os = /Windows/.test(ua) ? 'Windows' : /Android/.test(ua) ? 'Android' : /iPhone|iPad/.test(ua) ? 'iPhone' : /Mac OS X/.test(ua) ? 'Mac' : /Linux/.test(ua) ? 'Linux' : null;
-  return os ? `${browser} on ${os}` : browser;
-}

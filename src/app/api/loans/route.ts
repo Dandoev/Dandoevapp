@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { withAuth, withIdempotency, withValidation, type ApiContext } from '@/lib/api-handler';
+import { getClientIp, withAuth, withIdempotency, withValidation, type ApiContext } from '@/lib/api-handler';
 import { createLoanSchema, type CreateLoanInput } from '@/lib/schemas';
 import prisma from '@/lib/prisma';
 import { getPickups } from '@/lib/pickup';
@@ -9,6 +9,7 @@ import logger from '@/lib/logger';
 import { type TxClient } from '@/lib/prisma-types';
 import { encryptField } from '@/lib/field-encryption';
 import { checkApplicationAddress } from '@/lib/address-check';
+import { applicantDeviceLabel } from '@/lib/device-label';
 import { getLoanTerms, loanSnapshot } from '@/lib/loan-settings';
 import { quotePlan, deliveryFeeFor, allowedFrequencies, defaultFrequency, frequencyOf } from '@/lib/loan-terms';
 import { copyKycGuarantorsToLoan, newInviteToken, sendGuarantorInvites, INVITE_DAYS } from '@/lib/guarantor-invites';
@@ -50,7 +51,7 @@ export const GET = withAuth(
                 // Mono's affordability check on their bank account
                 creditChecks: { orderBy: { createdAt: 'desc' as const } },
               }
-            : {}),
+            : { locationCheckpoints: { where: { source: 'loan_application' as const }, take: 1, select: { id: true } } }),
         },
         orderBy: { createdAt: 'desc' },
       });
@@ -76,24 +77,52 @@ export const GET = withAuth(
         });
         for (const l of logs) if (l.resourceId && !accepted.has(l.resourceId)) accepted.set(l.resourceId, { at: l.createdAt, details: l.details });
       }
+      // The device each application was sent from, the location typed instead of shared, and when
+      // staff last asked for the location (the customer only gets told that they asked).
+      const devices = new Map<string, string | null>();
+      const typedLocations = new Map<string, string | null>();
+      const locationRequests = new Map<string, Date>();
+      if (loans.length) {
+        const logs = await prisma.auditLog.findMany({
+          where: { resource: 'loan', resourceId: { in: loans.map((l: { id: string }) => l.id) }, action: { in: ['loan_application_submitted', 'loan_location_typed', 'loan_location_requested'] } },
+          orderBy: { createdAt: 'asc' },
+          select: { resourceId: true, action: true, details: true, createdAt: true },
+        });
+        for (const l of logs) {
+          if (!l.resourceId) continue;
+          if (l.action === 'loan_application_submitted') devices.set(l.resourceId, l.details);
+          else if (l.action === 'loan_location_typed') typedLocations.set(l.resourceId, l.details);
+          else locationRequests.set(l.resourceId, l.createdAt);
+        }
+      }
       // When approved riders come to pick up their bike.
       const pickups = await getPickups(loans.filter((l: { status: string; disbursedAt: Date | null }) => l.status === 'approved' && !l.disbursedAt).map((l: { id: string }) => l.id));
       // Amounts are stored in kobo as BigInt, which JSON can't carry: send staff the naira view.
       // The savings included in each payment (plans approved since riders pay them), so the app's
       // "repaid so far" can leave them out.
       const savingsIn = await savingsInPayments(prisma, loans.map((l: { id: string }) => l.id));
-      const data = loans.map((l: any) => ({ ...l, savingsInPayment: savingsIn.get(l.id) ?? 0 })).map(({ creditChecks, ...loan }: any) =>
+      const data = loans.map((l: any) => ({ ...l, savingsInPayment: savingsIn.get(l.id) ?? 0 })).map(({ creditChecks, locationCheckpoints, ...loan }: any) =>
         isAdmin
           ? {
               ...loan,
+              locationCheckpoints,
+              typedLocation: typedLocations.get(loan.id) ?? null,
+              locationRequestedAt: locationRequests.get(loan.id) ?? null,
               pickup: pickups.get(loan.id) ?? null,
               // Every account the customer connected (unfinished links left out), newest first.
               creditChecks: (creditChecks ?? []).filter((c: any) => c.status !== 'link_started').map(staffView),
               creditCheck: creditChecks?.[0] ? staffView(creditChecks[0]) : null,
               maxBankAccounts,
               offerAccepted: accepted.get(loan.id) ?? null,
+              applicationDevice: devices.get(loan.id) ?? null,
             }
-          : { ...loan, pickup: pickups.get(loan.id) ?? null }
+          : {
+              ...loan,
+              pickup: pickups.get(loan.id) ?? null,
+              // The app offers to add the location while the application is being reviewed.
+              needsLocation: ['pending', 'under_review'].includes(loan.status) && !locationCheckpoints?.length,
+              locationRequested: locationRequests.has(loan.id),
+            }
       );
 
       return NextResponse.json({ success: true, data });
@@ -276,7 +305,7 @@ export const POST = withAuth(
               });
             }
 
-            // One-time application location (only if the applicant allowed it)
+            // One-time application location
             if (data.applicationLocation) {
               applicationCheckpointId = (await tx.locationCheckpoint.create({
                 data: {
@@ -289,7 +318,26 @@ export const POST = withAuth(
                 },
                 select: { id: true },
               })).id;
+            } else if (data.typedLocation) {
+              // Not shared: what they typed instead. Staff see the application flagged.
+              await tx.auditLog.create({
+                data: { userId: ctx.user.sub, action: 'loan_location_typed', resource: 'loan', resourceId: loan.id, details: data.typedLocation },
+              });
             }
+
+            // The device it was sent from (details is shown to staff as is)
+            const userAgent = req.headers.get('user-agent')?.slice(0, 500) || null;
+            await tx.auditLog.create({
+              data: {
+                userId: ctx.user.sub,
+                action: 'loan_application_submitted',
+                resource: 'loan',
+                resourceId: loan.id,
+                details: applicantDeviceLabel(data.device, userAgent),
+                ipAddress: getClientIp(req),
+                userAgent,
+              },
+            });
 
             // Attach the KYC documents the customer uploaded (POST /api/kyc/documents).
             // Document links sent in the request body are ignored: files must come from our own storage.

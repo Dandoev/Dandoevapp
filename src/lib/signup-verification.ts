@@ -59,7 +59,7 @@ export function maskEmail(e: string): string {
 
 export function codeEmailHtml(code: string, minutes: number): string {
   return `<div style="font-family:Arial,sans-serif;font-size:16px;color:#15162B">
-  <p>Welcome to DandoEV.</p>
+  <p>Welcome to DandoEv.</p>
   <p>Your code is:</p>
   <p style="font-size:32px;font-weight:bold;letter-spacing:6px">${code}</p>
   <p>Type it in the app to finish creating your account. It expires in ${minutes} minutes.</p>

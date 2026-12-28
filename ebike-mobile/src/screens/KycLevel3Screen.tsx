@@ -180,7 +180,7 @@ export default function KycLevel3Screen() {
 
             <Checkbox checked={consent} onChange={setConsent}>
               <Text style={{ fontFamily: font.regular, fontSize: 14, lineHeight: 20, color: c.ink2 }}>
-                I agree that DandoEV and Mono verify my home address using my electricity meter details.
+                I agree that DandoEv and Mono verify my home address using my electricity meter details.
               </Text>
             </Checkbox>
           </Pad>

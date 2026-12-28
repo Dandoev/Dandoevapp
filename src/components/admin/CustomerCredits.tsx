@@ -17,8 +17,8 @@ const today = () => new Date().toLocaleDateString('en-CA', { timeZone: 'Africa/L
 const when = (iso: string) => new Date(iso).toLocaleString('en-NG', { timeZone: 'Africa/Lagos', dateStyle: 'medium', timeStyle: 'short' });
 
 /**
- * Give money from DandoEV (bonus, refund, compensation, goodwill top-up) to one customer
- * or a group, now or on a date. It goes into their main wallet, marked "From DandoEV".
+ * Give money from DandoEv (bonus, refund, compensation, goodwill top-up) to one customer
+ * or a group, now or on a date. It goes into their main wallet, marked "From DandoEv".
  */
 export function GiveMoneyForm({ userId, name, onDone }: { userId?: string; name?: string; onDone?: () => void }) {
   const forGroup = !userId;
@@ -49,7 +49,7 @@ export function GiveMoneyForm({ userId, name, onDone }: { userId?: string; name?
 
   const submit = async () => {
     const total = forGroup && groupCount !== null ? ` — ${formatNaira(n * groupCount)} in all` : '';
-    if (!confirm(`${KINDS[kind]}: ${formatNaira(n)}${forGroup ? ' each' : ''} to ${who}${total}${later ? `, on ${sendOn}` : ', now'}?\n\nIt goes into their wallet as money from DandoEV.`)) return;
+    if (!confirm(`${KINDS[kind]}: ${formatNaira(n)}${forGroup ? ' each' : ''} to ${who}${total}${later ? `, on ${sendOn}` : ', now'}?\n\nIt goes into their wallet as money from DandoEv.`)) return;
     setBusy(true); setMsg(null);
     try {
       const r = await fetch('/api/admin/money/credits', {
@@ -74,9 +74,9 @@ export function GiveMoneyForm({ userId, name, onDone }: { userId?: string; name?
     <div className="card" style={{ padding: '1rem 1.25rem', marginBottom: '1rem' }}>
       <div className="flex items-center justify-between" style={{ gap: '1rem', flexWrap: 'wrap' }}>
         <div style={{ fontSize: 'var(--text-sm)' }}>
-          <strong className="flex items-center" style={{ gap: 6 }}><Gift size={16} /> {forGroup ? 'Send money to many customers' : 'Give money from DandoEV'}</strong>
+          <strong className="flex items-center" style={{ gap: 6 }}><Gift size={16} /> {forGroup ? 'Send money to many customers' : 'Give money from DandoEv'}</strong>
           <div style={{ color: 'var(--gray-500)' }}>
-            Bonus, refund, compensation after a complaint, or a goodwill top-up. It goes into {forGroup ? 'each customer\'s' : 'their'} wallet, marked as from DandoEV. Bonuses and goodwill top-ups pay instalments only (they can't be withdrawn); refunds and compensation can be withdrawn. Locked savings are never touched.
+            Bonus, refund, compensation after a complaint, or a goodwill top-up. It goes into {forGroup ? 'each customer\'s' : 'their'} wallet, marked as from DandoEv. Bonuses and goodwill top-ups pay instalments only (they can't be withdrawn); refunds and compensation can be withdrawn. Locked savings are never touched.
           </div>
         </div>
         {!open && <button className="btn btn-primary btn-sm" onClick={() => { setOpen(true); setMsg(null); }}>{forGroup ? 'Send to a group' : 'Give money'}</button>}
@@ -128,7 +128,7 @@ export function GiveMoneyForm({ userId, name, onDone }: { userId?: string; name?
   );
 }
 
-/** Money in & out: send to a group, dated payments waiting (cancel), and every payment DandoEV has made. */
+/** Money in & out: send to a group, dated payments waiting (cancel), and every payment DandoEv has made. */
 export function CustomerCreditsPanel() {
   const [batches, setBatches] = useState<Batch[] | null>(null);
   const [version, setVersion] = useState(0);
@@ -187,8 +187,8 @@ export function CustomerCreditsPanel() {
   );
 }
 
-/** Wallet panel: what DandoEV has given this customer so far. */
-export function ReceivedFromDandoEV({ userId, version }: { userId: string; version: number }) {
+/** Wallet panel: what DandoEv has given this customer so far. */
+export function ReceivedFromDandoEv({ userId, version }: { userId: string; version: number }) {
   const [data, setData] = useState<{ total: number; items: { amount: number; details: string | null; at: string }[] } | null>(null);
   useEffect(() => {
     let live = true;
@@ -198,7 +198,7 @@ export function ReceivedFromDandoEV({ userId, version }: { userId: string; versi
   if (!data || data.total <= 0) return null;
   return (
     <div style={{ fontSize: 'var(--text-sm)', color: 'var(--gray-600)', marginBottom: '1rem' }}>
-      Received from DandoEV so far: <strong>{formatNaira(data.total)}</strong> ({data.items.length} payment{data.items.length === 1 ? '' : 's'}). The rest of the wallet is the customer&apos;s own money.
+      Received from DandoEv so far: <strong>{formatNaira(data.total)}</strong> ({data.items.length} payment{data.items.length === 1 ? '' : 's'}). The rest of the wallet is the customer&apos;s own money.
     </div>
   );
 }

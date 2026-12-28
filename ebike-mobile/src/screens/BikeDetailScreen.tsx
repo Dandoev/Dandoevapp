@@ -171,7 +171,7 @@ export default function BikeDetailScreen() {
                 {cartCount > 0 ? <Text style={{ fontFamily: font.semibold, fontSize: 13, color: '#15162B' }}>{cartCount}</Text> : null}
               </Pressable>
               <IconButton icon={ShareIcon} label="Share" filled color="#15162B" size={20}
-                onPress={() => Share.share({ message: `${bike.name} on DandoEV: ${naira(price)}, or from ${naira(fromAmount(price))} ${everyLabel()} with ₦0 down payment.` })} />
+                onPress={() => Share.share({ message: `${bike.name} on DandoEv: ${naira(price)}, or from ${naira(fromAmount(price))} ${everyLabel()} with ₦0 down payment.` })} />
             </View>
           </View>
         </SafeTop>

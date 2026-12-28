@@ -107,7 +107,7 @@ export async function payoutFromWallet(opts: { userId: string; amount: number; b
   const reference = `dev-${opts.purpose === 'withdrawal' ? 'wd' : opts.purpose === 'admin_payout' ? 'ap' : 'rf'}-${crypto.randomUUID()}`;
   const last4 = opts.bank.accountNumber.slice(-4);
   const details = opts.purpose === 'withdrawal' ? `Withdrawal to ${opts.bank.name} ••${last4}`
-    : opts.purpose === 'admin_payout' ? `Paid out by DandoEV to ${opts.bank.name} ••${last4}`
+    : opts.purpose === 'admin_payout' ? `Paid out by DandoEv to ${opts.bank.name} ••${last4}`
     : `Refund withdrawal to ${opts.bank.name} ••${last4} (account closed)`;
 
   // 1. Take it off the wallet, only if it's there.
@@ -164,7 +164,7 @@ export async function payoutFromWallet(opts: { userId: string; amount: number; b
       // The customer did nothing wrong: say so, not Paystack's words about our balance.
       throw new PayoutError(opts.purpose === 'withdrawal'
         ? `Withdrawals are paused on our side for a short while. Your ${naira(amount)} is still in your wallet: please try again later. We've been told.`
-        : `DandoEV's Paystack balance is too low to send ${naira(amount)}. The money is back in the wallet. Top up Paystack (Admin → Money), then try again.`, 503);
+        : `DandoEv's Paystack balance is too low to send ${naira(amount)}. The money is back in the wallet. Top up Paystack (Admin → Money), then try again.`, 503);
     }
     throw error instanceof PayoutError && !(error as { paystack?: boolean }).paystack ? error : new PayoutError(`Paystack did not accept the transfer: ${message}`, 502);
   }

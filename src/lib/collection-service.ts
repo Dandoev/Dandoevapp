@@ -450,7 +450,7 @@ export async function checkPaystackDebit(
     return 'pending';
 }
 
-/** Debit one Paystack mandate for a repayment: the amount due plus DandoEV's service charge. */
+/** Debit one Paystack mandate for a repayment: the amount due plus DandoEv's service charge. */
 async function debitPaystackMandate(mandate: MandateRow, user: any, repayment: any, amount: number, log: Log): Promise<DebitResult> {
     if (!mandate.authorizationCode) return 'failed';
     const reference = monoPaymentReference(PAYSTACK_DEBIT_PREFIX);
@@ -465,7 +465,7 @@ async function debitPaystackMandate(mandate: MandateRow, user: any, repayment: a
             providerRef: reference,
             amount: total,
             status: 'pending',
-            // serviceCharge: settlement books it as DandoEV income; the rest pays the repayment.
+            // serviceCharge: settlement books it as DandoEv income; the rest pays the repayment.
             metadata: { purpose: 'loan_repayment', method: 'direct_debit', mandateId: mandate.id, installment: repayment.installmentNumber, serviceCharge },
         },
     });
@@ -521,7 +521,7 @@ async function debitMonoMandate(mandate: MandateRow, user: any, repayment: any, 
         },
     });
     try {
-        const debit = await debitMandate(mandate.monoMandateId, amount, reference, `DandoEV payment ${repayment.installmentNumber}`);
+        const debit = await debitMandate(mandate.monoMandateId, amount, reference, `DandoEv payment ${repayment.installmentNumber}`);
         if (debit.status === 'successful') {
             await settleSuccessfulCharge({ reference, status: 'success', amount: Math.round(amount * 100), channel: 'mono_direct_debit' });
             return 'success';

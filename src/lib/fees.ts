@@ -1,8 +1,8 @@
 // Transaction charges on money moving through Paystack (Admin → Money → Transaction charges).
 //
-// The customer pays Paystack's own fee times a multiplier (default 2): DandoEV passes Paystack's
-// fee on and keeps the rest, so moving money never costs DandoEV. Example: a withdrawal Paystack
-// charges ₦50 for costs the customer ₦100; ₦50 goes to Paystack, ₦50 stays with DandoEV.
+// The customer pays Paystack's own fee times a multiplier (default 2): DandoEv passes Paystack's
+// fee on and keeps the rest, so moving money never costs DandoEv. Example: a withdrawal Paystack
+// charges ₦50 for costs the customer ₦100; ₦50 goes to Paystack, ₦50 stays with DandoEv.
 //
 //   card top-up      customer pays amount + charge; the wallet gets the full amount
 //   bank transfer in a fixed charge for each range of amount (admin-set; same charge for anyone
@@ -54,7 +54,7 @@ export const DEFAULT_FEES: FeeSettings = {
   cardCap: 2000,
   transferInPercent: 1,
   transferInCap: 300,
-  // Paystack's fee at the top of each range × 2, so a transfer never costs DandoEV.
+  // Paystack's fee at the top of each range × 2, so a transfer never costs DandoEv.
   transferInBands: [
     { upTo: 1000, charge: 20 },
     { upTo: 5000, charge: 100 },
@@ -97,7 +97,7 @@ export function paystackFee(kind: FeeKind, amount: number, s: FeeSettings = DEFA
   return amount <= 5000 ? s.payoutUpTo5k : amount <= 50_000 ? s.payoutUpTo50k : s.payoutAbove50k;
 }
 
-/** The charge to the customer, and how it splits between Paystack and DandoEV. */
+/** The charge to the customer, and how it splits between Paystack and DandoEv. */
 export function quoteFee(kind: FeeKind, amount: number, s: FeeSettings = DEFAULT_FEES) {
   if (!s.enabled) return { charge: 0, paystack: 0, dandoev: 0 };
   const paystack = paystackFee(kind, amount, s);

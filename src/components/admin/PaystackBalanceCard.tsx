@@ -24,7 +24,7 @@ const LOOK = {
 } as const;
 
 /**
- * Admin → Money: DandoEV's Paystack balance, which customer withdrawals and refunds to banks
+ * Admin → Money: DandoEv's Paystack balance, which customer withdrawals and refunds to banks
  * are paid from, with the ways to top it up (Paystack can't be topped up from here).
  */
 export default function PaystackBalanceCard() {

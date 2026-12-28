@@ -1,6 +1,6 @@
 {
   "expo": {
-    "name": "DandoEV",
+    "name": "DandoEv",
     "slug": "ebike-mobile",
     "version": "1.1.2",
     "orientation": "portrait",
@@ -14,7 +14,7 @@
     "ios": {
       "supportsTablet": true,
       "infoPlist": {
-        "NSFaceIDUsageDescription": "Use Face ID to open DandoEV quickly and securely."
+        "NSFaceIDUsageDescription": "Use Face ID to open DandoEv quickly and securely."
       },
       "bundleIdentifier": "com.dandoev.mobile",
       "buildNumber": "1"
@@ -38,26 +38,26 @@
       [
         "expo-local-authentication",
         {
-          "faceIDPermission": "Use Face ID to open DandoEV quickly and securely."
+          "faceIDPermission": "Use Face ID to open DandoEv quickly and securely."
         }
       ],
       [
         "expo-location",
         {
-          "locationWhenInUsePermission": "DandoEV records your location once, with your permission, when you apply for a plan or confirm a delivery."
+          "locationWhenInUsePermission": "DandoEv records your location once, with your permission, when you apply for a plan or confirm a delivery."
         }
       ],
       [
         "expo-image-picker",
         {
-          "cameraPermission": "DandoEV uses the camera to photograph your ID, proof of address and a selfie for verification.",
-          "photosPermission": "DandoEV lets you choose a photo of your ID or proof of address for verification."
+          "cameraPermission": "DandoEv uses the camera to photograph your ID, proof of address and a selfie for verification.",
+          "photosPermission": "DandoEv lets you choose a photo of your ID or proof of address for verification."
         }
       ],
       [
         "expo-camera",
         {
-          "cameraPermission": "DandoEV uses the camera to photograph your ID and a selfie for verification, and to scan the QR code when you pick up your bike.",
+          "cameraPermission": "DandoEv uses the camera to photograph your ID and a selfie for verification, and to scan the QR code when you pick up your bike.",
           "microphonePermission": false,
           "recordAudioAndroid": false,
           "recordAudioAndroid": false

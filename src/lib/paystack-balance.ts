@@ -1,5 +1,5 @@
 // ============================================================
-// DandoEV's Paystack balance: the money customer withdrawals and refunds to banks are
+// DandoEv's Paystack balance: the money customer withdrawals and refunds to banks are
 // paid from. Money customers pay in is settled to the company's bank, so this balance only
 // has what the company tops up. Paystack lets us read it but not top it up: that is done
 // in the Paystack dashboard or by a bank transfer to the business's Paystack account number.
@@ -113,7 +113,7 @@ export async function alertPayoutUnfunded(amount: number, purpose: string): Prom
     await alertFinance(
       'paystack_balance_empty',
       'Withdrawals are failing: top up Paystack',
-      `${what} of ${naira(amount)} failed because DandoEV's Paystack balance is too low${'error' in b ? '' : ` (${naira(b.amount)} left)`}. The money went back to the customer's wallet. Top up the Paystack balance (Admin → Money shows how), then ask the customer to try again.`,
+      `${what} of ${naira(amount)} failed because DandoEv's Paystack balance is too low${'error' in b ? '' : ` (${naira(b.amount)} left)`}. The money went back to the customer's wallet. Top up the Paystack balance (Admin → Money shows how), then ask the customer to try again.`,
     );
   } catch (e) {
     logger.warn({ error: (e as Error).message }, 'Could not alert about the Paystack balance');
@@ -137,7 +137,7 @@ export function checkPayoutBalanceSoon(): void {
     await alertFinance(
       'paystack_balance_low',
       'Paystack balance is running low',
-      `DandoEV's Paystack balance is ${naira(b.amount)}, below your warning level of ${naira(setup.lowAt)}. Customer withdrawals and refunds are paid from it: top it up soon (Admin → Money).`,
+      `DandoEv's Paystack balance is ${naira(b.amount)}, below your warning level of ${naira(setup.lowAt)}. Customer withdrawals and refunds are paid from it: top it up soon (Admin → Money).`,
     );
   })().catch((e) => logger.warn({ error: (e as Error).message }, 'Paystack balance check failed'));
 }

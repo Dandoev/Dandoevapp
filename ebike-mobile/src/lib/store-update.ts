@@ -3,7 +3,7 @@ import Constants from 'expo-constants';
 import { requireOptionalNativeModule } from 'expo';
 import { isNewerVersion } from './version';
 
-// Asks the phone's own store whether a newer DandoEV is out, so nobody has to type build numbers.
+// Asks the phone's own store whether a newer DandoEv is out, so nobody has to type build numbers.
 //   Android: Google Play in-app updates (package expo-in-app-updates, linked on Android only:
 //            its iPhone part needs iOS 16.4 and the app supports 15.1).
 //   iPhone:  the public App Store listing; its version is compared with this app's.

@@ -11,7 +11,7 @@ import logger from '@/lib/logger';
 const ROLES = ['super_admin'];
 
 /**
- * GET /api/admin/integrations/messaging-check (super admin): can DandoEV send codes? Checks
+ * GET /api/admin/integrations/messaging-check (super admin): can DandoEv send codes? Checks
  * the SMS and email settings (never shows a key) and lists the latest failed sends.
  */
 export const GET = withRoles(ROLES, async () => {
@@ -42,9 +42,9 @@ export const POST = withRoles(ROLES, async (req: NextRequest, ctx: ApiContext) =
 
   try {
     if (channel === 'sms') {
-      await sendSms(to, `DandoEV test: text messages are working (${time}). Customers' phone codes are sent the same way.`, 'otp');
+      await sendSms(to, `DandoEv test: text messages are working (${time}). Customers' phone codes are sent the same way.`, 'otp');
     } else {
-      await sendEmail(to, 'DandoEV test: emails are working', `<p>Hi ${me?.firstName ?? 'there'},</p><p>This is a test from Admin → Integrations, sent at ${time}. Customers' email codes are sent the same way, so they're working too.</p>`);
+      await sendEmail(to, 'DandoEv test: emails are working', `<p>Hi ${me?.firstName ?? 'there'},</p><p>This is a test from Admin → Integrations, sent at ${time}. Customers' email codes are sent the same way, so they're working too.</p>`);
     }
     logger.info({ channel, adminId: ctx.user.sub }, 'Messaging test sent');
     return NextResponse.json({ success: true, data: { sentTo: masked } });

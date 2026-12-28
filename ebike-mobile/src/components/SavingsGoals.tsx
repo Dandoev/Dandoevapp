@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import { Alert, Text, TextInput, View } from 'react-native';
 import * as WebBrowser from 'expo-web-browser';
-import { Landmark, Lock, PiggyBank, Wallet } from 'lucide-react-native';
+import { Landmark, Lock, PiggyBank } from 'lucide-react-native';
 import { Button, Card, Pill, Row, STROKE, T } from './ui';
 import { font, useTheme } from '../theme';
 import { api, ApiError } from '../lib/api';
@@ -44,8 +44,8 @@ function estimate(amount: number, intervalDays: number, months: number, rate: nu
 }
 
 /**
- * Savings plans customers start themselves: with or without a bike plan. Paid from the bank by
- * direct debit (the default when offered) or from the wallet. Once chosen a plan is locked in:
+ * Savings plans customers start themselves: with or without a bike plan. Each saving comes from
+ * the wallet first, then the linked bank for what is missing. Once chosen a plan is locked in:
  * no changing it, no stopping it and no second plan, until its release date.
  */
 export default function SavingsGoals() {
@@ -54,7 +54,6 @@ export default function SavingsGoals() {
   const [freq, setFreq] = useState<(typeof FREQS)[number]['id']>('daily');
   const [amountText, setAmountText] = useState('');
   const [months, setMonths] = useState(3);
-  const [source, setSource] = useState<Source | null>(null);
   const [busy, setBusy] = useState(false);
   const [linking, setLinking] = useState(false);
   const [open, setOpen] = useState(false);
@@ -68,7 +67,8 @@ export default function SavingsGoals() {
   const est = amount ? estimate(amount, f.days, months, opt.interestRatePercent) : null;
   const running = d.goals.filter(g => g.status === 'active' || g.status === 'stopped');
   const bankOffered = d.bank?.available === true;
-  const from: Source = source ?? (bankOffered ? 'bank' : 'wallet');
+  // Not a choice: wallet first, then the bank (wallet alone only while direct debit is switched off).
+  const from: Source = bankOffered ? 'bank' : 'wallet';
   const needsBank = from === 'bank' && !d.bank?.linked;
   const locked = running.length > 0 || !!d.bikePlanSavings;
 
@@ -201,7 +201,7 @@ export default function SavingsGoals() {
           <PiggyBank size={22} color={c.brandOnSurface} strokeWidth={STROKE} />
           <View style={{ flex: 1 }}>
             <T v="headline">Start a savings plan</T>
-            <T v="caption" style={{ marginTop: 2 }}>Save daily, weekly or monthly from your bank or wallet, locked until a date you choose, with interest.</T>
+            <T v="caption" style={{ marginTop: 2 }}>Save daily, weekly or monthly from your wallet, locked until a date you choose, with interest.</T>
           </View>
         </Card>
       ) : (
@@ -220,14 +220,6 @@ export default function SavingsGoals() {
             {MONTHS.map(m => <Pill key={m} label={m === 1 ? '1 month' : `${m} months`} selected={months === m} onPress={() => setMonths(m)} />)}
           </View>
 
-          <T v="caption" style={{ marginTop: 14, marginBottom: 6 }}>Pay from</T>
-          {bankOffered ? (
-            <SourceCard selected={from === 'bank'} onPress={() => setSource('bank')} icon={Landmark} title="My wallet, then my bank"
-              subtitle={d.bank?.linked ? 'Your wallet pays first. Only what is missing is taken from your linked bank.' : 'Link your bank once. Your wallet pays first, and only what is missing is taken from your bank.'} />
-          ) : null}
-          <SourceCard selected={from === 'wallet'} onPress={() => setSource('wallet')} icon={Wallet} title="My wallet only"
-            subtitle="Taken from your wallet. If it’s short, the rest shows as a minus until you top up." style={{ marginTop: bankOffered ? 8 : 0 }} />
-
           {est ? (
             <View style={{ marginTop: 14, gap: 2 }}>
               <Row label="You'll save" value={naira(est.saved)} />
@@ -235,7 +227,7 @@ export default function SavingsGoals() {
               <Row label="Paid back on" value={dayMonthYear(new Date(Date.now() + months * 30 * 86_400_000))} bold />
             </View>
           ) : null}
-          <T v="caption" style={{ marginTop: 10 }}>{'The first saving is taken now. Once started the plan is locked in: it can’t be changed, stopped or swapped for another, and the money stays locked until the date.'}</T>
+          <T v="caption" style={{ marginTop: 10 }}>{`${!bankOffered ? 'Each saving is taken from your wallet.' : needsBank ? 'Link your bank once to start. Each saving is taken from your wallet first, and only what is missing comes from your bank.' : 'Each saving is taken from your wallet first, and only what is missing comes from your bank.'} The first saving is taken now. Once started the plan is locked in: it can’t be changed, stopped or swapped for another, and the money stays locked until the date.`}</T>
           <View style={{ flexDirection: 'row', gap: 10, marginTop: 14 }}>
             {needsBank
               ? <Button icon={Landmark} title="Link my bank account" onPress={linkBank} loading={linking} style={{ flex: 1 }} />
@@ -257,23 +249,5 @@ function LockedTag() {
       <Lock size={13} color={c.brandOnSurface} strokeWidth={STROKE} />
       <Text style={{ fontFamily: font.semibold, fontSize: 12, color: c.brandOnSurface }}>Locked in</Text>
     </View>
-  );
-}
-
-function SourceCard({ selected, onPress, icon: Icon, title, subtitle, style }: {
-  selected: boolean; onPress: () => void; icon: typeof Wallet; title: string; subtitle: string; style?: any;
-}) {
-  const c = useTheme();
-  return (
-    <Card onPress={onPress} style={[{ padding: 14, borderWidth: selected ? 1.5 : 1, borderColor: selected ? c.brandOnSurface : c.line2 }, style]}>
-      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }} accessibilityRole="radio" accessibilityState={{ selected }}>
-        <Icon size={20} color={c.brandOnSurface} strokeWidth={STROKE} />
-        <View style={{ flex: 1 }}>
-          <T v="bodyMedium">{title}</T>
-          <T v="caption">{subtitle}</T>
-        </View>
-        <View style={{ width: 20, height: 20, borderRadius: 10, borderWidth: selected ? 6 : 1.5, borderColor: selected ? c.brandOnSurface : c.line }} />
-      </View>
-    </Card>
   );
 }

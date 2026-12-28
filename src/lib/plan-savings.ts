@@ -33,8 +33,10 @@ export async function planSavings(userId: string) {
   let collected = oldCount('collected'), missed = oldCount('missed'), pending = oldCount('pending');
 
   // Loans approved since Loan Settings collect savings inside each repayment instead of
-  // daily records, so count the savings days from the repayments.
-  if (loan && collected + missed + pending === 0) {
+  // daily records, so count the savings days from the repayments. Plans without savings in
+  // their payments (every new plan) have no savings days.
+  const inPayments = loan ? Number(loan.savingsPerDay) > 0 : false;
+  if (loan && inPayments && collected + missed + pending === 0) {
     const rows = await prisma.repayment.groupBy({ by: ['status'], where: { loanId: loan.id }, _count: { _all: true } });
     const count = (...st: string[]) => rows.filter((r) => st.includes(r.status)).reduce((n, r) => n + r._count._all, 0) * loan.repaymentIntervalDays;
     collected = count('paid');
@@ -52,7 +54,7 @@ export async function planSavings(userId: string) {
     saved: Number(wallet.lockedSaving),
     loanStatus: loan?.status ?? null,
     perDay: loan ? Number(loan.savingsPerDay) : 0,
-    lockedUntil: loan?.repayments[0]?.dueDate ?? null,
+    lockedUntil: inPayments || Number(wallet.lockedSaving) > 0 ? loan?.repayments[0]?.dueDate ?? null : null,
     savingsPlan,
     days: { collected, missed, pending, total: collected + missed + pending },
   };

@@ -91,6 +91,7 @@ export interface LoanTerms {
   requireDirectDebit?: boolean;
   /** Savings plans paid from the bank: add the direct-debit service charge to each debit (default off). Admin → Loan Settings. */
   savingsDebitCharge?: boolean;
+  /** Savings inside each payment. Always 0 for new plans (savings are their own, optional plans); older loans keep theirs. */
   savingsPerDay: number;
   tenureOptions: number[]; // months
   defaultTenure: number;
@@ -147,7 +148,7 @@ export const DEFAULT_LOAN_TERMS: LoanTerms = {
   insuranceCover: ['Health cover', 'Personal accident cover'],
   outrightInsurance: true,
   outrightProcessingFee: false,
-  savingsPerDay: 1000,
+  savingsPerDay: 0,
   tenureOptions: [6, 12, 18],
   defaultTenure: 12,
   lateFeePercent: 2,

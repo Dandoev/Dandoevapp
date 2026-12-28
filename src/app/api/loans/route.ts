@@ -11,7 +11,6 @@ import { encryptField } from '@/lib/field-encryption';
 import { checkApplicationAddress } from '@/lib/address-check';
 import { getLoanTerms, loanSnapshot } from '@/lib/loan-settings';
 import { quotePlan, deliveryFeeFor, allowedFrequencies, defaultFrequency, frequencyOf } from '@/lib/loan-terms';
-import { DEFAULT_SAVINGS_PLANS, quoteSavingsPlan } from '@/lib/savings-plans';
 import { copyKycGuarantorsToLoan, newInviteToken, sendGuarantorInvites, INVITE_DAYS } from '@/lib/guarantor-invites';
 import { staffView } from '@/lib/credit-check';
 import { broadcastStockUpdates, OutOfStockError, reserveBikeStock, type StockUpdateEvent } from '@/lib/inventory';
@@ -189,12 +188,9 @@ export const POST = withAuth(
             return NextResponse.json({ error: 'Your account is frozen, so you can\'t apply for a plan. Call DandoEv to sort it out.' }, { status: 403 });
           }
           const deliveryFee = deliveryFeeFor(data.deliveryType, data.deliveryState, terms);
-          const savingsQuote = quoteSavingsPlan(
-            data.savingsPlan ?? { type: 'none' },
-            data.tenure,
-            terms.savingsPlans ?? DEFAULT_SAVINGS_PLANS
-          );
-          const effectiveTerms = { ...terms, repaymentIntervalDays: intervalDays, savingsPerDay: savingsQuote.equivalentDailyRate };
+          // Savings are never part of a bike plan: customers start one on the Savings page if they
+          // want to. A savings plan sent by an older app version is ignored.
+          const effectiveTerms = { ...terms, repaymentIntervalDays: intervalDays, savingsPerDay: 0 };
           const quote = quotePlan(principal, data.tenure, effectiveTerms, deliveryFee);
           if (Math.abs(quote.installmentAmount - data.monthlyRepayment) > 1) {
             // Terms changed since the customer's page loaded; they get the current terms.
@@ -301,27 +297,6 @@ export const POST = withAuth(
               where: { userId: ctx.user.sub, loanId: null },
               data: { loanId: loan.id },
             });
-
-            if (savingsQuote.type !== 'none') {
-              await tx.systemConfig.upsert({
-                where: { key: `loan_savings_plan:${loan.id}` },
-                create: {
-                  key: `loan_savings_plan:${loan.id}`,
-                  value: JSON.stringify({
-                    ...savingsQuote,
-                    customEvery: data.savingsPlan?.customEvery,
-                    customUnit: data.savingsPlan?.customUnit,
-                  }),
-                },
-                update: {
-                  value: JSON.stringify({
-                    ...savingsQuote,
-                    customEvery: data.savingsPlan?.customEvery,
-                    customUnit: data.savingsPlan?.customUnit,
-                  }),
-                },
-              });
-            }
 
             return loan;
           });

@@ -115,13 +115,13 @@ describe('input validation', () => {
 });
 
 describe('BNPL instalment maths', () => {
-  it('builds the total from price, flat interest, fees and compulsory savings', () => {
+  it('builds the total from price, flat interest and fees, with no savings', () => {
     const q = calculateInstallment(1_000_000, 4, 12);
     expect(q.totalInterest).toBe(480_000); // 4% × 12 months
     expect(q.healthInsuranceFee).toBe(100_000); // comprehensive insurance: 10% of ₦1,000,000
     expect(q.processingFee).toBe(20_000);
-    expect(q.totalSavings).toBe(360_000); // ₦1,000 × 360 days
-    expect(q.totalRepayable).toBe(1_000_000 + 480_000 + 100_000 + 20_000 + 360_000);
+    expect(q.totalSavings).toBe(0); // savings are never part of a bike plan
+    expect(q.totalRepayable).toBe(1_000_000 + 480_000 + 100_000 + 20_000);
     expect(q.numberOfInstallments).toBe(51); // weekly by default: floor(360 / 7)
     expect(q.installmentAmount * q.numberOfInstallments).toBeGreaterThanOrEqual(q.totalRepayable); // rounded up, never short
   });

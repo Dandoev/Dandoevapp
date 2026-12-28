@@ -1,12 +1,11 @@
 import { readDraft, writeDraft } from './resume';
-import type { SavingsSelection } from './bnpl';
 
 /**
  * Buy Now, Pay Later after KYC: connect the bank → choose a plan → guarantors (last) → review.
  * The application screen stays open underneath; the plan and "go to the review" are handed
  * back to it through these drafts (kept with the rest of the application's draft).
  */
-export type ChosenPlan = { tenure: number; savingsPlan: SavingsSelection; repaymentIntervalDays?: number };
+export type ChosenPlan = { tenure: number; repaymentIntervalDays?: number };
 
 const planKey = (bikeId: string) => `apply.${bikeId}.plan`;
 const readyKey = (bikeId: string) => `apply.${bikeId}.ready`;

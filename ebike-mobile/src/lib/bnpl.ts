@@ -2,45 +2,12 @@ import { useEffect, useSyncExternalStore } from 'react';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { apiUrl } from './config';
 
-export type SavingsPlanType = 'none' | 'daily' | 'weekly' | 'monthly' | 'custom';
-export type CustomIntervalUnit = 'hour' | 'day';
-
-export const CUSTOM_SAVINGS_INTERVALS: readonly {
-  id: string;
-  label: string;
-  every: number;
-  unit: CustomIntervalUnit;
-}[] = [
-  { id: '1h', label: 'Every 1 hour', every: 1, unit: 'hour' },
-  { id: '6h', label: 'Every 6 hours', every: 6, unit: 'hour' },
-  { id: '12h', label: 'Every 12 hours', every: 12, unit: 'hour' },
-  { id: '2d', label: 'Every 2 days', every: 2, unit: 'day' },
-  { id: '3d', label: 'Every 3 days', every: 3, unit: 'day' },
-];
 export type SavingsPlanConfig = { interestRatePercent: number; defaultAmount: number };
 export type SavingsPlanSettings = {
   daily: SavingsPlanConfig;
   weekly: SavingsPlanConfig;
   monthly: SavingsPlanConfig;
   custom: SavingsPlanConfig;
-};
-export type SavingsSelection = {
-  type: SavingsPlanType;
-  amount?: number;
-  customEvery?: number;
-  customUnit?: CustomIntervalUnit;
-};
-export type SavingsQuote = {
-  type: SavingsPlanType;
-  amountPerContribution: number;
-  intervalLabel: string;
-  contributionsPerMonth: number;
-  monthlyContribution: number;
-  equivalentDailyRate: number;
-  interestRatePercent: number;
-  totalPrincipalSaved: number;
-  estimatedInterest: number;
-  totalWithInterest: number;
 };
 
 export const DEFAULT_SAVINGS_PLANS: SavingsPlanSettings = {
@@ -66,7 +33,6 @@ export const BNPL = {
   /** Outright purchases: charge insurance / the processing fee (Admin → Loan Settings). */
   outrightInsurance: true,
   outrightProcessingFee: false,
-  dailySavings: 1000,
   savingsPlans: DEFAULT_SAVINGS_PLANS,
   tenureOptions: [6, 12, 18],
   defaultTenure: 18,
@@ -170,7 +136,6 @@ function applyTerms(t: any) {
     ...(Array.isArray(t.insuranceCover) ? { insuranceCover: t.insuranceCover.filter((l: unknown) => typeof l === 'string') } : {}),
     outrightInsurance: t.outrightInsurance !== false,
     outrightProcessingFee: t.outrightProcessingFee === true,
-    dailySavings: Number(t.savingsPerDay),
     ...(t.savingsPlans ? { savingsPlans: t.savingsPlans } : {}),
     tenureOptions: Array.isArray(t.tenureOptions) && t.tenureOptions.length ? t.tenureOptions.map(Number) : BNPL.tenureOptions,
     defaultTenure: Number(t.defaultTenure),
@@ -240,73 +205,6 @@ function subscribeTerms(onChange: () => void) {
   return () => { listeners.delete(onChange); };
 }
 
-export function quoteSavingsPlan(
-  selection: SavingsSelection | null | undefined,
-  tenureMonths: number,
-  settings: SavingsPlanSettings = BNPL.savingsPlans
-): SavingsQuote {
-  if (!selection || selection.type === 'none') {
-    return {
-      type: 'none',
-      amountPerContribution: 0,
-      intervalLabel: 'No savings',
-      contributionsPerMonth: 0,
-      monthlyContribution: 0,
-      equivalentDailyRate: 0,
-      interestRatePercent: 0,
-      totalPrincipalSaved: 0,
-      estimatedInterest: 0,
-      totalWithInterest: 0,
-    };
-  }
-  const plan = settings[selection.type];
-  const amount = Math.max(0, Math.round(selection.amount ?? plan.defaultAmount));
-  const rate = Math.max(0, Number(plan.interestRatePercent));
-
-  let contributionsPerMonth = 0;
-  let intervalLabel = '';
-  switch (selection.type) {
-    case 'daily':
-      contributionsPerMonth = 30;
-      intervalLabel = 'Every day';
-      break;
-    case 'weekly':
-      contributionsPerMonth = 30 / 7;
-      intervalLabel = 'Every week';
-      break;
-    case 'monthly':
-      contributionsPerMonth = 1;
-      intervalLabel = 'Every month';
-      break;
-    case 'custom': {
-      const unit: CustomIntervalUnit = selection.customUnit === 'hour' ? 'hour' : 'day';
-      const maxEvery = unit === 'hour' ? 720 : 90;
-      const every = Math.min(maxEvery, Math.max(1, Math.round(selection.customEvery || 1)));
-      contributionsPerMonth = unit === 'hour' ? 720 / every : 30 / every;
-      intervalLabel = every === 1 ? `Every ${unit}` : `Every ${every} ${unit}s`;
-      break;
-    }
-  }
-  const monthlyContribution = Math.round(amount * contributionsPerMonth);
-  const equivalentDailyRate = Math.round((monthlyContribution / 30) * 100) / 100;
-  const months = Math.max(1, Math.round(tenureMonths));
-  const totalPrincipalSaved = Math.round(monthlyContribution * months);
-  const estimatedInterest = Math.round(monthlyContribution * ((months * (months + 1)) / 2) * (rate / 100));
-
-  return {
-    type: selection.type,
-    amountPerContribution: amount,
-    intervalLabel,
-    contributionsPerMonth,
-    monthlyContribution,
-    equivalentDailyRate,
-    interestRatePercent: rate,
-    totalPrincipalSaved,
-    estimatedInterest,
-    totalWithInterest: totalPrincipalSaved + estimatedInterest,
-  };
-}
-
 export type PlanQuote = {
   principal: number;
   tenure: number;
@@ -354,17 +252,7 @@ export function quotePlan(
   };
 }
 
-/**
- * Compulsory savings in each plan payment (Admin → Loan Settings, ₦ per day). The rider pays
- * them with each payment and gets them back when the plan ends (locked savings).
- */
-export function compulsorySavingsPerPayment(intervalDays?: number): number {
-  const interval = intervalDays ?? defaultFrequency();
-  const rest = restDayFor(interval);
-  return Math.round(BNPL.dailySavings * (interval === 30 ? 30 : rest !== null ? 7 / 6 : interval));
-}
-
-/** Lowest per-payment amount across tenures (without optional savings). */
+/** Lowest per-payment amount across tenures. */
 export function fromAmount(price: number, intervalDays?: number): number {
   return Math.min(...BNPL.tenureOptions.map(t => quotePlan(price, t, undefined, 0, intervalDays).installmentAmount));
 }

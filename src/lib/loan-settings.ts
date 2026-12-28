@@ -104,7 +104,7 @@ function fromRow(row: NonNullable<Row>): LoanTerms {
     interestRatePercent: Number(row.interestRatePercent),
     processingFee: Number(row.processingFee),
     healthInsuranceFee: Number(row.healthInsuranceFee),
-    savingsPerDay: Number(row.savingsPerDay),
+    savingsPerDay: 0, // no savings inside bike payments any more, whatever is still stored
     tenureOptions: [...row.tenureOptions].sort((a, b) => a - b),
     defaultTenure: row.defaultTenure,
     lateFeePercent: Number(row.lateFeePercent),
@@ -242,6 +242,7 @@ export async function saveLoanTerms(input: z.infer<typeof loanTermsSchema>, admi
   const { savingsPlans, insurancePercent, insuranceCover, requireDirectDebit, savingsDebitCharge, lateFeeDailyPercent, walletReserveInstalments, outrightInsurance, outrightProcessingFee, paymentFrequencies, dailyRestDay, ...rest } = input;
   const data = {
     ...rest,
+    savingsPerDay: 0,
     // A weekday only applies to weekly and fortnightly plans.
     // Weekly plans keep their weekday whenever riders can choose weekly.
     repaymentDayOfWeek: rest.repaymentIntervalDays === 7 || rest.repaymentIntervalDays === 14 || paymentFrequencies?.includes(7) ? rest.repaymentDayOfWeek : null,

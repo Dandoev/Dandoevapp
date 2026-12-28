@@ -8,12 +8,10 @@ import { formatNaira, calculateDownPayment } from '@/lib/utils';
 import { APP_NAME } from '@/lib/constants';
 import { quotePlan, perPaymentLabel, frequencyOf, allowedFrequencies, defaultFrequency, restDayNote, deliveryNote } from '@/lib/loan-terms';
 import { useLoanTerms } from '@/lib/use-loan-terms';
-import { DEFAULT_SAVINGS_PLANS, quoteSavingsPlan, type SavingsSelection } from '@/lib/savings-plans';
-import SavingsPlanSheet from '@/components/bnpl/SavingsPlanSheet';
 import { addToCart, useCart } from '@/lib/cart';
 import SiteHeader from '@/components/layout/SiteHeader';
 import { SpecBullets, SpecTiles } from '@/components/bikes/BikeSpecs';
-import { Truck, PiggyBank, ShoppingCart } from 'lucide-react';
+import { Truck, ShoppingCart } from 'lucide-react';
 
 export default function BikeDetailPage() {
     const params = useParams();
@@ -29,8 +27,6 @@ export default function BikeDetailPage() {
     const repaymentIntervalDays = chosenFrequency && frequencies.includes(chosenFrequency) ? chosenFrequency : defaultFrequency(terms);
     const [paymentChoice, setPaymentChoice] = useState<'buy' | 'bnpl'>('bnpl');
     const [checkingKyc, setCheckingKyc] = useState(false);
-    const [savingsPlan, setSavingsPlan] = useState<SavingsSelection>({ type: 'none' });
-    const [savingsSheetOpen, setSavingsSheetOpen] = useState(false);
     const { items: cartItems, count: cartCount } = useCart();
     const [justAdded, setJustAdded] = useState(false);
 
@@ -61,12 +57,10 @@ export default function BikeDetailPage() {
     const downPayment = 0;
     const loanAmount = bike.price;
     const isOutOfStock = bike.availability === 'out_of_stock' || (bike.availability === 'in_stock' && bike.stockQuantity <= 0);
-    const savingsSettings = terms.savingsPlans ?? DEFAULT_SAVINGS_PLANS;
-    const savingsQuote = quoteSavingsPlan(savingsPlan, selectedTenure, savingsSettings);
-    const { installmentAmount, numberOfInstallments, totalInterest, totalRepayable, healthInsuranceFee, processingFee, totalSavings } = quotePlan(
+    const { installmentAmount, numberOfInstallments, totalInterest, totalRepayable, healthInsuranceFee, processingFee } = quotePlan(
         loanAmount,
         selectedTenure,
-        { ...terms, repaymentIntervalDays, savingsPerDay: savingsQuote.equivalentDailyRate }
+        { ...terms, repaymentIntervalDays }
     );
 
     return (
@@ -267,40 +261,17 @@ export default function BikeDetailPage() {
                                         ) : (
                                             <div className="flex justify-between"><span style={{ color: 'var(--gray-500)' }}>Comprehensive Insurance (health &amp; personal accident)</span><span style={{ fontWeight: 600 }}>{formatNaira(healthInsuranceFee)}</span></div>
                                         )}
-                                        <div className="flex justify-between items-center">
-                                            <span style={{ color: 'var(--gray-500)' }}>
-                                                Savings (Optional){savingsQuote.type !== 'none' ? ` · ${savingsQuote.intervalLabel} (+${savingsQuote.interestRatePercent}%/mo)` : ''}
-                                            </span>
-                                            <span style={{ fontWeight: 600 }}>{savingsQuote.type === 'none' ? 'Not added' : formatNaira(totalSavings)}</span>
-                                        </div>
                                         <div className="flex justify-between"><span style={{ color: 'var(--gray-500)' }}>Total Interest</span><span style={{ fontWeight: 600 }}>{formatNaira(totalInterest)}</span></div>
                                         <div style={{ borderTop: '1px solid var(--gray-300)', paddingTop: '0.375rem', marginTop: '0.25rem' }} className="flex justify-between">
                                             <span style={{ fontWeight: 700 }}>Total Repayable</span><span style={{ fontWeight: 700, color: 'var(--primary)' }}>{formatNaira(totalRepayable)}</span>
                                         </div>
                                     </div>
-                                    <button
-                                        type="button"
-                                        onClick={() => setSavingsSheetOpen(true)}
-                                        className="btn btn-outline btn-full btn-sm"
-                                        style={{ marginTop: '0.85rem', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '0.5rem' }}
-                                    >
-                                        <PiggyBank size={16} />
-                                        {savingsPlan.type === 'none' ? 'Choose a Savings Plan (Optional)' : `Savings: ${savingsPlan.type.toUpperCase()} · Change`}
-                                    </button>
                                     <button type="button" onClick={() => startBnpl(installmentAmount)} disabled={checkingKyc || isOutOfStock || !bike.bnplEligible} className="btn btn-accent btn-full" style={{ marginTop: '0.75rem', opacity: isOutOfStock ? 0.5 : 1 }}>
                                         {isOutOfStock ? 'Out of Stock' : checkingKyc ? 'Opening…' : 'Apply for Buy Now, Pay Later →'}
                                     </button>
                                 </div>
                             )}
                         </div>
-                        <SavingsPlanSheet
-                            open={savingsSheetOpen}
-                            onClose={() => setSavingsSheetOpen(false)}
-                            value={savingsPlan}
-                            onChange={setSavingsPlan}
-                            tenureMonths={selectedTenure}
-                            settings={savingsSettings}
-                        />
 
                         <div className="flex items-center gap-2 flex-wrap" style={{ fontSize: 'var(--text-sm)', color: 'var(--gray-500)' }}>
                             {termsLoaded ? <span className="flex items-center gap-2"><Truck size={16} color="var(--primary)" /> {deliveryNote(paymentChoice === 'buy' ? 'outright' : 'plan', terms)}</span> : null}

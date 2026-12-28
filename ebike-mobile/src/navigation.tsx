@@ -1,7 +1,6 @@
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { BackHandler, StyleSheet, View } from 'react-native';
 import type { Bike, Loan, Order, Repayment } from './lib/types';
-import type { SavingsSelection } from './lib/bnpl';
 
 export type TabName = 'Home' | 'Shop' | 'Payments' | 'Savings' | 'Profile';
 
@@ -19,7 +18,7 @@ export type Routes = {
   /** quantity: how many, as chosen on the bike page (default 1). */
   BuyOutright: { bike: Bike; quantity?: number };
   Cart: undefined;
-  Apply: { bike: Bike; tenure?: number; repaymentIntervalDays?: number; savingsPlan?: SavingsSelection };
+  Apply: { bike: Bike; tenure?: number; repaymentIntervalDays?: number };
   ApplicationStatus: { loanId?: string } | undefined;
   Schedule: { loan: Loan };
   PayNow: { loan: Loan; repayment: Repayment };

@@ -7,7 +7,7 @@ import { useNav, useParams } from '../navigation';
 import { api } from '../lib/api';
 import { SpecBullets, SpecTiles } from '../components/BikeSpecs';
 import { InsuranceRow } from '../components/InsuranceRow';
-import { BNPL, allowedFrequencies, everyLabel, frequencyTitle, fromAmount, perLabel, quotePlan, recommendedTenure, restDayNote, usableFrequency, useLoanTerms, compulsorySavingsPerPayment } from '../lib/bnpl';
+import { BNPL, allowedFrequencies, everyLabel, frequencyTitle, fromAmount, perLabel, quotePlan, recommendedTenure, restDayNote, usableFrequency, useLoanTerms } from '../lib/bnpl';
 import { addToCart, maxQtyFor, useCart } from '../lib/cart';
 import { isBikeOutOfStock, stockBadgeText, useLiveBike } from '../lib/stockStream';
 import { naira } from '../lib/format';
@@ -199,7 +199,7 @@ export default function BikeDetailScreen() {
               <View style={{ flexDirection: 'row', gap: 12, alignItems: 'center' }}>
                 <CalendarDays size={20} color={c.brandOnSurface} strokeWidth={STROKE} />
                 <Text style={{ flex: 1, fontFamily: font.regular, fontSize: 14, lineHeight: 20, color: c.ink }}>
-                  <Text style={{ fontFamily: font.semibold }}>₦0 down payment.</Text> Ride home, then pay {naira(quote.installmentAmount + compulsorySavingsPerPayment(frequency))} {everyLabel(frequency)} for {tenure} months{compulsorySavingsPerPayment(frequency) > 0 ? `, including ${naira(compulsorySavingsPerPayment(frequency))} savings you get back when the plan ends` : ''}.
+                  <Text style={{ fontFamily: font.semibold }}>₦0 down payment.</Text> Ride home, then pay {naira(quote.installmentAmount)} {everyLabel(frequency)} for {tenure} months.
                 </Text>
               </View>
               <Text style={{ fontFamily: font.semibold, fontSize: 13, color: c.ink2, marginTop: 14 }}>Choose how many months</Text>
@@ -246,13 +246,8 @@ export default function BikeDetailScreen() {
               <View style={{ marginTop: 14, paddingTop: 12, borderTopWidth: 1, borderTopColor: c.line2, gap: 4 }}>
                 <View style={{ flexDirection: 'row', justifyContent: 'space-between' }}>
                   <Text style={{ fontFamily: font.regular, fontSize: 13, color: c.ink2 }}>{frequencyTitle(frequency)} payment</Text>
-                  <Text style={{ fontFamily: font.semibold, fontSize: 15, color: c.ink, fontVariant: ['tabular-nums'] }}>{naira(quote.installmentAmount + compulsorySavingsPerPayment(frequency))}</Text>
+                  <Text style={{ fontFamily: font.semibold, fontSize: 15, color: c.ink, fontVariant: ['tabular-nums'] }}>{naira(quote.installmentAmount)}</Text>
                 </View>
-                {compulsorySavingsPerPayment(frequency) > 0 ? (
-                  <Text style={{ fontFamily: font.regular, fontSize: 12, color: c.ink2 }}>
-                    {naira(quote.installmentAmount)} for the bike + {naira(compulsorySavingsPerPayment(frequency))} savings (yours, paid back when the plan ends)
-                  </Text>
-                ) : null}
                 <View style={{ flexDirection: 'row', justifyContent: 'space-between' }}>
                   <Text style={{ fontFamily: font.regular, fontSize: 13, color: c.ink2 }}>Number of payments</Text>
                   <Text style={{ fontFamily: font.regular, fontSize: 13, color: c.ink, fontVariant: ['tabular-nums'] }}>{quote.numberOfInstallments}</Text>
@@ -281,7 +276,7 @@ export default function BikeDetailScreen() {
                   <Text style={{ fontFamily: font.semibold, fontSize: 14, color: c.ink }}>Total you pay</Text>
                   <Text style={{ fontFamily: font.semibold, fontSize: 14, color: c.ink, fontVariant: ['tabular-nums'] }}>{naira(quote.totalRepayable)}</Text>
                 </View>
-                <Text style={{ fontFamily: font.regular, fontSize: 11, color: c.ink3, marginTop: 2 }}>Insurance covers health and personal accident. Optional savings are added later if you choose them.</Text>
+                <Text style={{ fontFamily: font.regular, fontSize: 11, color: c.ink3, marginTop: 2 }}>Insurance covers health and personal accident.</Text>
               </View>
             </View>
           ) : null}

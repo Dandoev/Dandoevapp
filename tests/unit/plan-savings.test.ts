@@ -30,6 +30,12 @@ describe('savings overview', () => {
     expect(s.plan.lockedUntil).toEqual(new Date(Date.UTC(2026, 11, 18)));
   });
 
+  it('a plan without savings in its payments shows no savings days', async () => {
+    h.loan.savingsPerDay = 0;
+    const s = await savingsOverview('u1');
+    expect(s.plan).toMatchObject({ perDay: 0, days: { collected: 0, missed: 0, pending: 0, total: 0 } });
+  });
+
   it('own savings plans count without a bike plan; released ones do not', async () => {
     h.loan = null; h.reps = [];
     h.goals = [{ status: 'active', savedAmount: 3015.23 }, { status: 'released', savedAmount: 900 }];

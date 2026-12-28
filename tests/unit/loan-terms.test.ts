@@ -11,10 +11,16 @@ describe('quotePlan', () => {
     const q = quotePlan(800_000, 12);
     expect(q.repaymentIntervalDays).toBe(7);
     expect(q.numberOfInstallments).toBe(51); // floor(360 / 7)
-    // 800k + 4% × 12 months interest (384k) + 10% insurance (80k) + 20k + 360 days × 1k savings
-    expect(q.totalRepayable).toBe(800_000 + 384_000 + 80_000 + 20_000 + 360_000);
+    // 800k + 4% × 12 months interest (384k) + 10% insurance (80k) + 20k; no savings
+    expect(q.totalRepayable).toBe(800_000 + 384_000 + 80_000 + 20_000);
     expect(q.healthInsuranceFee).toBe(80_000);
     expect(q.installmentAmount).toBe(Math.ceil(q.totalRepayable / 51));
+    expect(q.savingsPerPayment).toBe(0);
+  });
+
+  it("keeps the savings inside an older loan's payments", () => {
+    const q = quotePlan(800_000, 12, { ...DEFAULT_LOAN_TERMS, savingsPerDay: 1000 });
+    expect(q.totalSavings).toBe(360_000);
     expect(q.savingsPerPayment).toBe(7_000);
   });
 
@@ -37,7 +43,7 @@ describe('quotePlan', () => {
   });
 
   it('pays once a month on monthly plans', () => {
-    const q = quotePlan(600_000, 6, { ...DEFAULT_LOAN_TERMS, repaymentIntervalDays: 30 });
+    const q = quotePlan(600_000, 6, { ...DEFAULT_LOAN_TERMS, repaymentIntervalDays: 30, savingsPerDay: 1000 });
     expect(q.numberOfInstallments).toBe(6);
     expect(q.savingsPerPayment).toBe(30_000);
   });

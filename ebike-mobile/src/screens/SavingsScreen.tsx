@@ -8,13 +8,11 @@ import { SavingsCalendar } from '../components/SavingsCalendar';
 import SavingsGoals from '../components/SavingsGoals';
 import { api } from '../lib/api';
 import { useAsync } from '../lib/useAsync';
-import { BNPL, useLoanTerms } from '../lib/bnpl';
 import { dayMonthYear, naira, time } from '../lib/format';
 import type { Savings } from '../lib/types';
 
 /** 3.10 Savings vault — missed days are shown, never hidden. */
 export default function SavingsScreen() {
-  useLoanTerms(); // the admin's plan terms: re-render when they arrive
   const c = useTheme();
   const nav = useNav();
   const q = useAsync(() => api<{ data: Savings }>('/api/wallet/savings').then(r => r.data));
@@ -22,9 +20,11 @@ export default function SavingsScreen() {
   const s = q.data;
   const stats = s?.dailyStats;
   const pct = stats?.total ? (stats.collected / stats.total) * 100 : 0;
-  const perDay = Number(s?.savingsPerDay || BNPL.dailySavings);
+  const perDay = Number(s?.savingsPerDay ?? 0);
   // These savings are part of bike payments: catching up means clearing everything owed.
   const catchUp = s && s.mainBalance < 0 ? Math.ceil(-s.mainBalance) : (stats?.missed ?? 0) * perDay;
+  // Only older bike plans have savings inside their payments.
+  const fromPlan = !!stats?.total || Number(s?.lockedSaving ?? 0) > 0;
   const unlock = s && s.lockedUntil && s.lockedUntil !== 'No active restriction' ? new Date(s.lockedUntil) : null;
 
   return (
@@ -43,9 +43,10 @@ export default function SavingsScreen() {
                 <Lock size={16} color="rgba(255,255,255,0.62)" strokeWidth={STROKE} />
                 <Text style={{ fontFamily: font.regular, fontSize: 13, color: 'rgba(255,255,255,0.62)' }}>Savings vault</Text>
               </View>
-              <Text style={{ fontFamily: font.semibold, fontSize: 36, letterSpacing: -0.9, color: '#fff', marginTop: 8, fontVariant: ['tabular-nums'] }}>{naira(s.lockedSaving)}</Text>
+              <Text style={{ fontFamily: font.semibold, fontSize: 36, letterSpacing: -0.9, color: '#fff', marginTop: 8, fontVariant: ['tabular-nums'] }}>{naira(fromPlan ? s.lockedSaving : s.totalSaved ?? 0)}</Text>
               <Text style={{ fontFamily: font.regular, fontSize: 13, color: 'rgba(255,255,255,0.6)', marginTop: 2 }}>
-                {unlock ? `Unlocks ${dayMonthYear(unlock)}, when your plan ends` : 'Locked until your plan ends'}
+                {!fromPlan ? (s.own?.length ? 'Paid back with interest on the release date' : 'Savings are optional. Start a plan below.')
+                  : unlock ? `Unlocks ${dayMonthYear(unlock)}, when your plan ends` : 'Locked until your plan ends'}
               </Text>
               {stats?.total ? (
                 <>
@@ -64,16 +65,7 @@ export default function SavingsScreen() {
                 <Stat label="Missed" value={stats.missed} color={stats.missed ? c.crit : c.ink} />
                 <Stat label="To go" value={stats.pending} color={c.ink} />
               </View>
-            ) : (
-              <Card style={{ padding: 20 }}>
-                <T v="headline">Bike plan savings</T>
-                <T v="body" style={{ marginTop: 6 }}>
-                  {s.savingsPlan?.intervalLabel
-                    ? `Active plan: ${s.savingsPlan.intervalLabel} (${naira(s.savingsPlan.monthlyContribution ?? 0)}/mo at ${s.savingsPlan.interestRatePercent ?? 0}%/mo interest). Your savings unlock once your plan ends.`
-                    : 'When you have a bike plan, the savings in each payment are kept here and paid back when the plan ends. You can also start your own savings plan below, with or without a bike plan.'}
-                </T>
-              </Card>
-            )}
+            ) : null}
 
             {stats?.total ? <SavingsCalendar /> : null}
 

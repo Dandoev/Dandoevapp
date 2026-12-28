@@ -45,7 +45,7 @@ export default function TermsScreen() {
     `No down payment. ${BNPL.interestRate}% monthly interest on the bike price.`,
     `You pay ${everyLabel()}${paymentWeekday() ? ` on ${paymentWeekday()}` : ''}, with a ${BNPL.gracePeriodDays}‑day grace period.`,
     `Late payments add a ${BNPL.lateFeePercent}% fee on the missed amount.`,
-    'Optional savings plans (Daily, Weekly, Monthly, or Custom) can be added to your plan to earn monthly interest until your plan ends.',
+    'Savings are optional and separate from your bike plan. You can start a daily, weekly or monthly savings plan on the Savings page; it earns monthly interest until its release date.',
     'The bike belongs to DandoEV until your plan is fully paid.',
   ];
   return (

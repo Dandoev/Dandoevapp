@@ -174,7 +174,7 @@ export default function LoanSettingsPanel({ canEdit = true }: { canEdit?: boolea
 
             <fieldset disabled={!canEdit || busy} style={{ border: 'none', padding: 0, margin: 0 }}>
                 <div className="card card-elevated" style={{ padding: '1.5rem', marginBottom: '1rem' }}>
-                    <h3 style={{ fontWeight: 700, marginBottom: '1rem' }}>Interest, fees and savings</h3>
+                    <h3 style={{ fontWeight: 700, marginBottom: '1rem' }}>Interest and fees</h3>
                     <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: '1rem' }}>
                         <label style={field}><span className="form-label">Interest (% per month, flat)</span>
                             <input className="form-input" type="number" step="0.1" min={0} value={form.interestRatePercent} onChange={num('interestRatePercent')} /></label>
@@ -187,9 +187,6 @@ export default function LoanSettingsPanel({ canEdit = true }: { canEdit?: boolea
                             <textarea className="form-input" rows={4} value={(form.insuranceCover ?? []).join('\n')} onChange={e => set('insuranceCover', e.target.value.split('\n'))}
                                 placeholder={'Hospital bills up to ₦…\nAccidental death or permanent disability: ₦…\nHow to claim: call …'} />
                             <span style={hint}>Customers see these lines when they tap the insurance line in the app (bike page, plan, checkout). Up to 12 lines.</span></label>
-                        <label style={field}><span className="form-label">Legacy fallback savings (₦ per day)</span>
-                            <input className="form-input" type="number" min={0} value={form.savingsPerDay} onChange={num('savingsPerDay')} />
-                            <span style={hint}>Savings are now optional via the 4 plans below.</span></label>
                         <label style={field}><span className="form-label">Out of hub fee — Lagos (₦)</span>
                             <input className="form-input" type="number" min={0} value={form.deliveryFeeLagos} onChange={num('deliveryFeeLagos')} />
                             <span style={hint}>For bikes on a plan. Added to the plan total.</span></label>
@@ -234,8 +231,8 @@ export default function LoanSettingsPanel({ canEdit = true }: { canEdit?: boolea
                 </div>
 
                 <div className="card card-elevated" style={{ padding: '1.5rem', marginBottom: '1rem' }}>
-                    <h3 style={{ fontWeight: 700, marginBottom: '0.25rem' }}>Optional savings plans &amp; interest rates</h3>
-                    <p style={{ ...hint, marginBottom: '1rem' }}>Customers can optionally pick one of these 4 savings plans during BNPL application. Update the monthly interest rate (%) and default contribution for each plan.</p>
+                    <h3 style={{ fontWeight: 700, marginBottom: '0.25rem' }}>Savings plans &amp; interest rates</h3>
+                    <p style={{ ...hint, marginBottom: '1rem' }}>Savings are separate from bike plans: customers can start one on the Savings page of the app if they want to. Update the monthly interest rate (%) and default contribution for each plan.</p>
                     {([
                         { key: 'daily', label: 'Daily plan', amountLabel: 'Default daily amount (₦)' },
                         { key: 'weekly', label: 'Weekly plan', amountLabel: 'Default weekly amount (₦)' },
@@ -333,7 +330,6 @@ export default function LoanSettingsPanel({ canEdit = true }: { canEdit?: boolea
                     <div>Number of payments: <strong>{example.numberOfInstallments}</strong></div>
                     <div>Total repayable: <strong>{formatNaira(example.totalRepayable)}</strong></div>
                     <div>Interest: <strong>{formatNaira(example.totalInterest)}</strong></div>
-                    <div>Savings in each payment: <strong>{formatNaira(example.savingsPerPayment)}</strong></div>
                     {weekdayApplies && form.repaymentDayOfWeek !== null && <div>Due every <strong>{WEEKDAYS[form.repaymentDayOfWeek]}</strong></div>}
                 </div>
             </div>

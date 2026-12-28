@@ -106,7 +106,7 @@ export const createLoanSchema = z.object({
     fileUrl: z.string().url(),
     fileName: z.string().max(255),
   })).optional(),
-  // Optional savings plan (none, daily, weekly, monthly, or custom)
+  // Sent by older app versions; accepted but ignored (savings are separate from bike plans)
   savingsPlan: savingsSelectionSchema.optional(),
   // One-time location captured with the applicant's permission (optional)
   applicationLocation: capturedLocationSchema.optional(),

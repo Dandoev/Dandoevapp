@@ -48,7 +48,7 @@ function estimate(amount: number, intervalDays: number, months: number, rate: nu
  * the wallet first, then the linked bank for what is missing. Once chosen a plan is locked in:
  * no changing it, no stopping it and no second plan, until its release date.
  */
-export default function SavingsGoals() {
+export default function SavingsGoals({ onStarted }: { onStarted?: () => void }) {
   const c = useTheme();
   const q = useAsync(() => api<{ data: Data }>('/api/savings/goals').then(r => r.data));
   const [freq, setFreq] = useState<(typeof FREQS)[number]['id']>('daily');
@@ -143,6 +143,7 @@ export default function SavingsGoals() {
       await api('/api/savings/goals', { method: 'POST', body: { frequency: freq, amount, releaseDate: release.toISOString(), source: from } });
       setOpen(false); setAmountText('');
       q.reload();
+      onStarted?.();
       Alert.alert('Savings plan locked in', from === 'bank'
         ? `We'll save ${naira(amount)} every ${f.every} until ${dayMonthYear(release)}, from your wallet first and your bank for anything missing, then pay it all back with interest.`
         : `We'll move ${naira(amount)} from your wallet every ${f.every} until ${dayMonthYear(release)}, then pay it all back with interest. Keep your wallet topped up.`);

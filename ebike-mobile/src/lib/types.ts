@@ -109,7 +109,11 @@ export type Savings = {
   } | null;
   dailyStats: { collected: number; missed: number; pending: number; total: number };
   /** Savings plans they started themselves (older servers: missing). */
-  own?: { id: string; amount: number; intervalDays: number; source?: string; savedAmount: number; releaseDate: string; missedCount: number }[];
+  own?: {
+    id: string; amount: number; intervalDays: number; source?: string; savedAmount: number; releaseDate: string; missedCount: number;
+    /** Saving days for the calendar; `owed` ones are collected at the next top-up (older servers: missing). */
+    days?: { collected: number; missed: number; pending: number; total: number; owed: number; owedAmount: number };
+  }[];
   /** Bike plan savings and their own plans together. */
   totalSaved?: number;
 };

@@ -405,18 +405,70 @@ export async function stopGoal(userId: string, goalId: string) {
   if (r.count === 0) throw new SavingsGoalError('This savings plan is not running.', 404);
 }
 
+export type GoalDay = { date: string; status: 'collected' | 'missed' | 'pending'; amount: number };
+type DayGoal = { amount: unknown; intervalDays: number; status: string; nextDueAt: Date; releaseDate: Date };
+type DayContribution = { reference: string | null; status: string; amount: unknown; createdAt: Date };
+
+/**
+ * Every saving day of a plan, oldest first, for the savings calendar: the days already due, then
+ * the ones to come. The due day is in the reference (SAVE-<plan>-<day>); a "-W…" ending is a part
+ * the wallet paid, so the day only counts as saved once the row without it is collected.
+ */
+export function goalDays(goal: DayGoal, contributions: DayContribution[]): GoalDay[] {
+  const days = new Map<string, GoalDay>();
+  for (const c of contributions) {
+    const [, due, part] = /^SAVE-.{8}-(\d{4}-\d{2}-\d{2})(-W.*)?$/.exec(c.reference ?? '') ?? [];
+    const date = due ?? c.createdAt.toISOString().slice(0, 10);
+    const d: GoalDay = days.get(date) ?? { date, status: 'pending', amount: 0 };
+    d.amount = Math.round((d.amount + Number(c.amount)) * 100) / 100;
+    if (!part) d.status = c.status === 'collected' ? 'collected' : c.status === 'pending' ? 'pending' : 'missed';
+    days.set(date, d);
+  }
+  if (goal.status === 'active' && goal.intervalDays >= 1) {
+    for (let t = goal.nextDueAt.getTime(); t <= goal.releaseDate.getTime(); t += goal.intervalDays * DAY) {
+      const date = new Date(t).toISOString().slice(0, 10);
+      if (!days.has(date)) days.set(date, { date, status: 'pending', amount: Number(goal.amount) });
+    }
+  }
+  return [...days.values()].sort((a, b) => a.date.localeCompare(b.date));
+}
+
+/** One month of the savings calendar for a customer's own plan. Null: not their plan. */
+export async function goalSavingsDays(userId: string, goalId: string, start: Date, end: Date) {
+  const goal = await prisma.savingsGoal.findFirst({
+    where: { id: goalId, userId },
+    include: { contributions: { select: { reference: true, status: true, amount: true, createdAt: true } } },
+  });
+  if (!goal) return null;
+  const all = goalDays(goal, goal.contributions);
+  const from = start.toISOString().slice(0, 10), to = end.toISOString().slice(0, 10);
+  return { days: all.filter((d) => d.date >= from && d.date < to), firstDay: all[0]?.date ?? null, lastDay: all.at(-1)?.date ?? null };
+}
+
+/** Day counts for the savings card, and what is still owed (older "missed" days are never collected). */
+function dayCounts(goal: DayGoal, contributions: DayContribution[]) {
+  const all = goalDays(goal, contributions);
+  const count = (st: GoalDay['status']) => all.filter((d) => d.status === st).length;
+  const owed = contributions.filter((c) => c.status === 'owed');
+  return {
+    collected: count('collected'), missed: count('missed'), pending: count('pending'), total: all.length,
+    owed: owed.length, owedAmount: Math.round(owed.reduce((t, c) => t + Number(c.amount), 0) * 100) / 100,
+  };
+}
+
 /** For the app: each plan with what's saved and the interest so far. */
 export async function goalsFor(userId: string) {
   const goals = await prisma.savingsGoal.findMany({
     where: { userId }, orderBy: { createdAt: 'desc' }, take: 20,
-    include: { contributions: { where: { status: 'collected' }, select: { amount: true, createdAt: true } } },
+    include: { contributions: { select: { reference: true, status: true, amount: true, createdAt: true } } },
   });
   const now = new Date();
-  return goals.map(({ contributions, ...g }) => ({
+  return goals.map(({ contributions: all, ...g }) => ({ g, all, contributions: all.filter((c) => c.status === 'collected') })).map(({ g, all, contributions }) => ({
     id: g.id, frequency: g.frequency, intervalDays: g.intervalDays, source: g.source, amount: Number(g.amount), interestRatePercent: Number(g.interestRatePercent),
     savedAmount: Number(g.savedAmount), status: g.status, startDate: g.startDate, releaseDate: g.releaseDate, nextDueAt: g.nextDueAt, missedCount: g.missedCount,
     interestSoFar: g.status === 'released' ? Number(g.interestPaid) : interestOn(contributions, Number(g.interestRatePercent), now < g.releaseDate ? now : g.releaseDate),
     interestAtRelease: g.status === 'released' ? Number(g.interestPaid) : interestOn(contributions, Number(g.interestRatePercent), g.releaseDate),
     releasedAt: g.releasedAt,
+    days: dayCounts(g, all),
   }));
 }

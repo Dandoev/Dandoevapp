@@ -25,7 +25,7 @@ export const GET = withAuth(
           savingsPlan: plan.savingsPlan,
           dailyStats: plan.days,
           // Savings plans they started themselves, and everything saved together.
-          own: own.map((g) => ({ id: g.id, amount: g.amount, intervalDays: g.intervalDays, source: g.source, savedAmount: g.savedAmount, releaseDate: g.releaseDate, missedCount: g.missedCount })),
+          own: own.map((g) => ({ id: g.id, amount: g.amount, intervalDays: g.intervalDays, source: g.source, savedAmount: g.savedAmount, releaseDate: g.releaseDate, missedCount: g.missedCount, days: g.days })),
           ownSaved,
           totalSaved: total,
         },

@@ -1,8 +1,8 @@
 import React from 'react';
 import { RefreshControl, Text, View } from 'react-native';
 import { CircleAlert, Lock, WifiOff } from 'lucide-react-native';
-import { Banner, Button, Card, ErrorState, HeroBackground, LargeTitle, Pad, ProgressBar, SafeTop, Screen, Skeleton, STROKE, T } from '../components/ui';
-import { font, useTheme } from '../theme';
+import { Banner, Button, ErrorState, HeroBackground, LargeTitle, Pad, ProgressBar, SafeTop, Screen, Skeleton, STROKE } from '../components/ui';
+import { font } from '../theme';
 import { useFocusEffect, useNav } from '../navigation';
 import { SavingsCalendar } from '../components/SavingsCalendar';
 import SavingsGoals from '../components/SavingsGoals';
@@ -13,18 +13,28 @@ import type { Savings } from '../lib/types';
 
 /** 3.10 Savings vault — missed days are shown, never hidden. */
 export default function SavingsScreen() {
-  const c = useTheme();
   const nav = useNav();
   const q = useAsync(() => api<{ data: Savings }>('/api/wallet/savings').then(r => r.data));
   useFocusEffect(() => { if (q.data) q.reload(); });
   const s = q.data;
   const stats = s?.dailyStats;
-  const pct = stats?.total ? (stats.collected / stats.total) * 100 : 0;
   const perDay = Number(s?.savingsPerDay ?? 0);
-  // These savings are part of bike payments: catching up means clearing everything owed.
-  const catchUp = s && s.mainBalance < 0 ? Math.ceil(-s.mainBalance) : (stats?.missed ?? 0) * perDay;
   // Only older bike plans have savings inside their payments.
   const fromPlan = !!stats?.total || Number(s?.lockedSaving ?? 0) > 0;
+  const own = s?.own ?? [];
+  // The bar in the card follows the money shown above it.
+  const only = !fromPlan && own.length === 1 ? own[0] : null;
+  const progress = fromPlan ? { days: stats, each: perDay, unit: 'days' }
+    : { days: only?.days, each: only?.amount ?? 0, unit: only?.intervalDays === 1 ? 'days' : 'savings' };
+  // Catching up means clearing everything owed (payments and savings) when the wallet is in minus.
+  const owes = s && s.mainBalance < 0 ? Math.ceil(-s.mainBalance) : 0;
+  // A calendar for the savings in an older bike plan, and for each plan they started themselves.
+  const calendars: { goalId?: string; missed: number; daily: boolean; topUp: number }[] = [
+    ...(stats?.total ? [{ missed: stats.missed, daily: true, topUp: owes || stats.missed * perDay }] : []),
+    ...own.flatMap(g => g.days?.total ? [{ goalId: g.id, missed: g.days.owed, daily: g.intervalDays === 1, topUp: owes || Math.ceil(g.days.owedAmount) }] : []),
+    // Nothing saved yet (new customers): this month with no days marked, until they start a plan.
+    ...(!fromPlan && !own.length ? [{ missed: 0, daily: true, topUp: 0 }] : []),
+  ];
   const unlock = s && s.lockedUntil && s.lockedUntil !== 'No active restriction' ? new Date(s.lockedUntil) : null;
 
   return (
@@ -45,38 +55,35 @@ export default function SavingsScreen() {
               </View>
               <Text style={{ fontFamily: font.semibold, fontSize: 36, letterSpacing: -0.9, color: '#fff', marginTop: 8, fontVariant: ['tabular-nums'] }}>{naira(fromPlan ? s.lockedSaving : s.totalSaved ?? 0)}</Text>
               <Text style={{ fontFamily: font.regular, fontSize: 13, color: 'rgba(255,255,255,0.6)', marginTop: 2 }}>
-                {!fromPlan ? (s.own?.length ? 'Paid back with interest on the release date' : 'Savings are optional. Start a plan below.')
+                {only ? `Unlocks ${dayMonthYear(only.releaseDate)}, with interest`
+                  : !fromPlan ? (own.length ? 'Paid back with interest on the release date' : 'Savings are optional. Start a plan below.')
                   : unlock ? `Unlocks ${dayMonthYear(unlock)}, when your plan ends` : 'Locked until your plan ends'}
               </Text>
-              {stats?.total ? (
+              {progress.days?.total ? (
                 <>
-                  <View style={{ marginTop: 18 }}><ProgressBar value={pct} color="#FFFFFF" track="rgba(255,255,255,0.14)" /></View>
+                  <View style={{ marginTop: 18 }}><ProgressBar value={(progress.days.collected / progress.days.total) * 100} color="#FFFFFF" track="rgba(255,255,255,0.14)" /></View>
                   <View style={{ flexDirection: 'row', justifyContent: 'space-between', marginTop: 8 }}>
-                    <Text style={{ fontFamily: font.regular, fontSize: 12, color: 'rgba(255,255,255,0.6)', fontVariant: ['tabular-nums'] }}>{stats.collected} of {stats.total} days</Text>
-                    <Text style={{ fontFamily: font.regular, fontSize: 12, color: 'rgba(255,255,255,0.6)', fontVariant: ['tabular-nums'] }}>Target {naira(stats.total * perDay)}</Text>
+                    <Text style={{ fontFamily: font.regular, fontSize: 12, color: 'rgba(255,255,255,0.6)', fontVariant: ['tabular-nums'] }}>{progress.days.collected} of {progress.days.total} {progress.unit}</Text>
+                    <Text style={{ fontFamily: font.regular, fontSize: 12, color: 'rgba(255,255,255,0.6)', fontVariant: ['tabular-nums'] }}>Target {naira(progress.days.total * progress.each)}</Text>
                   </View>
                 </>
               ) : null}
             </View>
 
-            {stats?.total ? (
-              <View style={{ flexDirection: 'row', gap: 10 }}>
-                <Stat label="Collected" value={stats.collected} color={c.brandOnSurface} />
-                <Stat label="Missed" value={stats.missed} color={stats.missed ? c.crit : c.ink} />
-                <Stat label="To go" value={stats.pending} color={c.ink} />
-              </View>
-            ) : null}
+            {calendars.map(k => (
+              <React.Fragment key={k.goalId ?? 'bike-plan'}>
+                <SavingsCalendar goalId={k.goalId} stamp={q.updatedAt} />
+                {k.missed ? (
+                  <Banner tone="crit" icon={CircleAlert}
+                    action={<Button small variant="destructiveSolid" title={`Top up ${naira(k.topUp)}`} onPress={() => nav.push('TopUp', { amount: k.topUp })} style={{ alignSelf: 'flex-start', marginTop: 10 }} />}>
+                    <Text style={{ fontFamily: font.semibold }}>{`${k.missed} ${k.daily ? 'day' : 'saving'}${k.missed === 1 ? '' : 's'} missed.`}</Text>
+                    {` Top up your wallet and ${k.missed === 1 ? "it'll" : "they'll"} be collected automatically.`}
+                  </Banner>
+                ) : null}
+              </React.Fragment>
+            ))}
 
-            {stats?.total ? <SavingsCalendar /> : null}
-
-            {stats?.missed ? (
-              <Banner tone="crit" icon={CircleAlert} title={`${stats.missed} day${stats.missed === 1 ? '' : 's'} missed.`}
-                action={<Button small variant="destructiveSolid" title="Top up wallet" onPress={() => nav.push('TopUp', { amount: catchUp })} style={{ alignSelf: 'flex-start', marginTop: 10 }} />}>
-                {`They're part of your bike payments. Top up ${naira(catchUp)} to clear what you owe, and they'll be saved automatically.`}
-              </Banner>
-            ) : null}
-
-            <SavingsGoals />
+            <SavingsGoals onStarted={q.reload} />
           </>
         )}
       </Pad>
@@ -84,11 +91,3 @@ export default function SavingsScreen() {
   );
 }
 
-function Stat({ label, value, color }: { label: string; value: number; color: string }) {
-  return (
-    <Card style={{ flex: 1, padding: 14, borderRadius: 16 }}>
-      <T v="title2" tabular color={color}>{value}</T>
-      <T v="caption" style={{ fontSize: 12, marginTop: 2 }}>{label}</T>
-    </Card>
-  );
-}

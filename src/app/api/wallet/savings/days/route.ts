@@ -2,20 +2,32 @@ import { NextRequest, NextResponse } from 'next/server';
 import { withAuth, type ApiContext } from '@/lib/api-handler';
 import prisma from '@/lib/prisma';
 import { planSavingsDays } from '@/lib/plan-savings';
+import { goalSavingsDays } from '@/lib/savings-goals';
 
 /**
- * GET /api/wallet/savings/days?month=YYYY-MM
+ * GET /api/wallet/savings/days?month=YYYY-MM[&goal=<id>]
  * Each day's savings collection for one month (defaults to the current month),
  * for the savings calendar. Days with no record are not returned.
+ * With `goal`: the days of a savings plan they started themselves; without: their bike plan's.
  */
 export const GET = withAuth(async (req: NextRequest, ctx: ApiContext) => {
-  const param = new URL(req.url).searchParams.get('month');
+  const query = new URL(req.url).searchParams;
+  const param = query.get('month');
   const now = new Date();
   const [y, m] = param && /^\d{4}-\d{2}$/.test(param) ? param.split('-').map(Number) : [now.getUTCFullYear(), now.getUTCMonth() + 1];
   if (m < 1 || m > 12) return NextResponse.json({ error: 'Invalid month' }, { status: 400 });
 
   const start = new Date(Date.UTC(y, m - 1, 1));
   const end = new Date(Date.UTC(y, m, 1));
+
+  const month = `${y}-${String(m).padStart(2, '0')}`;
+
+  const goalId = query.get('goal');
+  if (goalId) {
+    const goal = await goalSavingsDays(ctx.user.sub, goalId, start, end);
+    if (!goal) return NextResponse.json({ error: 'Savings plan not found' }, { status: 404 });
+    return NextResponse.json({ success: true, data: { month, ...goal } });
+  }
 
   const [days, range] = await Promise.all([
     prisma.dailySaving.findMany({
@@ -27,7 +39,6 @@ export const GET = withAuth(async (req: NextRequest, ctx: ApiContext) => {
   ]);
 
   // Newer plans save inside each payment and have no daily records: use the payment days.
-  const month = `${y}-${String(m).padStart(2, '0')}`;
   if (!range._min.date) {
     const plan = await planSavingsDays(ctx.user.sub, start, end);
     if (plan) return NextResponse.json({ success: true, data: { month, ...plan } });

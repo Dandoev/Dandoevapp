@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { ChevronDown } from 'lucide-react';
 
-type Lists = { workTypes: { name: string; hint: string }[]; areaOptions: string[]; haulRider: string; haulRiderHint: string; maxAreas: number };
+type Lists = { company?: { name: string; status: string } | null; workTypes: { name: string; hint: string }[]; areaOptions: string[]; haulRider: string; haulRiderHint: string; maxAreas: number };
 
 /** The rider's kind of work and operational areas: loads what's saved and the lists to choose from. */
 export function useWorkDetails() {
@@ -95,7 +95,7 @@ export function WorkAreaField({ work }: { work: Work }) {
     );
 }
 
-/** For riders who already sent their work details: add or change these two only. */
+/** For riders who already sent their work details: type of work, company (shown only), then areas. */
 export function WorkDetailsCard({ work }: { work: Work }) {
     const [busy, setBusy] = useState(false);
     const [message, setMessage] = useState<{ ok: boolean; text: string } | null>(null);
@@ -119,6 +119,13 @@ export function WorkDetailsCard({ work }: { work: Work }) {
     return (
         <div className="card flex flex-col gap-3" style={{ padding: '1rem 1.25rem', marginBottom: '1rem' }}>
             <WorkTypeField work={work} />
+            {work.lists?.company && (
+                <div className="form-group">
+                    <label className="form-label" htmlFor="work-company">Company</label>
+                    <input id="work-company" className="form-input" readOnly value={work.lists.company.name} aria-describedby="work-company-hint" />
+                    <div id="work-company-hint" style={{ fontSize: 'var(--text-xs)', color: 'var(--gray-500)' }}>To change it, tap &ldquo;Add another company&rdquo; above and send a new screenshot of your work dashboard.</div>
+                </div>
+            )}
             <WorkAreaField work={work} />
             {message && <div role="status" style={{ fontSize: 'var(--text-sm)', color: message.ok ? 'var(--success)' : 'var(--danger)' }}>{message.text}</div>}
             <button type="button" className="btn btn-primary btn-sm" style={{ alignSelf: 'flex-start' }} disabled={busy || !work.complete} onClick={save}>{busy ? 'Saving…' : 'Save'}</button>

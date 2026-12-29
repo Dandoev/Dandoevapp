@@ -126,6 +126,7 @@ export default function RiderVerificationPage() {
             const d = await res.json().catch(() => ({}));
             if (!res.ok) { setError(d.error || 'Could not submit your verification.'); return; }
             setProfileShot(null); setActivityShot(null); setRecording(null); setConfirmed(false);
+            work.load();
             await load();
         } catch {
             setError('Could not reach DandoEv. Check your connection and try again.');
@@ -150,7 +151,7 @@ export default function RiderVerificationPage() {
                 <Stepper current={0} />
 
                 <div style={{ marginBottom: '1.5rem' }}>
-                    <h1 style={{ fontSize: 'var(--text-2xl)', fontWeight: 800, marginBottom: '0.5rem' }}>Which platform do you ride for?</h1>
+                    <h1 style={{ fontSize: 'var(--text-2xl)', fontWeight: 800, marginBottom: '0.5rem' }}>Your work</h1>
                     <p style={{ color: 'var(--gray-600)', fontSize: 'var(--text-sm)', lineHeight: 1.6 }}>
                         DandoEv finances e-bikes for active delivery and ride-hailing riders. Show us you ride for a platform, then we&apos;ll verify your identity.
                     </p>
@@ -182,13 +183,13 @@ export default function RiderVerificationPage() {
                             );
                         })}
                         {!showForm && (
-                            <button className="btn btn-ghost btn-sm" style={{ alignSelf: 'flex-start' }} onClick={() => setShowForm(true)}>+ Add another platform</button>
+                            <button className="btn btn-ghost btn-sm" style={{ alignSelf: 'flex-start' }} onClick={() => setShowForm(true)}>+ Add another company</button>
                         )}
                     </div>
                 )}
 
                 {/* Already sent their work details: add or change the kind of work and areas here */}
-                {!loading && verifications.length > 0 && !(showForm && platform) && <WorkDetailsCard work={work} />}
+                {!loading && verifications.length > 0 && !showForm && <WorkDetailsCard work={work} />}
 
                 {/* ---- Submission form ---- */}
                 {!loading && showForm && (
@@ -198,7 +199,8 @@ export default function RiderVerificationPage() {
                         )}
 
                         <div className="card card-elevated" style={{ padding: 'var(--space-6)', borderRadius: 'var(--radius-2xl)', marginBottom: '1rem' }}>
-                            <h3 style={{ fontWeight: 700, marginBottom: '1rem' }}>I ride for…</h3>
+                            <WorkTypeField work={work} />
+                            <h3 style={{ fontWeight: 700, margin: '1.25rem 0 1rem' }}>Which company do you ride for?</h3>
                             {platforms.length === 0 && <div style={{ fontSize: 'var(--text-sm)', color: 'var(--gray-500)' }}>No platforms are available yet. Please check back soon.</div>}
                             <div className="flex flex-col gap-2">
                                 {platforms.map(p => (
@@ -227,7 +229,6 @@ export default function RiderVerificationPage() {
                                 </p>
 
                                 <div className="flex flex-col gap-4">
-                                    <WorkTypeField work={work} />
                                     <WorkAreaField work={work} />
                                     <div className="form-group">
                                         <label className="form-label" htmlFor="rider-id">

@@ -19,6 +19,8 @@ export default function KycRiderScreen() {
   const nav = useNav();
   const params = useParams<'KycRider'>();
   const bike = params?.bike;
+  const change = !!params?.change;
+  const title = change ? 'Change company' : 'KYC · Your work';
   const q = useAsync(() => api<{ data: RiderPlatform[] }>('/api/rider-platforms').then(r => r.data));
   const [step, setStep] = useState<0 | 1>(0);
   const [month, setMonth] = useState('');
@@ -50,7 +52,8 @@ export default function KycRiderScreen() {
       form.append('workAreas', JSON.stringify(work.areas));
       form.append('activityScreenshot', { uri: activity.uri, name: activity.name, type: activity.type } as any);
       await apiForm('/api/rider-verification', form);
-      await advanceKyc(nav.replace, bike);
+      if (change) nav.back();
+      else await advanceKyc(nav.replace, bike);
     } catch (e: any) {
       Alert.alert("Couldn't send", e.message);
     } finally {
@@ -60,12 +63,12 @@ export default function KycRiderScreen() {
 
   if (step === 0) {
     return (
-      <Screen topBar={<TopBar title="KYC · Your work" onBack={nav.back} />}
+      <Screen topBar={<TopBar title={title} onBack={nav.back} />}
         footer={<Button title="Continue" disabled={!platform || !work.complete} onPress={() => setStep(1)} />}>
         <Pad>
-          <StepDots total={5} current={1} />
+          {change ? null : <StepDots total={5} current={1} />}
           <T v="title1">What describes your work?</T>
-          <T v="body" style={{ marginTop: 8, marginBottom: 20 }}>Tap one, then choose who you ride for and where.</T>
+          <T v="body" style={{ marginTop: 8, marginBottom: 20 }}>Tap one, then choose your company and your area.</T>
           <WorkTypeChoice work={work} />
           {q.loading && !q.data ? (
             <Skeleton w="100%" h={56} r={15} style={{ marginTop: 12 }} />
@@ -73,12 +76,9 @@ export default function KycRiderScreen() {
             <ErrorState title="Couldn't load the list" message={q.error?.message ?? ''} onRetry={q.refresh} />
           ) : (
             <>
-              <View style={{ flexDirection: 'row', gap: 10, marginTop: 12 }}>
-                <View style={{ flex: 1 }}>
-                  <Select label="Platform" value={platform?.name ?? ''} options={q.data.map(p => p.name)} onChange={name => setPlatform(q.data?.find(p => p.name === name) ?? null)} />
-                </View>
-                <View style={{ flex: 1 }}><WorkAreaSelect work={work} /></View>
-              </View>
+              <View style={{ height: 12 }} />
+              <Select label="Company" value={platform?.name ?? ''} options={q.data.map(p => p.name)} onChange={name => setPlatform(q.data?.find(p => p.name === name) ?? null)} />
+              <WorkAreaSelect work={work} />
               <T v="caption">If you ride for more than one company, pick the one you use most. You can choose more than one area.</T>
             </>
           )}
@@ -94,10 +94,10 @@ export default function KycRiderScreen() {
 
   return (
     <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
-      <Screen topBar={<TopBar title="KYC · Your work" onBack={() => setStep(0)} />}
+      <Screen topBar={<TopBar title={title} onBack={() => setStep(0)} />}
         footer={<Button title="Send" loading={sending} disabled={!activity || !month || !year} onPress={submit} />}>
         <Pad>
-          <StepDots total={5} current={1} />
+          {change ? null : <StepDots total={5} current={1} />}
           <T v="title1">Your work with {platform?.name}</T>
           <T v="body" style={{ marginTop: 8, marginBottom: 20 }}>When did you start, and what does your dashboard show?</T>
           <T v="callout" style={{ marginBottom: 8 }}>When did you start?</T>

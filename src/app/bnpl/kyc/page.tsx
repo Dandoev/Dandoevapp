@@ -363,16 +363,14 @@ export default function KYCPage() {
                             ) : (
                                 <div className="flex flex-col gap-3">
                                     <WorkTypeField work={work} />
-                                    <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(150px, 1fr))', gap: '0.75rem' }}>
-                                        <div className="form-group">
-                                            <label className="form-label" htmlFor="kyc-platform">Delivery platform</label>
-                                            <select id="kyc-platform" className="form-input" value={platformId} onChange={e => setPlatformId(e.target.value)}>
-                                                <option value="">Select company</option>
-                                                {platforms.map(p => <option key={p.id} value={p.id}>{p.name}</option>)}
-                                            </select>
-                                        </div>
-                                        <WorkAreaField work={work} />
+                                    <div className="form-group">
+                                        <label className="form-label" htmlFor="kyc-platform">Company</label>
+                                        <select id="kyc-platform" className="form-input" value={platformId} onChange={e => setPlatformId(e.target.value)}>
+                                            <option value="">Select company</option>
+                                            {platforms.map(p => <option key={p.id} value={p.id}>{p.name}</option>)}
+                                        </select>
                                     </div>
+                                    <WorkAreaField work={work} />
                                     {selectedPlatform && (
                                         <>
                                             <div className="form-group">

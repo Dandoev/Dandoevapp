@@ -31,6 +31,15 @@ export const WORK_AREAS = [
 const key = (s: string) => s.toLowerCase().replace(/[^\p{L}\p{N}]/gu, '');
 const KNOWN = new Map([HAUL_RIDER, ...WORK_AREAS].map((a) => [key(a), a]));
 
+type CompanyRow = { status: string; expiresAt: Date | null; platform: { name: string } };
+
+/** The company to show as the rider's own: the newest one verified or being reviewed, else the newest sent. Rows are newest first. */
+export function currentCompany(rows: CompanyRow[], now = new Date()): { name: string; status: string } | null {
+  const good = rows.find((r) => r.status === 'pending' || (r.status === 'verified' && (!r.expiresAt || r.expiresAt > now)));
+  const row = good ?? rows[0];
+  return row ? { name: row.platform.name, status: row.status } : null;
+}
+
 export type WorkAreasResult = { areas: string[]; error?: undefined } | { areas?: undefined; error: string };
 
 /** Tidy and check the areas sent by the app or website. */

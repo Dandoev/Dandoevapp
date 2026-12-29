@@ -1,15 +1,17 @@
 import React, { useState } from 'react';
-import { Alert } from 'react-native';
+import { Alert, View } from 'react-native';
 import { Button, Pad, Screen, T, TopBar } from '../components/ui';
-import { useWorkDetails, WorkAreaSelect, WorkTypeChoice } from '../components/WorkDetails';
-import { useNav } from '../navigation';
+import { useWorkDetails, WorkAreaSelect, WorkCompanyField, WorkTypeChoice } from '../components/WorkDetails';
+import { useFocusEffect, useNav } from '../navigation';
 import { api } from '../lib/api';
 
-/** Profile → Your work: the kind of work and the areas they ride in. Also for riders who joined before we asked. */
+/** Profile → Your work: the kind of work, the company, then the areas they ride in. */
 export default function WorkDetailsScreen() {
   const nav = useNav();
   const work = useWorkDetails();
   const [busy, setBusy] = useState(false);
+  // Back from changing the company: show the new one.
+  useFocusEffect(() => { if (work.q.data) work.q.reload(); });
 
   const save = async () => {
     setBusy(true);
@@ -29,8 +31,11 @@ export default function WorkDetailsScreen() {
       <Pad>
         <T v="title1" style={{ marginBottom: 20 }}>What describes your work?</T>
         <WorkTypeChoice work={work} />
-        <T v="body" style={{ marginTop: 12, marginBottom: 14 }}>Choose every area you ride in.</T>
+        <View style={{ height: 12 }} />
+        {/* No company yet: it is added in KYC, which starts with choosing a bike. */}
+        <WorkCompanyField work={work} onPress={() => (work.q.data?.company ? nav.push('KycRider', { change: true }) : nav.push('VerifyIdentity'))} />
         <WorkAreaSelect work={work} />
+        <T v="caption">You can choose more than one area.</T>
       </Pad>
     </Screen>
   );

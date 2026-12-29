@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { cleanWorkAreas, HAUL_RIDER, isWorkType, MAX_WORK_AREAS, WORK_AREAS } from '@/lib/work-details';
+import { cleanWorkAreas, currentCompany, HAUL_RIDER, isWorkType, MAX_WORK_AREAS, WORK_AREAS } from '@/lib/work-details';
 
 describe('cleanWorkAreas', () => {
   it('uses one spelling for listed areas and drops repeats', () => {
@@ -16,6 +16,19 @@ describe('cleanWorkAreas', () => {
       expect(cleanWorkAreas(bad).error).toBeTruthy();
     }
     expect(cleanWorkAreas(WORK_AREAS.slice(0, MAX_WORK_AREAS)).areas).toHaveLength(MAX_WORK_AREAS);
+  });
+});
+
+describe('currentCompany', () => {
+  const now = new Date('2026-12-29T00:00:00Z');
+  const row = (name: string, status: string, expiresAt: string | null = null) => ({ status, expiresAt: expiresAt ? new Date(expiresAt) : null, platform: { name } });
+  it('is the newest one verified or being reviewed', () => {
+    expect(currentCompany([row('Bolt', 'pending'), row('Glovo', 'verified')], now)).toEqual({ name: 'Bolt', status: 'pending' });
+    expect(currentCompany([row('Bolt', 'rejected'), row('Glovo', 'verified', '2027-06-01')], now)?.name).toBe('Glovo');
+  });
+  it('falls back to the newest sent, or nothing', () => {
+    expect(currentCompany([row('Bolt', 'rejected'), row('Glovo', 'verified', '2026-01-01')], now)?.name).toBe('Bolt');
+    expect(currentCompany([], now)).toBeNull();
   });
 });
 

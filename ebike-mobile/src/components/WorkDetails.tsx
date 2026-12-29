@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { FlatList, Modal, Pressable, Text, TextInput, View } from 'react-native';
-import { Check, ChevronDown, Plus } from 'lucide-react-native';
+import { Check, ChevronDown, ChevronRight, Plus } from 'lucide-react-native';
 import { ErrorState, Skeleton, STROKE, T } from './ui';
 import { ChoiceTile } from './kyc';
 import { font, GUTTER, useTheme } from '../theme';
@@ -9,6 +9,8 @@ import { useAsync } from '../lib/useAsync';
 
 type Details = {
   workType: string | null; areas: string[];
+  /** The company they sent in KYC, null if none yet. */
+  company?: { name: string; status: string } | null;
   workTypes: { name: string; hint: string }[]; areaOptions: string[]; haulRider: string; haulRiderHint: string; maxAreas: number;
 };
 
@@ -17,11 +19,13 @@ export function useWorkDetails() {
   const q = useAsync(() => api<{ data: Details }>('/api/user/work-details').then(r => r.data));
   const [workType, setWorkType] = useState('');
   const [areas, setAreas] = useState<string[]>([]);
+  // Only when what's saved changes, so a reload never drops choices not saved yet.
+  const saved = q.data ? JSON.stringify([q.data.workType, q.data.areas]) : '';
   useEffect(() => {
     if (!q.data) return;
     setWorkType(q.data.workType ?? '');
     setAreas(q.data.areas);
-  }, [q.data]);
+  }, [saved]); // eslint-disable-line react-hooks/exhaustive-deps
   return { q, workType, setWorkType, areas, setAreas, complete: !!workType && areas.length > 0 };
 }
 type Work = ReturnType<typeof useWorkDetails>;
@@ -34,6 +38,24 @@ export function WorkTypeChoice({ work }: { work: Work }) {
       : <ErrorState title="Couldn't load the choices" message={q.error?.message ?? ''} onRetry={q.refresh} />;
   }
   return <>{q.data.workTypes.map(t => <ChoiceTile key={t.name} label={t.name} hint={t.hint} selected={work.workType === t.name} onPress={() => work.setWorkType(t.name)} />)}</>;
+}
+
+/** The company they ride for, already filled in. Tapping it goes to where it can be changed. */
+export function WorkCompanyField({ work, onPress }: { work: Work; onPress: () => void }) {
+  const c = useTheme();
+  const d = work.q.data;
+  const company = d?.company;
+  return (
+    <View style={{ marginBottom: 14 }}>
+      <Text style={{ fontFamily: font.medium, fontSize: 13, color: c.ink2, marginBottom: 8 }}>Company</Text>
+      <Pressable onPress={onPress} disabled={!d} accessibilityRole="button" accessibilityLabel={`Company: ${company?.name ?? 'not added'}`}
+        style={{ height: 56, borderRadius: 15, backgroundColor: c.surface, borderWidth: 1, borderColor: c.line, flexDirection: 'row', alignItems: 'center', paddingHorizontal: 16, opacity: d ? 1 : 0.6 }}>
+        <Text numberOfLines={1} style={{ flex: 1, fontFamily: font.regular, fontSize: 16, color: company ? c.ink : c.ink3 }}>{company?.name ?? 'Add your company'}</Text>
+        {company ? <Text style={{ fontFamily: font.semibold, fontSize: 14, color: c.brandOnSurface }}>Change</Text> : <ChevronRight size={20} color={c.ink3} strokeWidth={STROKE} />}
+      </Pressable>
+      {company ? <T v="caption" style={{ marginTop: 7 }}>{company.status === 'pending' ? "We're checking this company. " : ''}To change it, you send a new screenshot of your work dashboard.</T> : null}
+    </View>
+  );
 }
 
 /** A field that opens a sheet of areas to tick: one, several, or "Haul rider" for no particular area. */

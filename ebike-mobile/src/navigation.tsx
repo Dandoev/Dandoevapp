@@ -39,7 +39,8 @@ export type Routes = {
   // Account
   VerifyIdentity: { bike?: Bike } | undefined;
   WorkDetails: undefined;
-  KycRider: { bike?: Bike } | undefined;
+  /** change: opened from "Your work" to change company, so it goes back there when sent. */
+  KycRider: { bike?: Bike; change?: boolean } | undefined;
   KycLevel1: { kind?: 'bvn' | 'nin'; withSelfie?: boolean; bike?: Bike } | undefined;
   KycLevel2: { bike?: Bike } | undefined;
   KycLevel3: { bike?: Bike } | undefined;

@@ -46,3 +46,6 @@ app.*.map.json
 
 # Keys and per-environment config: never commit
 *.env
+
+# Store pictures and listing text (made by tool/store/make.js)
+/store/

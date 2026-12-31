@@ -148,6 +148,7 @@ class _Bike3DViewState extends State<Bike3DView> with AutomaticKeepAliveClientMi
           // The picture is square and taken by the same camera, so filling the height puts it exactly under the 3D one.
           if (!_ready)
             OverflowBox(
+              minWidth: 0, // or a box wider than it is tall (a tablet) stretches the bike
               maxWidth: double.infinity,
               child: AspectRatio(aspectRatio: 1, child: Image.asset(widget.model.still(dark: _dark), fit: BoxFit.fill, filterQuality: FilterQuality.medium)),
             ),

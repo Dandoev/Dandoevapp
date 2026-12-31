@@ -10,6 +10,7 @@
 //   POST /swaps           { stationId?, doorCode? } (Idempotency-Key header; no code: the cabinet picks the doors)
 //   GET  /swaps           GET /swaps/active        GET /swaps/:id
 //   GET  /trips?before=   GET /trips/:id           (one ride, with its route)
+//   GET  /trips/:id/map?dark=1                      (a small picture of the route, PNG)
 //   GET  /trips/history?month=2026-12               (a month of rides: battery used, places, totals)
 //   GET  /live                                     (speed, mode and the ride under way)
 //   POST /commands        { kind: lock | unlock | locate | alarm | mode, value? }   GET /commands/:id
@@ -41,6 +42,7 @@ import logger from '@/lib/logger';
 import { RiderAuthError, riderFromToken, signOutRider, startRiderSignIn, startRiderSignInByPhone, verifyRiderSignIn } from '@/lib/ops/rider-auth';
 import { createHazard, markAlertsRead, riderAlerts, riderBike, riderHazards, riderStation, riderStations, riderSwaps } from '@/lib/ops/rider-views';
 import { openWhenLocked, riderPaymentLock } from '@/lib/ops/rider-lock';
+import { rideMap } from '@/lib/ops/ride-map';
 import { riderHistory, riderTrip, riderTrips } from '@/lib/ops/trips';
 import { dismissAlarm, reportStolen, requestRiderCommand, riderCommand, RiderControlError, riderLive, riderSecurity, setAutoLock } from '@/lib/ops/rider-control';
 import { askForHelp, removeContact, riderEmergency, saveContact, sayImOk } from '@/lib/ops/emergency';
@@ -106,6 +108,10 @@ export async function GET(req: NextRequest, ctx: Ctx) {
       case 'trips': {
         if (!path[1]) return json(await riderTrips(rider.userId, rider.bikeUnitId, req.nextUrl.searchParams.get('before')));
         if (path[1] === 'history') return json(await riderHistory(rider.userId, rider.bikeUnitId, req.nextUrl.searchParams.get('month')));
+        if (path[2] === 'map') {
+          const png = await rideMap(rider.userId, rider.bikeUnitId, path[1], req.nextUrl.searchParams.get('dark') === '1');
+          return png ? new NextResponse(new Uint8Array(png), { headers: { 'Content-Type': 'image/png', 'Cache-Control': 'private, no-store' } }) : fail(404, 'No route for this ride');
+        }
         const t = await riderTrip(rider.userId, rider.bikeUnitId, path[1]);
         return t ? json(t) : fail(404, 'Ride not found');
       }

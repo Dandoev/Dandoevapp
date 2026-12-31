@@ -1,10 +1,14 @@
 // Security, live ride, trips, service and phone sign-in, against the sample backend.
+import 'dart:convert';
+import 'dart:typed_data';
+
 import 'package:dandoev_rider/app.dart';
 import 'package:dandoev_rider/core/network/api_client.dart';
 import 'package:dandoev_rider/core/router/app_router.dart';
 import 'package:dandoev_rider/core/settings/app_prefs.dart';
 import 'package:dandoev_rider/core/storage/drafts.dart';
 import 'package:dandoev_rider/core/storage/session_store.dart';
+import 'package:dandoev_rider/core/theme/app_theme.dart';
 import 'package:dandoev_rider/core/utils/format.dart';
 import 'package:dandoev_rider/features/auth/application/auth_controller.dart';
 import 'package:dandoev_rider/features/bike/application/bike_providers.dart';
@@ -13,6 +17,8 @@ import 'package:dandoev_rider/features/map/presentation/map_screen.dart';
 import 'package:dandoev_rider/features/security/presentation/lock_slider.dart';
 import 'package:dandoev_rider/features/plan/data/plan_models.dart';
 import 'package:dandoev_rider/features/trips/data/trip_models.dart';
+import 'package:dandoev_rider/features/trips/data/trip_providers.dart';
+import 'package:dandoev_rider/features/trips/presentation/ride_map_thumb.dart';
 import 'package:dandoev_rider/features/trips/presentation/route_map.dart';
 import 'package:dandoev_rider/features/trips/presentation/trip_screen.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -133,7 +139,32 @@ void main() {
     await settle(t);
     expect(find.byKey(const ValueKey('route')), findsOneWidget);
     expect(find.text('17 km/h'), findsOneWidget);
+    await t.tap(find.byTooltip('See the full map'));
+    await settle(t);
+    expect(find.byType(FullRouteScreen), findsOneWidget);
+    await t.tap(find.byType(CloseButton));
+    await settle(t);
+    expect(find.byType(FullRouteScreen), findsNothing);
     await close(t);
+  });
+
+  testWidgets('each ride in the list has its small map, or an icon when there is none', (t) async {
+    // Any picture will do: this one is a single dot.
+    final png = base64Decode('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==');
+    Future<void> show(Uint8List? picture) async {
+      await t.pumpWidget(ProviderScope(
+        key: UniqueKey(),
+        overrides: [rideMapProvider.overrideWith((ref, ride) => picture)],
+        child: MaterialApp(theme: AppTheme.light(), home: const Scaffold(body: RideMapThumb('t1'))),
+      ));
+      await t.pump();
+    }
+
+    await show(png);
+    expect(find.byType(Image), findsOneWidget);
+    await show(null);
+    expect(find.byType(Image), findsNothing);
+    expect(find.byIcon(Icons.route_rounded), findsOneWidget);
   });
 
   testWidgets('a ride says where it went and the battery each area took', (t) async {

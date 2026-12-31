@@ -1,4 +1,5 @@
 import 'dart:math';
+import 'dart:typed_data';
 
 import 'package:dio/dio.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -59,6 +60,17 @@ class ApiClient {
         data: body,
         options: Options(headers: {'Idempotency-Key': idempotencyKey ?? newIdempotencyKey()}),
       ));
+
+  /// A picture, or null when there isn't one or it can't be fetched: the screen does without it.
+  Future<Uint8List?> picture(String path, {Map<String, dynamic>? query}) async {
+    try {
+      final r = await dio.get<List<int>>(path, queryParameters: query, options: Options(responseType: ResponseType.bytes));
+      final b = r.data;
+      return b == null || b.isEmpty ? null : Uint8List.fromList(b);
+    } on DioException {
+      return null;
+    }
+  }
 
   /// Sends one file as a form. [open] is read again on every try. No name is sent: it can say things about the rider.
   Future<Map<String, dynamic>> upload(String path, Stream<List<int>> Function() open, int length, {void Function(double done)? onProgress}) => _send(() => dio.post<Map<String, dynamic>>(

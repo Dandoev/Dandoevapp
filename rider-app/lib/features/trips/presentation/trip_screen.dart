@@ -67,7 +67,7 @@ class _Body extends StatelessWidget {
         borderRadius: BorderRadius.circular(AppRadius.hero),
         child: SizedBox(
           height: t.points.length > 1 ? 280 : null,
-          child: t.points.length > 1 ? RouteMap(t.points) : ColoredBox(color: c.stone, child: const StateMessage(icon: Icons.route_rounded, title: 'No route for this ride', body: 'The bike had no clear view of the sky.')),
+          child: t.points.length > 1 ? _RoutePreview(t) : ColoredBox(color: c.stone, child: const StateMessage(icon: Icons.route_rounded, title: 'No route for this ride', body: 'The bike had no clear view of the sky.')),
         ),
       ),
       const SizedBox(height: 16),
@@ -126,6 +126,43 @@ class _Body extends StatelessWidget {
       ],
     ]);
   }
+}
+
+/// The route on the ride's page: tapping it, or its button, fills the screen with it.
+class _RoutePreview extends StatelessWidget {
+  const _RoutePreview(this.t);
+  final TripDetail t;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.colors;
+    void expand() => Navigator.of(context, rootNavigator: true).push(MaterialPageRoute<void>(fullscreenDialog: true, builder: (_) => FullRouteScreen(t)));
+    return Stack(fit: StackFit.expand, children: [
+      RouteMap(t.points, onTap: expand),
+      Positioned(
+        top: 12,
+        right: 12,
+        child: IconButton(
+          tooltip: 'See the full map',
+          style: IconButton.styleFrom(backgroundColor: c.surface, foregroundColor: c.ink, minimumSize: const Size(48, 48)),
+          icon: const Icon(Icons.open_in_full_rounded, size: 20),
+          onPressed: expand,
+        ),
+      ),
+    ]);
+  }
+}
+
+/// The route on the whole screen, to zoom and move about.
+class FullRouteScreen extends StatelessWidget {
+  const FullRouteScreen(this.t, {super.key});
+  final TripDetail t;
+
+  @override
+  Widget build(BuildContext context) => Scaffold(
+        appBar: AppBar(title: Text('${t.from} to ${t.to}')), // opened as a dialog, so it has a close button
+        body: RouteMap(t.points),
+      );
 }
 
 /// Each area in order: when the rider got there, then the time, distance and battery it took.

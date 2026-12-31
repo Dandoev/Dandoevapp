@@ -9,8 +9,9 @@ import '../data/trip_models.dart';
 
 /// The ride drawn on the map, from where it started (hollow) to where it ended (solid).
 class RouteMap extends StatelessWidget {
-  const RouteMap(this.points, {super.key});
+  const RouteMap(this.points, {super.key, this.onTap});
   final List<RoutePoint> points; // two or more
+  final VoidCallback? onTap;
 
   /// Test-only: the native map can't draw outside a real device.
   @visibleForTesting
@@ -32,6 +33,7 @@ class RouteMap extends StatelessWidget {
       circles: {end('start', path.first, Colors.white).circle, end('end', path.last, c.brandOnSurface).circle},
       // The bounds only fit once the map has a size.
       onMapCreated: (m) => Future<void>.delayed(const Duration(milliseconds: 200), () => m.moveCamera(CameraUpdate.newLatLngBounds(bounds, 36))).catchError((_) {}),
+      onTap: onTap == null ? null : (_) => onTap!(),
       myLocationButtonEnabled: false,
       zoomControlsEnabled: false,
       mapToolbarEnabled: false,

@@ -11,6 +11,7 @@ import '../../../core/widgets/cards.dart';
 import '../../../core/widgets/enter.dart';
 import '../data/trip_models.dart';
 import '../data/trip_providers.dart';
+import 'ride_map_thumb.dart';
 import 'week_chart.dart';
 
 /// Screen 8: the rider's own trips only (BRD GPS-02): the week at a glance, then each ride.
@@ -119,6 +120,7 @@ class TripRow extends StatelessWidget {
         padding: const EdgeInsets.all(16),
         decoration: BoxDecoration(border: first ? null : Border(top: BorderSide(color: c.lineSoft))),
         child: Row(children: [
+          if (t.id != null) ...[RideMapThumb(t.id!), const SizedBox(width: 14)],
           Expanded(
             child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
               Text(timeOnly ? '${t.from} to ${t.to}' : Fmt.dayTime(t.startedAt), style: AppText.row.copyWith(fontWeight: FontWeight.w600)),
@@ -132,7 +134,6 @@ class TripRow extends StatelessWidget {
             Text('${t.km} km', style: AppText.row.copyWith(fontWeight: FontWeight.w600)),
             Text(Fmt.duration(t.minutes), style: AppText.caption.copyWith(color: c.caption)),
           ]),
-          if (t.id != null) Icon(Icons.chevron_right_rounded, color: c.caption),
         ]),
       ),
     );

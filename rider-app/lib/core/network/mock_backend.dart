@@ -16,6 +16,7 @@ import 'package:dio/dio.dart';
 ///   GET  /api/rider/trips?before=                           → { days, trips: [...], more }
 ///   GET  /api/rider/trips/history?month=2026-12             → a month: totals, battery used, places, trips
 ///   GET  /api/rider/trips/:id                               → one ride with its route
+///   GET  /api/rider/trips/:id/map?dark=1                    → a small picture of the route (PNG); none in the sample data
 ///   GET  /api/rider/plan                                    → { plan: { payNow, next, paid, left, payments, schedule, … } | null }
 ///   POST /api/rider/plan/pay      { paymentId, amount }     → { paid, plan } (from the wallet)
 ///   GET  /api/rider/emergency                               → { contact, tellOnFall, open }
@@ -148,6 +149,7 @@ class MockBackend extends Interceptor {
     }
     if (p == '/api/rider/trips') return h.resolve(ok(_trips(now)));
     if (p == '/api/rider/trips/history') return h.resolve(ok(_history(now, o.queryParameters['month'] as String?)));
+    if (p.startsWith('/api/rider/trips/') && p.endsWith('/map')) return h.resolve(Response<List<int>>(requestOptions: o, statusCode: 200, data: const []));
     if (p.startsWith('/api/rider/trips/')) return h.resolve(ok(_trip(now)));
     if (p == '/api/rider/plan') return h.resolve(ok({'plan': _plan(now)}));
     if (p == '/api/rider/plan/pay') {

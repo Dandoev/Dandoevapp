@@ -9,8 +9,10 @@ class SignInStart {
 }
 
 class SignInResult {
-  SignInResult({required this.token, required this.bike});
+  SignInResult({required this.token, required this.bike, this.lockedOut});
   final String token;
+  /// Why the rider is locked out for missed payments, or null.
+  final String? lockedOut;
   final BikeStatus bike;
 }
 
@@ -32,7 +34,7 @@ class AuthApi {
 
   Future<SignInResult> verify(String requestId, String code) async {
     final j = await _api.post('/api/rider/auth/verify', {'requestId': requestId, 'code': code});
-    return SignInResult(token: j['token'] as String, bike: BikeStatus.fromJson(j['bike'] as Map<String, dynamic>));
+    return SignInResult(token: j['token'] as String, bike: BikeStatus.fromJson(j['bike'] as Map<String, dynamic>), lockedOut: j['lockedOut'] as String?);
   }
 
   /// Ends this phone's session on the server too.

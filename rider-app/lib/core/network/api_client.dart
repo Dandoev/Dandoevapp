@@ -24,7 +24,7 @@ class ApiException implements Exception {
 /// Talks to the DandoEv backend (/api/rider/*). Adds the session token, and an
 /// Idempotency-Key on writes so a retried swap or report is never done twice.
 class ApiClient {
-  ApiClient(this._session, {this.onUnauthorised, bool? mock})
+  ApiClient(this._session, {this.onUnauthorised, this.onLockedOut, bool? mock})
       : dio = Dio(BaseOptions(
           baseUrl: Env.apiBaseUrl,
           connectTimeout: const Duration(seconds: 10),
@@ -43,6 +43,8 @@ class ApiClient {
   final SessionStore _session;
   /// Called on a 401, e.g. the bike was reassigned: main() signs the rider out.
   final void Function()? onUnauthorised;
+  /// Called with the reason when too many plan payments are missed: main() shows the locked screen.
+  final void Function(String why)? onLockedOut;
 
   static String newIdempotencyKey() {
     final r = Random.secure();
@@ -80,6 +82,7 @@ class ApiClient {
       if (status == null) {
         throw ApiException("You're offline. Check your connection and try again.");
       }
+      if (status == 403 && body['code'] == 'payments_locked') onLockedOut?.call('${body['error']}');
       throw ApiException(
         (body['error'] as String?) ?? 'Something went wrong. Please try again.',
         status: status,

@@ -5,6 +5,7 @@ import 'package:go_router/go_router.dart';
 import '../../features/alerts/presentation/alerts_screen.dart';
 import '../../features/auth/application/auth_controller.dart';
 import '../../features/auth/presentation/linked_screen.dart';
+import '../../features/auth/presentation/locked_out_screen.dart';
 import '../../features/auth/presentation/sign_in_screen.dart';
 import '../../features/auth/presentation/verify_screen.dart';
 import '../../features/bike/application/bike_providers.dart';
@@ -68,6 +69,9 @@ final routerProvider = Provider<GoRouter>((ref) {
         case AuthStatus.codeSent:
           return at == '/verify' ? null : '/verify';
         case AuthStatus.signedIn:
+          // Locked out for missed payments: only that screen, and emergency help.
+          if (auth.lockedOut != null) return at == '/locked-out' || at.startsWith('/emergency') ? null : '/locked-out';
+          if (at == '/locked-out') return '/bike';
           if (outside.contains(at)) return auth.bike != null ? '/linked' : '/bike';
           return null;
       }
@@ -77,6 +81,7 @@ final routerProvider = Provider<GoRouter>((ref) {
       GoRoute(path: '/intro', builder: (_, _) => const IntroScreen()),
       GoRoute(path: '/signin', builder: (_, _) => const SignInScreen()),
       GoRoute(path: '/verify', builder: (_, _) => const VerifyScreen()),
+      GoRoute(path: '/locked-out', builder: (_, _) => const LockedOutScreen()),
       GoRoute(path: '/linked', builder: (_, _) => const LinkedScreen()),
       StatefulShellRoute.indexedStack(
         builder: (context, state, shell) => _Tabs(shell: shell),

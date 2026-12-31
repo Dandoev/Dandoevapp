@@ -27,6 +27,7 @@ Future<void> main() async {
     apiClientProvider.overrideWith((ref) => ApiClient(
           ref.watch(sessionStoreProvider),
           onUnauthorised: () => container.read(authProvider.notifier).signOut(remote: false),
+          onLockedOut: (why) => container.read(authProvider.notifier).lockOut(why),
         )),
   ]);
 

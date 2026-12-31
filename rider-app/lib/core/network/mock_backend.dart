@@ -70,6 +70,10 @@ class MockBackend extends Interceptor {
   Map<String, dynamic>? _booking;
   final _faults = <String, Map<String, dynamic>>{}; // by idempotency key
 
+  /// Test-only: the rider has missed too many plan payments.
+  static bool debugLockedOut = false;
+  static const _lockedOut = 'You have missed 4 payments on your bike plan, so the Riders app is locked. Open the main DandoEv app to pay what you owe.';
+
   /// Test-only: how many of the next fault files fail to send.
   static int debugFaultFileFails = 0;
   Map<String, dynamic>? _check;
@@ -106,9 +110,11 @@ class MockBackend extends Interceptor {
     }
     if (p == '/api/rider/auth/verify') {
       if (body['code'] == '000000') return fail(400, "That code isn't right. Check the text and try again.", 'wrong_code');
-      return h.resolve(ok({'token': 'mock_token', 'bike': _bike(now)}));
+      return h.resolve(ok({'token': 'mock_token', 'bike': _bike(now), 'lockedOut': debugLockedOut ? _lockedOut : null}));
     }
     if (p == '/api/rider/auth/sign-out') return h.resolve(ok({'ok': true}));
+    // Everything but sign-in, emergency and the push token is closed until they pay.
+    if (debugLockedOut && p.startsWith('/api/rider/') && !p.startsWith('/api/rider/emergency') && p != '/api/rider/push-token') return fail(403, _lockedOut, 'payments_locked');
     if (p == '/api/rider/bike') return h.resolve(ok(_bike(now)));
     if (p == '/api/rider/stations') return h.resolve(ok({'stations': [_yaba(now), _surulere(now), _ebuteMetta(now)], 'yourChargePercent': 17, 'yourPrice': 2000, 'prices': _prices}));
     if (p == '/api/rider/stations/by-code') {

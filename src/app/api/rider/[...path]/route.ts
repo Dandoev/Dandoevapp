@@ -2,7 +2,7 @@
 // DandoEv Riders app API (/api/rider/*). Contract: rider-app/lib/core/network/mock_backend.dart
 //
 //   POST /auth/start      { chassis } | { phone }  → { requestId, maskedPhone }
-//   POST /auth/verify     { requestId, code }      → { token, bike }
+//   POST /auth/verify     { requestId, code }      → { token, bike, lockedOut }   (lockedOut: why, or null)
 //   POST /auth/sign-out
 //   GET  /bike
 //   GET  /stations        GET /stations/:id
@@ -27,6 +27,9 @@
 //   GET|POST|DELETE /account/deletion-request   (same queue as the DandoEv app: Admin → Account Deletions)
 //   /wallet/* and /banks: the rider's DandoEv wallet (fund, withdraw, history); see lib/ops/rider-wallet.ts
 //
+// More than 3 missed plan payments: everything but sign-in, emergency and push-token answers
+// 403 { code: 'payments_locked' } until they pay in the DandoEv app (lib/ops/rider-lock.ts).
+//
 // Riders control only their own bike, within the rules in lib/ops/rider-control.ts: never
 // while it's moving, and never undoing a lock made by staff. Nothing here reveals battery
 // serials, custody (BAT-07) or health (admin only).
@@ -37,6 +40,7 @@ import { checkRateLimit, rateLimitResponse } from '@/lib/rate-limiter';
 import logger from '@/lib/logger';
 import { RiderAuthError, riderFromToken, signOutRider, startRiderSignIn, startRiderSignInByPhone, verifyRiderSignIn } from '@/lib/ops/rider-auth';
 import { createHazard, markAlertsRead, riderAlerts, riderBike, riderHazards, riderStation, riderStations, riderSwaps } from '@/lib/ops/rider-views';
+import { openWhenLocked, riderPaymentLock } from '@/lib/ops/rider-lock';
 import { riderHistory, riderTrip, riderTrips } from '@/lib/ops/trips';
 import { dismissAlarm, reportStolen, requestRiderCommand, riderCommand, RiderControlError, riderLive, riderSecurity, setAutoLock } from '@/lib/ops/rider-control';
 import { askForHelp, removeContact, riderEmergency, saveContact, sayImOk } from '@/lib/ops/emergency';
@@ -54,6 +58,12 @@ type Ctx = { params: Promise<{ path: string[] }> };
 const json = (data: unknown, status = 200) => NextResponse.json(data, { status });
 const fail = (status: number, error: string, code?: string) => json({ error, code }, status);
 
+/** The answer for a rider locked out for missed payments, or null to carry on. */
+async function lockedOut(userId: string, path: string[]) {
+  const why = openWhenLocked(path) ? null : await riderPaymentLock(userId);
+  return why ? fail(403, why, 'payments_locked') : null;
+}
+
 async function body(req: NextRequest): Promise<Record<string, unknown>> {
   try {
     const b = await req.json();
@@ -68,6 +78,8 @@ export async function GET(req: NextRequest, ctx: Ctx) {
   const rider = await riderFromToken(req.headers.get('authorization'));
   if (!rider) return fail(401, 'Please sign in again.', 'unauthorised');
   try {
+    const locked = await lockedOut(rider.userId, path);
+    if (locked) return locked;
     const wallet = await riderWallet(req, 'GET', path, rider.userId);
     if (wallet) return wallet;
     switch (path[0]) {
@@ -137,6 +149,8 @@ export async function POST(req: NextRequest, ctx: Ctx) {
     const rider = await riderFromToken(req.headers.get('authorization'));
     if (!rider) return fail(401, 'Please sign in again.', 'unauthorised');
     try {
+      const locked = await lockedOut(rider.userId, path);
+      if (locked) return locked;
       return (await riderWallet(req, 'POST', path, rider.userId)) ?? fail(404, 'Not found');
     } catch (e) {
       logger.error({ error: (e as Error).message, path }, 'Rider wallet POST failed');
@@ -149,6 +163,8 @@ export async function POST(req: NextRequest, ctx: Ctx) {
     if (!rider) return fail(401, 'Please sign in again.', 'unauthorised');
     const tooBig = () => fail(413, `That file is too large. Photos and videos can be up to ${FAULT_FILE_MAX_MB} MB.`, 'too_big');
     try {
+      const locked = await lockedOut(rider.userId, path);
+      if (locked) return locked;
       const rl = await checkRateLimit(`rider-fault-file:${rider.userId}`, { maxRequests: 40, windowSeconds: 3600 });
       if (!rl.allowed) return fail(429, 'Please wait a little before sending more.', 'rate_limited');
       const fault = await faultForUpload(rider.userId, path[1]);
@@ -180,12 +196,14 @@ export async function POST(req: NextRequest, ctx: Ctx) {
       const rl = await checkRateLimit(`rider-verify-ip:${ip}`, { maxRequests: 20, windowSeconds: 3600 });
       if (!rl.allowed) return rateLimitResponse(rl);
       const r = await verifyRiderSignIn(String(b.requestId ?? ''), String(b.code ?? ''));
-      return json({ token: r.token, bike: await riderBike(r.userId, r.bikeUnitId) });
+      return json({ token: r.token, bike: await riderBike(r.userId, r.bikeUnitId), lockedOut: await riderPaymentLock(r.userId) });
     }
 
     // ---- signed-in ----
     const rider = await riderFromToken(req.headers.get('authorization'));
     if (!rider) return fail(401, 'Please sign in again.', 'unauthorised');
+    const locked = await lockedOut(rider.userId, path);
+    if (locked) return locked;
 
     if (path[0] === 'auth' && path[1] === 'sign-out') {
       await signOutRider(rider.sessionId);
@@ -289,6 +307,8 @@ export async function DELETE(req: NextRequest, ctx: Ctx) {
   const rider = await riderFromToken(req.headers.get('authorization'));
   if (!rider) return fail(401, 'Please sign in again.', 'unauthorised');
   try {
+    const locked = await lockedOut(rider.userId, path);
+    if (locked) return locked;
     if (path[0] === 'account' && path[1] === 'deletion-request') {
       if (!(await cancelDeletion(rider.userId, 'rider_app', { ip: getClientIp(req) }))) return fail(404, 'You have no pending deletion request.');
       return json({ message: 'Your deletion request has been cancelled.' });

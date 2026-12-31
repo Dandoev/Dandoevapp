@@ -1,5 +1,6 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../core/network/api_client.dart';
 import '../../../core/settings/app_prefs.dart';
 import '../../../core/storage/drafts.dart';
 import '../../../core/storage/session_store.dart';
@@ -10,13 +11,15 @@ import '../data/auth_api.dart';
 enum AuthStatus { restoring, signedOut, codeSent, signedIn }
 
 class AuthState {
-  const AuthState(this.status, {this.chassis, this.phone, this.requestId, this.maskedPhone, this.bike});
+  const AuthState(this.status, {this.chassis, this.phone, this.requestId, this.maskedPhone, this.bike, this.lockedOut});
   final AuthStatus status;
   /// What the rider signed in with: one or the other.
   final String? chassis, phone;
   final String? requestId, maskedPhone;
   /// Set right after sign-in, for the "This is your bike" screen.
   final BikeStatus? bike;
+  /// Signed in, but locked out for missed plan payments: why. Paying in the DandoEv app lifts it.
+  final String? lockedOut;
 }
 
 /// Who is signed in. The router redirects on [AuthStatus].
@@ -51,7 +54,19 @@ class AuthController extends Notifier<AuthState> {
     final r = await ref.read(authApiProvider).verify(requestId, code);
     await ref.read(sessionStoreProvider).save(r.token);
     await ref.read(draftsProvider).clear('chassis');
-    state = AuthState(AuthStatus.signedIn, bike: r.bike);
+    state = AuthState(AuthStatus.signedIn, bike: r.bike, lockedOut: r.lockedOut);
+  }
+
+  /// The server refused a request because too many payments are missed.
+  void lockOut(String why) {
+    if (state.status == AuthStatus.signedIn && state.lockedOut != why) state = AuthState(AuthStatus.signedIn, lockedOut: why);
+  }
+
+  /// Asks the server again, e.g. after paying. Opens the app if the lock is gone; throws an
+  /// [ApiException] if it isn't, or if it couldn't be checked.
+  Future<void> recheckLock() async {
+    await ref.read(apiClientProvider).get('/api/rider/bike');
+    if (state.lockedOut != null) state = const AuthState(AuthStatus.signedIn);
   }
 
   /// Back from the code screen to change the chassis number.

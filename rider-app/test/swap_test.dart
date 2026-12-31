@@ -67,15 +67,15 @@ void main() {
     expect(find.text('7 ready'), findsOneWidget);
     expect(find.text('Closed'), findsOneWidget); // Ebute Metta: batteries there don't count while it's closed
     expect(find.text('Your last swaps'), findsOneWidget);
-    expect(find.text('Or tap your DandoEv card'), findsOneWidget);
+    expect(find.text('Or tap your DandoEv card'), findsNothing); // the cabinets take QR codes only
     expect(find.textContaining('Swap in progress'), findsNothing);
     await close(t);
   });
 
   testWidgets('a whole swap: every step comes from the cabinet, then the receipt', (t) async {
-    await open(t, '/swap/yaba');
+    await open(t, '/swap/yaba?code=DANDOEV-STATION:YABA');
     expect(find.text('Are you at the cabinet?'), findsOneWidget);
-    await t.tap(find.text('Open a door'));
+    await t.tap(find.textContaining('Open a door'));
     await settle(t, 3);
     expect(find.text('Opening a door'), findsOneWidget);
     MockBackend.debugSwapAge = const Duration(seconds: 5);
@@ -98,7 +98,7 @@ void main() {
 
   testWidgets('a swap under way is picked up again after leaving', (t) async {
     await open(t, '/swap/yaba');
-    await t.tap(find.text('Open a door'));
+    await t.tap(find.textContaining('Open a door'));
     MockBackend.debugSwapAge = const Duration(seconds: 5);
     await settle(t, 6);
     c.read(routerProvider).go('/swap');
@@ -107,14 +107,22 @@ void main() {
     await t.tap(find.text('Swap in progress at Yaba station'));
     await settle(t);
     expect(find.text('Put your battery in'), findsOneWidget);
+    expect(find.textContaining('Open a door'), findsNothing);
+    await close(t);
+  });
+
+  testWidgets('without a scan, scanning comes first', (t) async {
+    await open(t, '/swap/yaba');
+    expect(find.text('Scan the cabinet'), findsOneWidget);
     expect(find.text('Open a door'), findsNothing);
+    expect(find.text("Can't scan? Open a door"), findsOneWidget);
     await close(t);
   });
 
   testWidgets('no money, no open door: add it first', (t) async {
     await open(t, '/swap/yaba', balance: 500);
     expect(find.text('Add ₦1,500'), findsOneWidget);
-    expect(find.text('Open a door'), findsNothing);
+    expect(find.textContaining('Open a door'), findsNothing);
     await close(t);
   });
 
@@ -122,7 +130,7 @@ void main() {
     testWidgets('$route fits a small phone with large text ($age s in)', (t) async {
       await open(t, route, size: const Size(320, 640), text: 1.4);
       if (age > 0) {
-        await t.tap(find.text('Open a door'));
+        await t.tap(find.textContaining('Open a door'));
         MockBackend.debugSwapAge = Duration(seconds: age);
         await settle(t, 12);
       }

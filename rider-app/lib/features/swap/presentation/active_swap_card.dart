@@ -39,7 +39,8 @@ class ActiveSwapCard extends ConsumerWidget {
   }
 }
 
-/// For riders with an NFC card, at cabinets that read it.
+/// For riders with an NFC card, at cabinets that read it. Off until staff turn it on: today's
+/// cabinets take QR codes only.
 class CardTapNote extends StatelessWidget {
   const CardTapNote({super.key});
 

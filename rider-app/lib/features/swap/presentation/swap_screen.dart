@@ -102,22 +102,25 @@ class _Start extends ConsumerWidget {
     final price = s.yourPrice;
     final short = balance == null || price == null ? 0 : (price - balance).ceil();
     final needsMoney = short > 0 || view.code == 'insufficient_funds';
+    // Scanning is how a swap starts. Without it, the bike's position has to show it's there.
     final mustScan = view.code == 'too_far' || view.code == 'other_station' || view.code == 'bad_code';
     return _Page(
       actions: needsMoney
           ? [AppButton(short > 0 ? 'Add ${Fmt.naira(short)}' : 'Add money', icon: Icons.add_rounded, onPressed: () => context.push('/wallet/top-up${short > 0 ? '?amount=${short < 100 ? 100 : short}' : ''}'))]
           : mustScan
               ? [AppButton('Scan the cabinet', icon: Icons.qr_code_scanner_rounded, loading: view.starting, onPressed: () => _scan(context))]
-              : [
-                  AppButton('Open a door', loading: view.starting, onPressed: s.canSwap ? () => onStart(code) : null),
-                  const SizedBox(height: 4),
-                  AppButton('Not at the cabinet yet', kind: AppButtonKind.quiet, onPressed: view.starting ? null : () => context.canPop() ? context.pop() : context.go('/swap')),
-                ],
+              : code != null
+                  ? [AppButton('Open a door', loading: view.starting, onPressed: s.canSwap ? () => onStart(code) : null)]
+                  : [
+                      AppButton('Scan the cabinet', icon: Icons.qr_code_scanner_rounded, loading: view.starting, onPressed: s.canSwap ? () => _scan(context) : null),
+                      const SizedBox(height: 4),
+                      AppButton("Can't scan? Open a door", kind: AppButtonKind.quiet, onPressed: s.canSwap && !view.starting ? () => onStart(null) : null),
+                    ],
       children: [
         Enter(child: Text('Are you at the cabinet?', style: AppText.title.copyWith(fontSize: 28))),
         const SizedBox(height: 8),
         Text(
-          s.canSwap ? 'A door opens for your battery as soon as you start. Stand at ${s.name} with your battery ready to come off.' : '${s.name} can’t take a swap right now.',
+          s.canSwap ? code != null ? 'A door opens for your battery as soon as you start. Stand at ${s.name} with your battery ready to come off.' : 'Scan the QR code on the cabinet at ${s.name} and a door opens for your battery. Have it ready to come off.' : '${s.name} can’t take a swap right now.',
           style: AppText.body.copyWith(fontSize: 15, color: c.ink2),
         ),
         const SizedBox(height: 20),

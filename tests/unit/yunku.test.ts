@@ -1,5 +1,6 @@
 // Yunku swap cabinets: signing, callback checks and how their codes are read. No network, no database.
 import crypto from 'node:crypto';
+import net from 'node:net';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 vi.mock('@/lib/prisma', () => ({ default: {} }));
@@ -14,6 +15,9 @@ import { cardForms, tapTime } from '@/lib/ops/card-swap';
 afterEach(() => { vi.unstubAllGlobals(); for (const k of Object.keys(keys)) delete keys[k]; });
 
 describe('Yunku requests', () => {
+  it('waits longer than Node does by default for a slow connection', () => {
+    expect(net.getDefaultAutoSelectFamilyAttemptTimeout()).toBeGreaterThanOrEqual(2500);
+  });
   it('signs sorted parameters, and keeps the trailing & when there are none', () => {
     const md5 = (s: string) => crypto.createHash('md5').update(s).digest('base64');
     expect(yunkuSign('1', 'k', '9', { b: '2', a: '1' })).toBe(md5('appId=1&apiKey=k&timeStamp=9&a=1&b=2'));

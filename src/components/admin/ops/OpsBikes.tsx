@@ -324,7 +324,7 @@ function Cards({ cards, canControl, busy, add, remove }: { cards: Detail['cards'
           <button className="btn btn-sm btn-outline" disabled={busy || number.length < 8}>Add card</button>
         </form>
       )}
-      {canControl && <p style={{ fontSize: 12, color: 'var(--gray-500)' }}>The same card unlocks this bike (if its device has a card reader) and starts a swap on cabinets with one. To read a new card’s number, tap it on a cabinet and look in Incidents.</p>}
+      {canControl && <p style={{ fontSize: 12, color: 'var(--gray-500)' }}>The card unlocks this bike if its device has a card reader. It doesn’t start a swap: riders scan the QR code on the cabinet. An NFC reader app on a phone shows a new card’s number.</p>}
     </>
   );
 }

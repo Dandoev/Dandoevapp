@@ -423,9 +423,11 @@ async function onYunku<T>(fn: () => Promise<T>): Promise<T> {
 export async function yunkuStatus() {
   const cfg = await yunkuConfig();
   if (!cfg) return { connected: false as const };
+  const { swap } = await getOpsSettings();
   return {
     connected: true as const, lastSyncAt: yunkuLink.at, error: yunkuLink.error, cabinets: yunkuLink.cabinets,
-    signed: !!cfg.publicKey, cardTapUrl: `${publicUrl()}/api/webhooks/yunku/card/${callbackToken(cfg.appKey, 'card')}`,
+    signed: !!cfg.publicKey, // Only needed for cabinets with a card reader; ours take QR codes only.
+    cardTapUrl: swap.cardTap ? `${publicUrl()}/api/webhooks/yunku/card/${callbackToken(cfg.appKey, 'card')}` : null,
     publicAddress: /^https:/.test(publicUrl()),
   };
 }

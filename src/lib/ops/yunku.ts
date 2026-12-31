@@ -10,7 +10,12 @@
 // Yunku is given a made-up rider id and number, never the rider's name or phone.
 // ============================================================
 import crypto from 'crypto';
+import net from 'net';
 import { getSetting } from '../integration-settings';
+
+// Yunku's server has an IPv6 and an IPv4 address and takes about 400 ms to answer from here.
+// Node gives each address 250 ms by default, then reports the call as failed.
+if (net.getDefaultAutoSelectFamilyAttemptTimeout() < 2500) net.setDefaultAutoSelectFamilyAttemptTimeout(2500);
 
 export const YUNKU_DEFAULT_URL = 'https://ebikeleaseapi.gzyunku.net/ebike-lease-api';
 

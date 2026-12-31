@@ -332,7 +332,7 @@ class MockBackend extends Interceptor {
         'hasDevice': true, 'connection': 'live', 'lastSeenAt': now.toIso8601String(),
         'locked': _locked, 'lockedBy': _locked ? 'rider' : null, 'lockBlock': _block, 'pending': null,
         'alarmOn': _alarmOn, 'autoLockMin': _autoLock, 'autoLockChoices': [0, 5, 10, 15, 30], 'stolenAt': _stolenAt?.toIso8601String(),
-        'cardTap': true,
+        'cardTap': false,
         'cards': [{'id': 'n1', 'label': 'Blue card', 'ending': '3C4D', 'lastUsedAt': now.subtract(const Duration(days: 1)).toIso8601String()}],
         'alarms': [
           {'id': 'al1', 'title': 'Moved while locked', 'at': now.subtract(const Duration(hours: 6)).toIso8601String(), 'falseAlarm': _alarmMine, 'canDismiss': !_alarmMine},
@@ -403,7 +403,7 @@ class MockBackend extends Interceptor {
   Map<String, dynamic> _yaba(DateTime now) => {
         'id': 'yaba', 'name': 'Yaba station', 'address': 'Herbert Macaulay Way, beside the bus stop',
         'lat': 6.5099, 'lng': 3.3754, 'distanceKm': 1.2, 'open': true, 'hours': '06:00 – 22:00', 'openUntil': '22:00',
-        'ready': 7, 'doors': 12, 'cardTap': true, 'updatedAt': now.subtract(const Duration(minutes: 1)).toIso8601String(),
+        'ready': 7, 'doors': 12, 'cardTap': false, 'updatedAt': now.subtract(const Duration(minutes: 1)).toIso8601String(),
         'doorStates': ['ready', 'ready', 'charging', 'ready', 'empty', 'ready', 'charging', 'ready', 'out', 'ready', 'charging', 'ready'],
       };
 

@@ -86,9 +86,9 @@ export default function OpsStations({ canControl }: { canControl: boolean }) {
   );
 }
 
-type Yunku = { connected: false } | { connected: true; lastSyncAt: string | null; error: string | null; cabinets: number; signed: boolean; cardTapUrl: string; publicAddress: boolean };
+type Yunku = { connected: false } | { connected: true; lastSyncAt: string | null; error: string | null; cabinets: number; signed: boolean; cardTapUrl: string | null; publicAddress: boolean };
 
-/** The link to Yunku: is it working, the card-tap address they need, and registering batteries. */
+/** The link to Yunku: is it working, how a swap starts, and registering batteries. */
 function YunkuPanel({ canControl, onSynced }: { canControl: boolean; onSynced: () => void }) {
   const { data, reload } = useOps<Yunku>('yunku', 60_000);
   const [form, setForm] = useState(false);
@@ -111,12 +111,13 @@ function YunkuPanel({ canControl, onSynced }: { canControl: boolean; onSynced: (
         <Chip tone={data.error ? 'bad' : data.lastSyncAt ? 'ok' : 'muted'} dot>{data.error ? 'Problem' : data.lastSyncAt ? 'Connected' : 'Waiting'}</Chip>
         {canControl && <button className="btn btn-sm btn-outline" disabled={busy} onClick={() => act({ action: 'sync' }, () => 'Up to date.')}><RefreshCw size={14} /> Check now</button>}
       </div>}>
-      <Field label="Card-tap address for Yunku">
+      <Field label="Swaps start with">{data.cardTapUrl ? 'QR code or card' : 'QR code on the cabinet'}</Field>
+      {data.cardTapUrl && <Field label="Card-tap address for Yunku">
         <span style={{ display: 'inline-flex', gap: 8, alignItems: 'center', maxWidth: '100%' }}>
           <code style={{ fontSize: 12, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', maxWidth: 300 }}>{data.cardTapUrl}</code>
-          <button className="btn btn-sm btn-ghost" onClick={() => navigator.clipboard.writeText(data.cardTapUrl).then(() => toast.show('Copied. Send it to Yunku.'), () => toast.show('Copy it by hand.', false))}><Copy size={14} /> Copy</button>
+          <button className="btn btn-sm btn-ghost" onClick={() => navigator.clipboard.writeText(data.cardTapUrl!).then(() => toast.show('Copied. Send it to Yunku.'), () => toast.show('Copy it by hand.', false))}><Copy size={14} /> Copy</button>
         </span>
-      </Field>
+      </Field>}
       <Field label="Signed updates">{data.signed ? <Chip tone="ok">Checked</Chip> : 'Yunku’s public key isn’t saved; results are confirmed with Yunku instead'}</Field>
       {!data.publicAddress && <p style={{ fontSize: 13, color: 'var(--warning)' }}>This server has no public https address set, so Yunku can&apos;t send updates to it.</p>}
       {canControl && <button className="btn btn-sm btn-ghost" style={{ marginTop: 6 }} onClick={() => setForm(!form)}>{form ? 'Close' : 'Register batteries'}</button>}

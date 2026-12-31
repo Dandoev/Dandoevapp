@@ -23,6 +23,7 @@ function ContinueInApp() {
     const tenure = Number(q.get('tenure')) || null;
     const every = Number(q.get('every')) || null;
     const amount = Number(q.get('amount')) || null;
+    const colour = q.get('color');
     const { data: bike } = useCatalogueBike(bikeId);
     const [open, setOpen] = useState<OpenLoan | null>(null);
 
@@ -35,7 +36,7 @@ function ContinueInApp() {
 
     const steps = [
         'Open the DandoEv app and sign in with the same phone number or email you use here.',
-        bike ? `Go to Shop and choose the ${bike.brand} ${bike.name}.` : 'Go to Shop and choose your bike.',
+        bike ? `Go to Shop and choose the ${bike.brand} ${bike.name}${colour ? ` in ${colour}` : ''}.` : 'Go to Shop and choose your bike.',
         tenure || every ? `Pick ${[tenure ? `${tenure} months` : null, every ? frequencyOf(every).label.toLowerCase() + ' payments' : null].filter(Boolean).join(', ')}, then tap Apply.` : 'Pick how long and how often you want to pay, then tap Apply.',
         'Verify your identity (a selfie, your NIN and BVN) and add your guarantors. It takes about 10 minutes.',
         'We review it and tell you in the app. When you’re approved, you pick up your bike: ₦0 down payment.',
@@ -62,7 +63,7 @@ function ContinueInApp() {
                         <div>
                             <div style={{ fontWeight: 700 }}>{bike.brand} {bike.name}</div>
                             <div style={{ color: 'var(--gray-500)', fontSize: 'var(--text-sm)' }}>
-                                {[tenure ? `${tenure} months` : null, every ? frequencyOf(every).label : null, amount ? `${formatNaira(amount)} per payment` : null, '₦0 down payment'].filter(Boolean).join(' · ')}
+                                {[colour, tenure ? `${tenure} months` : null, every ? frequencyOf(every).label : null, amount ? `${formatNaira(amount)} per payment` : null, '₦0 down payment'].filter(Boolean).join(' · ')}
                             </div>
                         </div>
                     </div>

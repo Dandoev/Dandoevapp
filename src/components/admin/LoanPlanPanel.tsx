@@ -155,7 +155,7 @@ export default function LoanPlanPanel({ loan, onChanged }: {
         <div style={{ color: 'var(--gray-600)', marginBottom: '0.5rem' }}>
           This plan costs about {naira(rec.currentMonthlyCost)} a month.{' '}
           {rec.budgetMonthly != null
-            ? <>From their bank inflow, plans up to {naira(rec.budgetMonthly)} a month fit (Loan Settings limit).</>
+            ? <>From their bank inflow, plans up to {naira(rec.budgetMonthly)} a month fit (Loan & Charges Settings limit).</>
             : <>No bank inflow from Mono yet, so suggestions aren&apos;t checked against income.</>}
         </div>
       )}

@@ -8,7 +8,9 @@ import { api } from '../lib/api';
 import { SpecBullets, SpecTiles } from '../components/BikeSpecs';
 import { InsuranceRow } from '../components/InsuranceRow';
 import { BNPL, allowedFrequencies, everyLabel, frequencyTitle, fromAmount, perLabel, quotePlan, recommendedTenure, restDayNote, usableFrequency, useLoanTerms } from '../lib/bnpl';
-import { addToCart, maxQtyFor, useCart } from '../lib/cart';
+import { addToCart, countOf, maxQtyFor, useCart } from '../lib/cart';
+import { chooseColour, chosenColour, colourOf, needsColour } from '../lib/applyFlow';
+import { ColourPicker } from '../components/ColourPicker';
 import { isBikeOutOfStock, stockBadgeText, useLiveBike } from '../lib/stockStream';
 import { naira } from '../lib/format';
 import { isKycDone, nextScreenFor } from '../lib/kycLimits';
@@ -38,7 +40,7 @@ export default function BikeDetailScreen() {
   const available = !outOfStock && bike.bnplEligible;
   const inStock = !outOfStock && bike.availability === 'in_stock';
   const stockChip = stockBadgeText(bike);
-  const inCartQty = cartItems.find(x => x.bike.id === bike.id)?.quantity ?? 0;
+  const inCartQty = countOf(cartItems, bike.id);
   // In stock: no more than what's left. Pre-order: no limit (the company orders them in).
   const preorder = bike.availability === 'pre_order';
   const cartFull = !preorder && inCartQty >= maxQtyFor(bike);
@@ -48,6 +50,15 @@ export default function BikeDetailScreen() {
   const room = Math.max(0, maxQtyFor(bike) - inCartQty);
   const [qty, setQty] = useState(1);
   const pickQty = Math.min(qty, Math.max(1, room));
+
+  const [pickedColour, setPickedColour] = useState(() => chosenColour(bike.id));
+  const colour = colourOf(bike, pickedColour);
+  const pickColour = (x: string) => { setPickedColour(x); chooseColour(bike.id, x); };
+  /** Runs the action once a colour is picked; asks for one first if the bike comes in several. */
+  const withColour = (go: () => void) => () => {
+    if (needsColour(bike, pickedColour)) { Alert.alert('Choose a colour', `${bike.name} comes in ${bike.colors!.join(', ')}. Pick one above the plan details first.`); return; }
+    go();
+  };
 
   const onBnpl = async () => {
     setCheckingKyc(true);
@@ -63,7 +74,7 @@ export default function BikeDetailScreen() {
         `Your application for the ${open.bike?.name ?? 'bike'} is still under review. You can apply for another bike on a payment plan once it has been decided. You can still buy this bike outright.`,
         [
           { text: 'View application', onPress: () => nav.push('ApplicationStatus', { loanId: open.id }) },
-          { text: 'Buy outright', onPress: () => nav.push('BuyOutright', { bike }) },
+          { text: 'Buy outright', onPress: () => nav.push('BuyOutright', { bike, color: colour }) },
           { text: 'OK', style: 'cancel' },
         ]
       );
@@ -102,13 +113,13 @@ export default function BikeDetailScreen() {
           </View>
           <View style={{ flexDirection: 'row', gap: 10 }}>
             {bike.bnplEligible ? (
-              <Button title={outOfStock ? 'Sold out' : available ? 'Buy Now, Pay Later' : 'Unavailable'} disabled={!available} loading={checkingKyc} onPress={onBnpl} style={{ flex: 1 }} />
+              <Button title={outOfStock ? 'Sold out' : available ? 'Buy Now, Pay Later' : 'Unavailable'} disabled={!available} loading={checkingKyc} onPress={withColour(onBnpl)} style={{ flex: 1 }} />
             ) : null}
             <Button
               variant={bike.bnplEligible ? 'secondary' : 'primary'}
               title={inStock ? 'Outright payment' : outOfStock ? 'Out of stock' : 'Pre-order'}
               disabled={!(inStock || preorder) || checkingKyc}
-              onPress={() => nav.push('BuyOutright', { bike, quantity: pickQty })}
+              onPress={withColour(() => nav.push('BuyOutright', { bike, quantity: pickQty, color: colour }))}
               style={{ flex: 1 }}
             />
           </View>
@@ -140,12 +151,12 @@ export default function BikeDetailScreen() {
                   ? `All ${inCartQty} left are in your cart`
                   : justAdded ? `Added to cart (${inCartQty})`
                   : `Add ${pickQty} to cart${preorder ? ' (pre‑order)' : ''}`}
-                onPress={() => {
-                  if (addToCart(bike, pickQty) === 0) return;
+                onPress={withColour(() => {
+                  if (addToCart(bike, pickQty, colour) === 0) return;
                   setQty(1);
                   setJustAdded(true);
                   setTimeout(() => setJustAdded(false), 1800);
-                }}
+                })}
                 style={{ flex: 1 }}
               />
               {cartCount > 0 ? (
@@ -190,6 +201,7 @@ export default function BikeDetailScreen() {
             </View>
           </View>
 
+          <View style={{ marginTop: (bike.colors?.length ?? 0) > 1 ? 18 : 0 }}><ColourPicker colours={bike.colors ?? []} value={colour} onChange={pickColour} /></View>
           <View style={{ marginTop: 20 }}><SpecTiles bike={bike} /></View>
           {bike.description ? <T v="body" style={{ marginTop: 18 }}>{bike.description}</T> : null}
           <View style={{ marginTop: 18, marginBottom: 8 }}><SpecBullets bike={bike} /></View>

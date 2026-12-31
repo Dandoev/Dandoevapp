@@ -33,12 +33,15 @@ export const orderItemSchema = z.object({
   bikeId: z.string().trim().min(1, 'Invalid bike ID').max(100),
   // In-stock bikes are limited by the stock left (checked on the server); pre-orders have no limit.
   quantity: z.number().int().min(1).max(100_000).default(1),
+  /** One of the bike's colours (checked on the server). The same bike in two colours is two items. */
+  color: z.string().trim().max(40).optional(),
 });
 
 export const createOrderSchema = z.object({
   bikeId: z.string().trim().min(1, 'Invalid bike ID').max(100).optional(),
   // In-stock bikes are limited by the stock left (checked on the server); pre-orders have no limit.
   quantity: z.number().int().min(1).max(100_000).default(1),
+  color: z.string().trim().max(40).optional(),
   items: z.array(orderItemSchema).min(1).max(20).optional(),
   paymentMethod: z.enum(['card', 'bank_transfer', 'wallet', 'bnpl']),
   /** Home delivery (fee by state, set in Admin → Loan Settings) or free pick-up. */
@@ -65,6 +68,8 @@ export const createLoanSchema = z.object({
   bikeId: z.string().trim().min(1, 'Invalid bike ID').max(100),
   bikeName: z.string().min(1).max(200).trim(),
   bikePrice: z.number().positive(),
+  /** The colour they chose, one of the bike's colours (checked on the server). */
+  color: z.string().trim().max(40).optional(),
   downPayment: z.number().min(0).default(0),
   loanAmount: z.number().positive(),
   interestRate: z.number().min(0).max(100),

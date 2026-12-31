@@ -1,4 +1,4 @@
-// Transaction charges on money moving through Paystack (Admin → Money → Transaction charges).
+// Transaction charges on money moving through Paystack (Admin → Loan & Charges Settings → Transaction charges).
 //
 // The customer pays Paystack's own fee times a multiplier (default 2): DandoEv passes Paystack's
 // fee on and keeps the rest, so moving money never costs DandoEv. Example: a withdrawal Paystack

@@ -17,7 +17,8 @@ export default function BikeDetailPage() {
     const params = useParams();
     const router = useRouter();
     const { data: bike, loading: bikeLoading } = useCatalogueBike(typeof params.id === 'string' ? params.id : null);
-    const [selectedColor, setSelectedColor] = useState(0);
+    const [pickedColour, setPickedColour] = useState<string | null>(null);
+    const [colourMissing, setColourMissing] = useState(false);
     const [photoAt, setPhotoAt] = useState(0);
     const { terms, loaded: termsLoaded } = useLoanTerms();
     const [chosenTenure, setSelectedTenure] = useState<number | null>(null);
@@ -30,13 +31,22 @@ export default function BikeDetailPage() {
     const { items: cartItems, count: cartCount } = useCart();
     const [justAdded, setJustAdded] = useState(false);
 
+    // One colour: that one. More: the customer has to choose before going on.
+    const colour = bike?.color.length === 1 ? bike.color[0] : pickedColour ?? undefined;
+    const colourChosen = () => {
+        const ok = !bike?.color.length || !!colour;
+        setColourMissing(!ok);
+        if (!ok) document.getElementById('bike-colours')?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        return ok;
+    };
+
     // The application itself (identity checks, guarantors) is done in the app: show the
     // chosen bike and plan with the steps to finish there.
     const startBnpl = (installment: number) => {
-        if (!bike || checkingKyc) return;
+        if (!bike || checkingKyc || !colourChosen()) return;
         setCheckingKyc(true);
         rememberSelectedBike(bike.id);
-        const qs = new URLSearchParams({ bike: bike.id, tenure: String(selectedTenure), every: String(repaymentIntervalDays), amount: String(Math.round(installment)) });
+        const qs = new URLSearchParams({ bike: bike.id, tenure: String(selectedTenure), every: String(repaymentIntervalDays), amount: String(Math.round(installment)), ...(colour ? { color: colour } : {}) });
         router.push(`/bnpl/continue?${qs}`);
     };
 
@@ -96,22 +106,23 @@ export default function BikeDetailPage() {
                             </div>
                         )}
                         {/* Colors */}
-                        <div style={{ marginTop: '1rem' }}>
-                            <p style={{ fontSize: 'var(--text-sm)', fontWeight: 500, marginBottom: '0.5rem' }}>Available Colors:</p>
-                            <div className="flex gap-2">
-                                {bike.color.map((c, i) => (
-                                    <button key={c} onClick={() => setSelectedColor(i)}
+                        {bike.color.length > 0 && <div id="bike-colours" style={{ marginTop: '1rem' }}>
+                            <p style={{ fontSize: 'var(--text-sm)', fontWeight: 500, marginBottom: '0.5rem' }}>{bike.color.length > 1 ? 'Choose a colour:' : 'Colour:'}</p>
+                            <div className="flex gap-2 flex-wrap">
+                                {bike.color.map((c) => (
+                                    <button key={c} type="button" aria-pressed={colour === c} onClick={() => { setPickedColour(c); setColourMissing(false); }}
                                         style={{
                                             padding: '0.375rem 0.75rem', borderRadius: 'var(--radius-full)',
-                                            border: selectedColor === i ? '2px solid var(--primary)' : '2px solid var(--gray-300)',
-                                            background: selectedColor === i ? 'rgba(45,10,78,0.05)' : 'transparent',
+                                            border: colour === c ? '2px solid var(--primary)' : '2px solid var(--gray-300)',
+                                            background: colour === c ? 'rgba(45,10,78,0.05)' : 'transparent',
                                             fontSize: 'var(--text-xs)', fontWeight: 600, cursor: 'pointer',
                                         }}>
                                         {c}
                                     </button>
                                 ))}
                             </div>
-                        </div>
+                            {colourMissing && <p role="alert" style={{ color: 'var(--danger)', fontSize: 'var(--text-sm)', marginTop: '0.5rem' }}>Choose a colour first.</p>}
+                        </div>}
                     </div>
 
                     {/* Right: Details */}
@@ -168,13 +179,14 @@ export default function BikeDetailPage() {
                                                 Out of Stock
                                             </button>
                                         ) : (
-                                            <Link href={`/checkout?bike=${bike.id}`} onClick={() => rememberSelectedBike(bike.id)} className="btn btn-primary btn-full">Pay Outright Now →</Link>
+                                            <Link href={`/checkout?bike=${bike.id}${colour ? `&color=${encodeURIComponent(colour)}` : ''}`} onClick={(e) => { if (!colourChosen()) { e.preventDefault(); return; } rememberSelectedBike(bike.id); }} className="btn btn-primary btn-full">Pay Outright Now →</Link>
                                         )}
                                         <button
                                             type="button"
                                             disabled={isOutOfStock}
                                             onClick={() => {
-                                                addToCart(bike, 1);
+                                                if (!colourChosen()) return;
+                                                addToCart(bike, 1, colour);
                                                 setJustAdded(true);
                                                 setTimeout(() => setJustAdded(false), 1800);
                                             }}
@@ -187,7 +199,7 @@ export default function BikeDetailPage() {
                                                 : justAdded
                                                 ? 'Added to Cart!'
                                                 : cartItems.some(x => x.bike.id === bike.id)
-                                                    ? `Add Another to Cart (${cartItems.find(x => x.bike.id === bike.id)?.quantity} in cart)`
+                                                    ? `Add Another to Cart (${cartItems.filter(x => x.bike.id === bike.id).reduce((n, x) => n + x.quantity, 0)} in cart)`
                                                     : 'Add to Cart (Buy Multiple)'}
                                         </button>
                                         {cartCount > 0 && (

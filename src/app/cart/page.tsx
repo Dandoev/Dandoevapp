@@ -41,8 +41,8 @@ export default function CartPage() {
                 ) : (
                     <div className="grid grid-2" style={{ gap: '2rem', alignItems: 'start' }}>
                         <div className="flex flex-col gap-3">
-                            {items.map(({ bike, quantity }) => (
-                                <div key={bike.id} className="card card-elevated" style={{ padding: '1rem 1.25rem', borderRadius: 'var(--radius-2xl)', display: 'flex', gap: '1rem', alignItems: 'center' }}>
+                            {items.map(({ bike, quantity, color }) => (
+                                <div key={`${bike.id}-${color ?? ''}`} className="card card-elevated" style={{ padding: '1rem 1.25rem', borderRadius: 'var(--radius-2xl)', display: 'flex', gap: '1rem', alignItems: 'center' }}>
                                     <div style={{ width: '68px', height: '68px', borderRadius: 'var(--radius-xl)', background: 'var(--gray-100)', display: 'flex', alignItems: 'center', justifyContent: 'center', overflow: 'hidden', flexShrink: 0 }}>
                                         {bike.images?.[0] ? (
                                             <img src={bike.images[0]} alt={bike.name} style={{ width: '100%', height: '100%', objectFit: 'contain', padding: '0.25rem' }} />
@@ -52,18 +52,18 @@ export default function CartPage() {
                                     </div>
                                     <div style={{ flex: 1 }}>
                                         <div style={{ fontWeight: 700 }}>{bike.name}</div>
-                                        <div style={{ fontSize: 'var(--text-xs)', color: 'var(--gray-500)' }}>{formatNaira(bike.price)} each</div>
+                                        <div style={{ fontSize: 'var(--text-xs)', color: 'var(--gray-500)' }}>{color ? `${color} · ` : ''}{formatNaira(bike.price)} each</div>
                                         <div style={{ fontWeight: 700, color: 'var(--primary)', marginTop: '0.25rem' }}>{formatNaira(Number(bike.price) * quantity)}</div>
                                     </div>
                                     <div className="flex items-center gap-2">
-                                        <button type="button" className="btn btn-outline btn-sm" style={{ padding: '0.35rem 0.5rem' }} onClick={() => updateCartQty(bike.id, quantity - 1)} aria-label="Decrease quantity">
+                                        <button type="button" className="btn btn-outline btn-sm" style={{ padding: '0.35rem 0.5rem' }} onClick={() => updateCartQty(bike.id, quantity - 1, color)} aria-label="Decrease quantity">
                                             <Minus size={14} />
                                         </button>
                                         <span style={{ fontWeight: 700, minWidth: '20px', textAlign: 'center' }}>{quantity}</span>
-                                        <button type="button" className="btn btn-outline btn-sm" style={{ padding: '0.35rem 0.5rem' }} onClick={() => updateCartQty(bike.id, quantity + 1)} aria-label="Increase quantity">
+                                        <button type="button" className="btn btn-outline btn-sm" style={{ padding: '0.35rem 0.5rem' }} onClick={() => updateCartQty(bike.id, quantity + 1, color)} aria-label="Increase quantity">
                                             <Plus size={14} />
                                         </button>
-                                        <button type="button" className="btn btn-ghost btn-sm" style={{ padding: '0.35rem', color: 'var(--danger)' }} onClick={() => removeFromCart(bike.id)} aria-label={`Remove ${bike.name}`}>
+                                        <button type="button" className="btn btn-ghost btn-sm" style={{ padding: '0.35rem', color: 'var(--danger)' }} onClick={() => removeFromCart(bike.id, color)} aria-label={`Remove ${bike.name}`}>
                                             <Trash2 size={16} />
                                         </button>
                                     </div>

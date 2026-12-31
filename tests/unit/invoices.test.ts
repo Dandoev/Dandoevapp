@@ -22,14 +22,31 @@ const snap = (over: Partial<InvoiceSnapshot['display']> = {}): InvoiceSnapshot =
   notes: null,
 });
 
+/** 00:30 on 13 December in Nigeria; still 12 December in UTC. */
+const PICKUP = '2026-12-12T23:30:00.000Z';
+
 describe('BNPL invoice', () => {
+  it('is dated the day the bike was picked up (Nigerian time), not the day it was approved', () => {
+    const html = renderInvoiceHtml(snap(), { pickedUpAt: PICKUP });
+    expect(html).toContain('Date: 13 December 2026');
+    expect(html).not.toContain('7 December 2026');
+    expect(renderInvoiceHtml(snap(), { pickedUpAt: null })).toContain('Date: the day the bike is picked up');
+  });
+
+  it('has share and download buttons on screen, but not in the PDF copy', () => {
+    expect(renderInvoiceHtml(snap(), { pickedUpAt: PICKUP })).toContain('shareInvoice()');
+    const pdf = renderInvoiceHtml(snap(), { pickedUpAt: PICKUP, forEmail: true });
+    expect(pdf).not.toContain('<script');
+    expect(pdf).not.toContain('<button');
+  });
+
   it('numbers invoices DEV-INV-000001', () => {
     expect(formatInvoiceNumber(1)).toBe('DEV-INV-000001');
     expect(formatInvoiceNumber(1234)).toBe('DEV-INV-001234');
   });
 
   it('prints the rider, bike, plan and the hardware staff entered, with signature lines', () => {
-    const html = renderInvoiceHtml(snap());
+    const html = renderInvoiceHtml(snap(), { pickedUpAt: PICKUP });
     for (const text of ['DEV-INV-000007', 'Solomon Dunu', 'DandoEv X6', 'CH-001', 'BAT-1', 'CHG-9', 'Weekly payment', '₦34,546.00', 'RC 1234567', 'Rider', 'For DandoEv (authorised staff)', 'Witness']) {
       expect(html).toContain(text);
     }
@@ -37,7 +54,7 @@ describe('BNPL invoice', () => {
   });
 
   it('hides the fields the admin switched off', () => {
-    const html = renderInvoiceHtml(snap({ fields: { ...DEFAULT_INVOICE_SETTINGS.fields, chargerNumber: false, insurance: false, customerPhone: false } }));
+    const html = renderInvoiceHtml(snap({ fields: { ...DEFAULT_INVOICE_SETTINGS.fields, chargerNumber: false, insurance: false, customerPhone: false } }), { pickedUpAt: PICKUP });
     expect(html).not.toContain('CHG-9');
     expect(html).not.toContain('Comprehensive insurance');
     expect(html).not.toContain('+2348031234567');
@@ -45,14 +62,14 @@ describe('BNPL invoice', () => {
   });
 
   it('leaves out the signature lines when switched off', () => {
-    const html = renderInvoiceHtml(snap({ signatures: { show: false, lines: ['Rider'] } }));
+    const html = renderInvoiceHtml(snap({ signatures: { show: false, lines: ['Rider'] } }), { pickedUpAt: PICKUP });
     expect(html).not.toContain('Name: ____');
   });
 
   it('escapes what it prints', () => {
     const s = snap();
     s.customer.name = '<script>x</script>';
-    expect(renderInvoiceHtml(s)).not.toContain('<script>x</script>');
+    expect(renderInvoiceHtml(s, { pickedUpAt: PICKUP })).not.toContain('<script>x</script>');
   });
 
   it('signs view links: valid for this invoice only, and not after expiry', () => {
@@ -66,29 +83,29 @@ describe('BNPL invoice', () => {
   });
 
   it('renders the default company logo on the invoice and resolves it to an absolute URL in emails', () => {
-    const html = renderInvoiceHtml(snap());
+    const html = renderInvoiceHtml(snap(), { pickedUpAt: PICKUP });
     expect(html).toContain('<img src="/logo.png"');
 
-    const emailHtml = renderInvoiceHtml(snap(), { forEmail: true });
+    const emailHtml = renderInvoiceHtml(snap(), { forEmail: true, pickedUpAt: PICKUP });
     expect(emailHtml).toContain('<img src="https://app.test/logo.png"');
   });
 
   it('renders a custom logo, omits it when cleared, and blocks unsafe logo URLs', () => {
     const custom = snap();
     custom.company = { ...custom.company, logoUrl: 'https://cdn.example.com/custom-logo.png' };
-    expect(renderInvoiceHtml(custom)).toContain('<img src="https://cdn.example.com/custom-logo.png"');
+    expect(renderInvoiceHtml(custom, { pickedUpAt: PICKUP })).toContain('<img src="https://cdn.example.com/custom-logo.png"');
 
     const removed = snap();
     removed.company = { ...removed.company, logoUrl: '' };
-    expect(renderInvoiceHtml(removed)).not.toContain('<img ');
+    expect(renderInvoiceHtml(removed, { pickedUpAt: PICKUP })).not.toContain('<img ');
 
     const unsafe = snap();
     unsafe.company = { ...unsafe.company, logoUrl: 'javascript:alert(1)' };
-    expect(renderInvoiceHtml(unsafe)).not.toContain('<img ');
+    expect(renderInvoiceHtml(unsafe, { pickedUpAt: PICKUP })).not.toContain('<img ');
 
     const legacy = snap();
     delete legacy.company.logoUrl;
-    expect(renderInvoiceHtml(legacy)).toContain('<img src="/logo.png"');
+    expect(renderInvoiceHtml(legacy, { pickedUpAt: PICKUP })).toContain('<img src="/logo.png"');
   });
 
   it('validates logoUrl in invoiceSettingsSchema and defaults omitted logoUrl to /logo.png', () => {

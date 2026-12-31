@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { getClientIp, withAuth, withIdempotency, withValidation, type ApiContext } from '@/lib/api-handler';
 import { createLoanSchema, type CreateLoanInput } from '@/lib/schemas';
 import prisma from '@/lib/prisma';
+import { colourGone, orderedColour } from '@/lib/bike-colours';
 import { getPickups } from '@/lib/pickup';
 import { savingsInPayments } from '@/lib/loan-engine';
 import { getKycProgress } from '@/lib/kyc-levels';
@@ -166,11 +167,15 @@ export const POST = withAuth(
           // The figures the app sends are only what the customer saw; they are never trusted.
           const [terms, bike] = await Promise.all([
             getLoanTerms(),
-            prisma.bike.findUnique({ where: { id: data.bikeId }, select: { name: true, price: true, availability: true, stockQuantity: true } }),
+            prisma.bike.findUnique({ where: { id: data.bikeId }, select: { name: true, price: true, availability: true, stockQuantity: true, colors: true } }),
           ]);
           if (!bike) return NextResponse.json({ error: 'Bike not found' }, { status: 404 });
           if (bike.availability === 'out_of_stock' || (bike.availability === 'in_stock' && bike.stockQuantity < 1)) {
             return NextResponse.json({ error: `${bike.name} is currently out of stock.` }, { status: 409 });
+          }
+          const bikeColor = orderedColour(bike.colors, data.color);
+          if (bikeColor === undefined) {
+            return NextResponse.json({ error: colourGone(bike.name, bike.colors, data.color!), code: 'COLOUR_GONE' }, { status: 409 });
           }
           if (!terms.tenureOptions.includes(data.tenure)) {
             return NextResponse.json({ error: `Choose a plan of ${terms.tenureOptions.join(', ')} months.` }, { status: 400 });
@@ -242,6 +247,7 @@ export const POST = withAuth(
               data: {
                 userId: ctx.user.sub,
                 bikeId: data.bikeId,
+                bikeColor,
                 downPayment: data.downPayment,
                 loanAmount: principal,
                 tenure: data.tenure,

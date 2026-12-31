@@ -10,7 +10,7 @@ const amountBox = { width: 120, padding: '0.5rem 0.75rem', flexShrink: 0 };
 const cellRow = { display: 'flex', alignItems: 'center', gap: 8, whiteSpace: 'nowrap' as const };
 type Example = { label: string; charge: number; paystack: number; dandoev: number };
 
-/** Admin → Money: what customers pay on top-ups and withdrawals (Paystack's fee × a multiplier). */
+/** Admin → Loan & Charges Settings: what customers pay on top-ups and withdrawals (Paystack's fee × a multiplier). */
 export default function TransactionFeesCard() {
     const [s, setS] = useState<Settings | null>(null);
     const [examples, setExamples] = useState<Example[]>([]);

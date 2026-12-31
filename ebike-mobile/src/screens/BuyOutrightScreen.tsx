@@ -25,14 +25,14 @@ export default function BuyOutrightScreen() {
   useLoanTerms(); // the admin's plan terms: re-render when they arrive
   const c = useTheme();
   const nav = useNav();
-  const { bike, quantity: chosen } = useParams<'BuyOutright'>();
+  const { bike, quantity: chosen, color } = useParams<'BuyOutright'>();
   // How many: as chosen on the bike page. In stock, no more than are left; pre-order, any number.
   const quantity = Math.max(1, Math.min(chosen ?? 1, bike.availability === 'pre_order' ? 999 : Math.max(1, Number(bike.stockQuantity) || 1)));
   const unitPrice = Number(bike.price);
   const price = unitPrice * quantity;
 
-  // Kept if the phone closes the app while they're paying in the browser (one draft per bike and quantity).
-  const d = `outright.${bike.id}${quantity > 1 ? `.x${quantity}` : ''}`;
+  // Kept if the phone closes the app while they're paying in the browser (one draft per bike, quantity and colour).
+  const d = `outright.${bike.id}${quantity > 1 ? `.x${quantity}` : ''}${color ? `.${color}` : ''}`;
   useClearDraftsOnLeave(d);
   const [stage, setStage] = useDraft<Stage>(`${d}.stage`, 'details');
   const [delivery, setDelivery] = useDraft<Delivery>(`${d}.delivery`, 'home');
@@ -80,6 +80,7 @@ export default function BuyOutrightScreen() {
           body: {
             bikeId: bike.id,
             quantity,
+            color,
             paymentMethod: 'card',
             deliveryType: delivery,
             ...(delivery === 'home' ? { deliveryAddress: form.address.trim(), deliveryCity: form.city.trim(), deliveryState: form.state } : {}),
@@ -172,7 +173,7 @@ export default function BuyOutrightScreen() {
         <Pad>
           <Card style={{ flexDirection: 'row', gap: 14, alignItems: 'center', padding: 14, marginTop: 8 }}>
             <BikeImage uri={bike.images?.[0]} height={52} radius={12} style={{ width: 64 }} />
-            <View style={{ flex: 1 }}><T v="headline">{bike.name}</T><T v="caption">{quantity > 1 ? `${quantity} × ${naira(unitPrice)}` : naira(price)}</T></View>
+            <View style={{ flex: 1 }}><T v="headline">{color ? `${bike.name} · ${color}` : bike.name}</T><T v="caption">{quantity > 1 ? `${quantity} × ${naira(unitPrice)}` : naira(price)}</T></View>
           </Card>
 
           <T v="overline" style={{ marginTop: 26, marginBottom: 10 }}>How you'll get it</T>

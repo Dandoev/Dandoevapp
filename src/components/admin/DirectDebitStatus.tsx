@@ -48,7 +48,7 @@ export default function DirectDebitStatus({ loanId }: { loanId: string }) {
                         {m?.status === 'initiated' ? 'Started, but the rider hasn’t finished approving it.'
                             : m && ['rejected', 'failed', 'expired', 'cancelled'].includes(m.status) ? `Not set up: the last attempt was ${m.status}${m.message ? ` (${m.message})` : ''}.`
                             : 'Not set up yet.'}
-                        {info.required ? ' The bike can’t be handed over until the rider approves it.' : ' (Not required: Admin → Loan Settings.)'}
+                        {info.required ? ' The bike can’t be handed over until the rider approves it.' : ' (Not required: Admin → Loan & Charges Settings.)'}
                         {info.linkSentAt ? ` Link last sent ${when(info.linkSentAt)}.` : ''}
                     </div>
                     <button className="btn btn-sm btn-outline" disabled={busy} onClick={send}>{busy ? 'Sending…' : 'Send the rider the link (SMS, push, email)'}</button>

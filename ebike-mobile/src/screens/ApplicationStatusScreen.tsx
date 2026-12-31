@@ -12,9 +12,9 @@ import { everyLabel } from '../lib/bnpl';
 import { BankCheckCard } from '../components/BankCheckCard';
 import DirectDebitCard from '../components/DirectDebitCard';
 import { GuarantorLinks } from '../components/GuarantorLinks';
+import { InvoiceActions } from '../components/InvoiceActions';
 import { LocationRow } from '../components/LocationRow';
 import type { CapturedLocation } from '../lib/location';
-import * as WebBrowser from 'expo-web-browser';
 
 /** 3.24 Under review · 3.25 Approved · 3.26 Not approved */
 export default function ApplicationStatusScreen() {
@@ -58,7 +58,7 @@ export default function ApplicationStatusScreen() {
     <Card style={{ paddingHorizontal: 18, paddingVertical: 6, marginTop: 28 }}>
       <View style={{ flexDirection: 'row', gap: 14, alignItems: 'center', paddingVertical: 12 }}>
         <BikeImage uri={loan.bike.images?.[0]} height={52} radius={12} style={{ width: 64 }} />
-        <View style={{ flex: 1 }}><T v="headline">{loan.bike.name}</T><T v="caption">{loan.tenure}‑month plan</T></View>
+        <View style={{ flex: 1 }}><T v="headline">{loan.bikeColor ? `${loan.bike.name} · ${loan.bikeColor}` : loan.bike.name}</T><T v="caption">{loan.tenure}‑month plan</T></View>
       </View>
       <Hairline />
       <Row label="Repayment" value={`${naira(loan.monthlyRepayment)} ${everyLabel(loan.repaymentIntervalDays)}`} />
@@ -66,21 +66,10 @@ export default function ApplicationStatusScreen() {
     </Card>
   );
 
-  /** The rider's copy of the invoice issued on approval (view, save as PDF or share). */
-  const openInvoice = async () => {
-    try {
-      const { data } = await api<{ data: { viewUrl: string } }>(`/api/loans/${loan.id}/invoice`);
-      await WebBrowser.openBrowserAsync(data.viewUrl);
-    } catch (e) {
-      Alert.alert("Couldn't open your invoice", e instanceof Error ? e.message : 'Please try again.');
-    }
-  };
-
   if (loan.status === 'approved' || loan.status === 'active') {
     return (
       <Screen topBar={<TopBar onClose={home} />} footer={<>
         {!loan.disbursedAt && <Button title="I've picked up my bike" onPress={() => nav.push('Pickup')} />}
-        <Button title="View my invoice" variant="secondary" onPress={openInvoice} />
         {loan.disbursedAt ? <Button title="Back to home" onPress={home} /> : null}
       </>}>
         <Pad style={{ paddingTop: 20 }}>
@@ -94,6 +83,10 @@ export default function ApplicationStatusScreen() {
           {/* Needed before they collect the bike. */}
           {!loan.disbursedAt ? <View style={{ marginTop: 20 }}><DirectDebitCard /></View> : null}
           {summary}
+          {/* The invoice is dated the day they pick up the bike, so it is theirs from then. */}
+          {loan.disbursedAt
+            ? <View style={{ marginTop: 16 }}><InvoiceActions loanId={loan.id} /></View>
+            : <T v="caption" style={{ marginTop: 14 }}>You can get your invoice here once you pick up your bike.</T>}
         </Pad>
       </Screen>
     );

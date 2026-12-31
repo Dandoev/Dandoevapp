@@ -40,6 +40,7 @@ import CartScreen from './src/screens/CartScreen';
 import TopUpScreen from './src/screens/TopUpScreen';
 import WithdrawScreen from './src/screens/WithdrawScreen';
 import TransactionsScreen from './src/screens/TransactionsScreen';
+import InvoicesScreen from './src/screens/InvoicesScreen';
 import ActivityScreen from './src/screens/ActivityScreen';
 import OrderScreen from './src/screens/OrderScreen';
 import VerifyIdentityScreen from './src/screens/VerifyIdentityScreen';
@@ -79,6 +80,7 @@ const SCREENS: Record<RouteName, React.ComponentType> = {
   TopUp: TopUpScreen,
   Withdraw: WithdrawScreen,
   Transactions: TransactionsScreen,
+  Invoices: InvoicesScreen,
   Activity: ActivityScreen,
   Order: OrderScreen,
   Pickup: PickupScreen,

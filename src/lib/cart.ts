@@ -6,6 +6,8 @@ import type { Bike } from './types';
 export type WebCartItem = {
     bike: Pick<Bike, 'id' | 'name' | 'brand' | 'price' | 'images' | 'availability'>;
     quantity: number;
+    /** The colour chosen. The same bike in two colours is two lines. */
+    color?: string;
 };
 
 const STORAGE_KEY = 'dandoev_cart';
@@ -31,26 +33,28 @@ function writeCart(items: WebCartItem[]) {
     } catch {}
 }
 
-export function addToCart(bike: WebCartItem['bike'], quantity = 1) {
+const isLine = (x: WebCartItem, bikeId: string, color?: string) => x.bike.id === bikeId && x.color === color;
+
+export function addToCart(bike: WebCartItem['bike'], quantity = 1, color?: string) {
     const current = readCart();
-    const existing = current.find((x) => x.bike.id === bike.id);
+    const existing = current.find((x) => isLine(x, bike.id, color));
     const next = existing
-        ? current.map((x) => (x.bike.id === bike.id ? { ...x, bike, quantity: Math.min(MAX_QTY, x.quantity + quantity) } : x))
-        : [...current, { bike, quantity: Math.min(MAX_QTY, Math.max(1, quantity)) }];
+        ? current.map((x) => (isLine(x, bike.id, color) ? { ...x, bike, quantity: Math.min(MAX_QTY, x.quantity + quantity) } : x))
+        : [...current, { bike, color, quantity: Math.min(MAX_QTY, Math.max(1, quantity)) }];
     writeCart(next);
 }
 
-export function updateCartQty(bikeId: string, quantity: number) {
+export function updateCartQty(bikeId: string, quantity: number, color?: string) {
     const current = readCart();
     const next =
         quantity <= 0
-            ? current.filter((x) => x.bike.id !== bikeId)
-            : current.map((x) => (x.bike.id === bikeId ? { ...x, quantity: Math.min(MAX_QTY, quantity) } : x));
+            ? current.filter((x) => !isLine(x, bikeId, color))
+            : current.map((x) => (isLine(x, bikeId, color) ? { ...x, quantity: Math.min(MAX_QTY, quantity) } : x));
     writeCart(next);
 }
 
-export function removeFromCart(bikeId: string) {
-    writeCart(readCart().filter((x) => x.bike.id !== bikeId));
+export function removeFromCart(bikeId: string, color?: string) {
+    writeCart(readCart().filter((x) => !isLine(x, bikeId, color)));
 }
 
 export function clearCart() {

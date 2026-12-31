@@ -3,6 +3,8 @@
 // Filled in from the application (rider, bike, plan) plus the physical bike staff
 // allocated (chassis, battery, charger…). Everything printed, and which fields and
 // signature lines were switched on, is frozen in `snapshot`: an invoice never changes.
+// The one exception is its date: an invoice is dated the day the rider picked up the bike
+// (loan.disbursedAt), read when it is shown. Until then it says the date is still to come.
 // The rider gets their copy through a signed link (no login needed in a browser).
 // ============================================================
 import crypto from 'crypto';
@@ -128,15 +130,36 @@ export async function issueInvoice(loanId: string, staffUserId: string): Promise
   });
   logger.info({ loanId, invoice: formatInvoiceNumber(invoice.number) }, 'Invoice issued');
 
-  if (settings.emailRider) {
-    const snap = invoice.snapshot as unknown as InvoiceSnapshot;
-    if (snap.customer.email) {
-      sendEmail(snap.customer.email, `Your ${snap.bike.name} invoice ${snap.invoiceNumber}`, renderInvoiceHtml(snap, { forEmail: true }))
-        .then(() => prisma.invoice.update({ where: { id: invoice.id }, data: { emailedAt: new Date() } }))
-        .catch((error) => logger.warn({ error: error.message, invoiceId: invoice.id }, 'Invoice email failed'));
-    }
-  }
   return invoice.id;
+}
+
+/**
+ * A picked-up plan always has an invoice: plans approved before invoices existed (or whose
+ * invoice failed at approval) get theirs now, in the name of the staff member who approved them.
+ */
+export async function ensurePickupInvoice(loanId: string): Promise<void> {
+  const loan = await prisma.loan.findUnique({ where: { id: loanId }, select: { disbursedAt: true, approvedBy: true, invoice: { select: { id: true } } } });
+  if (!loan?.disbursedAt || loan.invoice || !loan.approvedBy) return;
+  await issueInvoice(loanId, loan.approvedBy);
+}
+
+/** The bike was picked up: the invoice now has its date, so email the rider their copy (when switched on). Never throws. */
+export async function invoiceAtPickup(loanId: string): Promise<void> {
+  try {
+    await ensurePickupInvoice(loanId);
+    if (!(await getInvoiceSettings()).emailRider) return;
+    const invoice = await prisma.invoice.findUnique({
+      where: { loanId },
+      select: { id: true, snapshot: true, emailedAt: true, voidedAt: true, loan: { select: { disbursedAt: true } } },
+    });
+    if (!invoice?.loan.disbursedAt || invoice.emailedAt || invoice.voidedAt) return;
+    const snap = invoice.snapshot as unknown as InvoiceSnapshot;
+    if (!snap.customer.email) return;
+    await sendEmail(snap.customer.email, `Your ${snap.bike.name} invoice ${snap.invoiceNumber}`, renderInvoiceHtml(snap, { forEmail: true, pickedUpAt: invoice.loan.disbursedAt }));
+    await prisma.invoice.update({ where: { id: invoice.id }, data: { emailedAt: new Date() } });
+  } catch (error) {
+    logger.warn({ error: (error as Error).message, loanId }, 'Invoice at pickup failed');
+  }
 }
 
 // ---- Rendering (one template for screen, print and email; every value escaped) ----
@@ -144,7 +167,8 @@ export async function issueInvoice(loanId: string, staffUserId: string): Promise
 const esc = (v: unknown) =>
   String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]!));
 const naira = (n: number) => `₦${n.toLocaleString('en-NG', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
-const longDate = (iso: string) => new Date(iso).toLocaleDateString('en-NG', { year: 'numeric', month: 'long', day: 'numeric' });
+/** Always the day in Nigeria, whatever clock the server runs on. */
+const longDate = (d: string | Date) => new Date(d).toLocaleDateString('en-NG', { timeZone: 'Africa/Lagos', year: 'numeric', month: 'long', day: 'numeric' });
 
 function resolveInvoiceLogoSrc(logoUrl: string | undefined, forEmail?: boolean): string | null {
   const raw = (logoUrl === undefined ? '/logo.png' : logoUrl).trim();
@@ -189,7 +213,8 @@ function digitalSignatures(s: InvoiceSnapshot, r: HandoverRecord | null | undefi
   };
 }
 
-export function renderInvoiceHtml(s: InvoiceSnapshot, opts: { forEmail?: boolean; voided?: { at: string; reason: string }; handover?: HandoverRecord | null } = {}): string {
+/** pickedUpAt: the day the rider got the bike, which is the invoice's date (null: not picked up yet). forEmail also makes the plain copy the app turns into a PDF. */
+export function renderInvoiceHtml(s: InvoiceSnapshot, opts: { pickedUpAt: Date | string | null; forEmail?: boolean; voided?: { at: string; reason: string }; handover?: HandoverRecord | null }): string {
   const on = (f: InvoiceField) => s.display.fields[f] !== false;
   const row = (f: InvoiceField | null, label: string, value: unknown) =>
     (f && !on(f)) || value === null || value === undefined || value === ''
@@ -236,7 +261,13 @@ export function renderInvoiceHtml(s: InvoiceSnapshot, opts: { forEmail?: boolean
     : '';
 
   const printBar = opts.forEmail ? '' :
-    `<div class="no-print" style="max-width:720px;margin:0 auto 12px;text-align:right"><button onclick="window.print()" style="background:#2E3192;color:#fff;border:0;border-radius:8px;padding:10px 18px;font-size:14px;font-weight:600;cursor:pointer">Print / Save as PDF</button></div>`;
+    `<div class="no-print" style="max-width:720px;margin:0 auto 12px;text-align:right">` +
+    `<button id="share" onclick="shareInvoice()" style="background:#fff;color:#2E3192;border:1px solid #2E3192;border-radius:8px;padding:9px 18px;font-size:14px;font-weight:600;cursor:pointer;margin-right:8px">Share</button>` +
+    `<button onclick="window.print()" style="background:#2E3192;color:#fff;border:0;border-radius:8px;padding:10px 18px;font-size:14px;font-weight:600;cursor:pointer">Download / Print PDF</button></div>` +
+    // Phones open their share sheet; elsewhere the link is copied. The link stops working after 7 days.
+    `<script>function shareInvoice(){var u=location.href,b=document.getElementById('share');if(navigator.share){navigator.share({title:document.title,url:u}).catch(function(){});return}` +
+    `function done(){b.textContent='Link copied';setTimeout(function(){b.textContent='Share'},2500)}function ask(){window.prompt('Copy this link to share the invoice',u)}` +
+    `if(navigator.clipboard){navigator.clipboard.writeText(u).then(done,ask)}else{ask()}}</script>`;
 
   return `<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${esc(s.invoiceNumber)}</title>
 <style>@media print{.no-print{display:none!important}body{background:#fff!important;padding:0!important}.sheet{border:0!important;box-shadow:none!important}}</style></head>
@@ -246,7 +277,7 @@ ${printBar}
 ${voided}
 <table role="presentation" style="width:100%;border-collapse:collapse"><tr>
 <td style="vertical-align:top">${logoHtml}<div style="font-size:24px;font-weight:800;color:#2E3192;letter-spacing:.02em">${esc(c.name)}</div><div style="font-size:12px;color:#5B6078;line-height:1.6;margin-top:4px">${companyLines}</div></td>
-<td style="text-align:right;vertical-align:top;font-size:13px;color:#5B6078"><div style="font-size:20px;font-weight:800;color:#1A1D3A">INVOICE</div><strong style="font-size:15px;color:#1A1D3A">${esc(s.invoiceNumber)}</strong><br>${esc(longDate(s.issuedAt))}<br>Plan ref. ${esc(p.reference)}</td>
+<td style="text-align:right;vertical-align:top;font-size:13px;color:#5B6078"><div style="font-size:20px;font-weight:800;color:#1A1D3A">INVOICE</div><strong style="font-size:15px;color:#1A1D3A">${esc(s.invoiceNumber)}</strong><br>${opts.pickedUpAt ? `Date: ${esc(longDate(opts.pickedUpAt))}` : 'Date: the day the bike is picked up'}<br>Plan ref. ${esc(p.reference)}</td>
 </tr></table>
 <h2 style="margin:22px 0 2px;font-size:17px">Buy Now, Pay Later: bike handover</h2>
 ${section('Rider', row(null, 'Name', s.customer.name) + row('customerPhone', 'Phone', s.customer.phone) + row('customerEmail', 'Email', s.customer.email) + row('customerAddress', 'Address', s.customer.address))}

@@ -7,8 +7,8 @@ import logger from '@/lib/logger';
 const ROLES = ['super_admin', 'finance_admin', 'compliance_officer', 'operations_admin'];
 
 async function view(loanId: string) {
-  const inv = await prisma.invoice.findUnique({ where: { loanId }, select: { id: true, number: true, issuedAt: true } });
-  return inv ? { number: formatInvoiceNumber(inv.number), issuedAt: inv.issuedAt, viewUrl: invoiceViewUrl(inv.id, 1) } : null;
+  const inv = await prisma.invoice.findUnique({ where: { loanId }, select: { id: true, number: true, loan: { select: { disbursedAt: true } } } });
+  return inv ? { number: formatInvoiceNumber(inv.number), date: inv.loan.disbursedAt, viewUrl: invoiceViewUrl(inv.id, 1) } : null;
 }
 
 /** GET /api/admin/loans/:id/invoice — the invoice for this application (link valid 1 day). */

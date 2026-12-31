@@ -318,6 +318,7 @@ model Order {
   trackingNumber String?
   loanId         String?
   notes          String?
+  bikeColor      String?       // the colour the customer chose (null: not asked, e.g. older app versions)
   // Pre-order: no stock reserved, any quantity; the company orders the bikes in.
   isPreorder     Boolean       @default(false)
   createdAt      DateTime      @default(now())
@@ -375,6 +376,7 @@ model Loan {
   kycVerified        Boolean    @default(false)
   guarantorsVerified Boolean    @default(false)
   adminNotes         String?
+  bikeColor          String?   // the colour the customer chose (null: not asked, e.g. older app versions)
   // The physical bike allocated on approval (columns already in the database).
   bikeSerialNumber   String?
   chassisNumber      String?

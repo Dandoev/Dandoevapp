@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { Alert, View } from 'react-native';
 import { CreditCard, LocateFixed, MapPin } from 'lucide-react-native';
 import { BikeImage, Button, Card, Checkbox, Chip, Group, Note, Pad, Screen, T, Timeline, TimelineStep, TopBar } from '../components/ui';
+import { InvoiceActions } from '../components/InvoiceActions';
 import { useTheme } from '../theme';
 import { useNav, useParams } from '../navigation';
 import { api } from '../lib/api';
@@ -135,7 +136,7 @@ export default function OrderScreen() {
           <BikeImage uri={order.bike.images?.[0]} height={150} />
           <View style={{ padding: 16, flexDirection: 'row', alignItems: 'center' }}>
             <View style={{ flex: 1 }}>
-              <T v="headline">{order.bike.name}</T>
+              <T v="headline">{order.bikeColor ? `${order.bike.name} · ${order.bikeColor}` : order.bike.name}</T>
               <T v="caption">{order.trackingNumber ? `Tracking ${order.trackingNumber}` : `Order ${order.id.slice(0, 8).toUpperCase()}`}</T>
             </View>
             <Chip tone={st.tone} label={st.label} />
@@ -153,6 +154,9 @@ export default function OrderScreen() {
         ) : (
           <View style={{ marginTop: 22, paddingHorizontal: 4 }}><Timeline steps={steps} /></View>
         )}
+
+        {/* A plan bike: its invoice is ready as soon as they confirm they have it. */}
+        {status === 'delivered' && order.loanId ? <View style={{ marginTop: 22 }}><InvoiceActions loanId={order.loanId} /></View> : null}
 
         {order.deliveryAddress ? <Note icon={MapPin}>{[order.deliveryAddress, order.deliveryCity].filter(Boolean).join(', ')}</Note> : null}
 

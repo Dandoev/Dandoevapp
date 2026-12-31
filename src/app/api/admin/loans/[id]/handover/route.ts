@@ -16,7 +16,7 @@ export const GET = withRoles(ROLES, async (_req: NextRequest, ctx: ApiContext) =
   const loan = await prisma.loan.findUnique({
     where: { id },
     select: {
-      id: true, userId: true, status: true, disbursedAt: true, bikeId: true,
+      id: true, userId: true, status: true, disbursedAt: true, bikeId: true, bikeColor: true,
       chassisNumber: true, bikeSerialNumber: true, batteryNumber1: true, batteryNumber2: true, chargerNumber: true, imeiNumber: true,
       bike: { select: { name: true, brand: true, images: true } },
       user: { select: { firstName: true, lastName: true, phone: true } },
@@ -29,7 +29,7 @@ export const GET = withRoles(ROLES, async (_req: NextRequest, ctx: ApiContext) =
     // Bikes of this model in the stock register, to assign one on the day.
     prisma.bikeUnit.findMany({ where: { bikeId: loan.bikeId, status: 'in_stock' }, select: { id: true, chassisNumber: true, motorNumber: true, batterySerial: true, color: true }, orderBy: { createdAt: 'asc' }, take: 50 }),
   ]);
-  return NextResponse.json({ details: bikeDetails(loan), disbursedAt: loan.disbursedAt, pickup, units, ...status });
+  return NextResponse.json({ details: bikeDetails(loan), disbursedAt: loan.disbursedAt, bikeColor: loan.bikeColor, pickup, units, ...status });
 });
 
 /** POST: make a new one-time QR + 6-digit code (cancels any open one). */

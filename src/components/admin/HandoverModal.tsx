@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import DirectDebitStatus from './DirectDebitStatus';
 import QRCode from 'qrcode';
+import { inColourFirst, sameColour } from '@/lib/bike-colours';
 
 type Details = {
     loanId: string; reference: string; bike: string; image: string | null; customer: string; phone: string | null;
@@ -12,7 +13,7 @@ type Details = {
 type Done = { staffName: string; confirmedAt: string; method: 'qr' | 'code' | 'staff'; location: { latitude: number; longitude: number } | null };
 type Unit = { id: string; chassisNumber: string; motorNumber: string | null; batterySerial: string | null; color: string | null };
 type PickupInfo = { at: string; place: string | null; note: string | null };
-type Status = { details: Details; disbursedAt: string | null; pickup?: PickupInfo | null; units?: Unit[]; open: { staffName: string; createdAt: string; expiresAt: string; qr?: string; code?: string } | null; done: Done | null };
+type Status = { details: Details; disbursedAt: string | null; bikeColor?: string | null; pickup?: PickupInfo | null; units?: Unit[]; open: { staffName: string; createdAt: string; expiresAt: string; qr?: string; code?: string } | null; done: Done | null };
 type Made = { qr: string; code: string; expiresAt: string };
 
 const when = (iso: string) => new Date(iso).toLocaleString('en-NG', { dateStyle: 'medium', timeStyle: 'short', timeZone: 'Africa/Lagos' });
@@ -216,12 +217,13 @@ h1{font-size:22px;margin:0 0 4px;color:#2E3192}table{width:100%;border-collapse:
                         {!done && !status?.disbursedAt && <div style={{ fontSize: 'var(--text-xs)', fontWeight: 700, color: 'var(--gray-500)', margin: '0.25rem 0 4px' }}>2 · ASSIGN THE BIKE (UNBOX IT WITH THE RIDER, THEN ENTER ITS NUMBERS)</div>}
                         {editing ? (
                             <div style={{ background: 'var(--gray-50)', borderRadius: 'var(--radius-lg)', padding: '0.875rem', marginBottom: '1rem' }}>
+                                {status?.bikeColor && <div style={{ fontSize: 'var(--text-sm)', marginBottom: '0.5rem' }}>The rider chose <strong>{status.bikeColor}</strong>.</div>}
                                 {(status?.units?.length ?? 0) > 0 && (
                                     <label style={{ display: 'flex', flexDirection: 'column', gap: 4, marginBottom: '0.75rem' }}>
                                         <span style={{ fontSize: 'var(--text-xs)', fontWeight: 600, color: 'var(--gray-600)' }}>Pick from the stock register ({status!.units!.length} in stock) or type below</span>
                                         <select className="form-input" defaultValue="" onChange={e => pickUnit(e.target.value)}>
                                             <option value="">Choose a bike…</option>
-                                            {status!.units!.map(u => <option key={u.id} value={u.id}>{u.chassisNumber}{u.color ? ` · ${u.color}` : ''}</option>)}
+                                            {inColourFirst(status!.units!, status!.bikeColor).map(u => <option key={u.id} value={u.id}>{u.chassisNumber}{u.color ? ` · ${u.color}` : ''}{sameColour(u.color, status!.bikeColor) ? ' ✓' : ''}</option>)}
                                         </select>
                                     </label>
                                 )}

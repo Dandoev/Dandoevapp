@@ -2,6 +2,7 @@
 
 import { useState, useEffect } from 'react';
 import { X, Loader2, ImagePlus, Star, Trash2, ChevronLeft, ChevronRight } from 'lucide-react';
+import ColourList from './ColourList';
 
 interface BikeModalProps {
     bike?: any; // If present, we are editing
@@ -25,8 +26,10 @@ export default function BikeModal({ bike, onClose, onSave }: BikeModalProps) {
         name: '', brand: '', model: '', description: '', price: '', category: '',
         stockQuantity: '0', availability: 'in_stock', bnplEligible: true, bnplMinDownPayment: '0',
         motorPower: '', batteryCapacity: '', batteryVolts: '', tyres: '', brakes: '', dashboard: '', maxLoadKg: '', rangeKm: '', topSpeed: '', weight: '', chargingTime: '',
-        warranty: '', colors: '', features: '',
+        warranty: '', features: '',
     });
+
+    const [colors, setColors] = useState<string[]>([]);
 
     // Photos: saved ones (editing) and ones picked for a new bike (uploaded after it is created).
     const [images, setImages] = useState<string[]>([]);
@@ -61,9 +64,9 @@ export default function BikeModal({ bike, onClose, onSave }: BikeModalProps) {
                 weight: toStr(bike.weight),
                 chargingTime: toStr(bike.chargingTime),
                 warranty: bike.warranty || '',
-                colors: (bike.colors || []).join(', '),
                 features: (bike.features || []).join('\n'),
             });
+            setColors(Array.isArray(bike.colors) ? bike.colors : []);
             setImages(Array.isArray(bike.images) ? bike.images : []);
         }
     }, [bike]);
@@ -193,7 +196,7 @@ export default function BikeModal({ bike, onClose, onSave }: BikeModalProps) {
             weight: optNum(form.weight),
             chargingTime: optNum(form.chargingTime),
             warranty: form.warranty.trim() || undefined,
-            colors: form.colors.split(',').map(s => s.trim()).filter(Boolean),
+            colors,
             features: form.features.split('\n').map(s => s.trim()).filter(Boolean),
         };
 
@@ -382,10 +385,8 @@ export default function BikeModal({ bike, onClose, onSave }: BikeModalProps) {
                             {field('dashboard', 'Dashboard', { maxLength: 120, placeholder: 'Digital, with NFC card' })}
                         </div>
                     </div>
-                    <div className="grid grid-2" style={{ gap: '1rem' }}>
-                        {field('warranty', 'Warranty', { placeholder: 'e.g. 12 months' })}
-                        {field('colors', 'Colours (comma-separated)', { placeholder: 'Black, Blue' })}
-                    </div>
+                    <ColourList value={colors} onChange={setColors} />
+                    {field('warranty', 'Warranty', { placeholder: 'e.g. 12 months' })}
                     <div className="form-group">
                         <label className="form-label" htmlFor="bike-features">Features (one per line)</label>
                         <textarea id="bike-features" className="form-input" rows={3} value={form.features} onChange={e => u('features', e.target.value)} placeholder={'Hydraulic brakes\nLED headlight'} style={{ resize: 'vertical' }} />

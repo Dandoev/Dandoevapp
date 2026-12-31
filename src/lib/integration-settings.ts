@@ -144,7 +144,7 @@ export const INTEGRATIONS: IntegrationDef[] = [
   },
   {
     provider: 'Scheduled collection',
-    purpose: 'Starts the daily payment collection at the time set in Loan Settings',
+    purpose: 'Starts the daily payment collection at the time set in Loan & Charges Settings',
     keys: [{
       key: 'CRON_SECRET',
       label: 'Scheduler secret',

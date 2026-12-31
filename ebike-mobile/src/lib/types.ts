@@ -54,6 +54,8 @@ export type Loan = {
   /** Approved: when (and where) to come and pick up the bike. */
   pickup?: { at: string; place: string | null; note: string | null } | null;
   bikePrice: Num;
+  /** The colour they chose. */
+  bikeColor?: string | null;
   tenure: number;
   monthlyRepayment: Num;
   /** Days between repayments (7 = weekly). Older loans: 2. */
@@ -81,6 +83,8 @@ export type Order = {
   status: OrderStatus;
   totalAmount: Num;
   quantity?: number;
+  /** The colour they chose. */
+  bikeColor?: string | null;
   /** Set when the order is the bike for a payment plan (paid through the plan, not here). */
   loanId?: string | null;
   isPreorder?: boolean;

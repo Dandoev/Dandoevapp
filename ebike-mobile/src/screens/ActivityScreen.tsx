@@ -44,6 +44,8 @@ export default function ActivityScreen() {
   const markOne = (n: Notification) => {
     // About their application: open it, where they can act on it.
     if (/affordability|plan_offered|application_location/.test(n.type)) nav.push('ApplicationStatus');
+    // The plan started: they have the bike, so their invoice is ready.
+    else if (n.type === 'plan_started') nav.push('Invoices');
     if (n.isRead) return;
     api('/api/user/notifications', { method: 'PATCH', body: { id: n.id } }).then(q.reload).catch(() => null);
   };

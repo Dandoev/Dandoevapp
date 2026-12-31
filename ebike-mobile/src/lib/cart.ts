@@ -5,6 +5,8 @@ import type { Bike } from './types';
 export type CartItem = {
   bike: Bike;
   quantity: number;
+  /** The colour chosen. The same bike in two colours is two lines, sharing the bike's stock. */
+  color?: string;
 };
 
 const DRAFT_KEY = 'cart.items.v1';
@@ -23,9 +25,12 @@ export function maxQtyFor(bike: Pick<Bike, 'availability' | 'stockQuantity'>): n
 
 /** Room left for this bike in the cart (0 when the cart already holds all that's left). */
 export function canAddMore(bike: Bike): number {
-  const inCart = readItems().find(x => x.bike.id === bike.id)?.quantity ?? 0;
-  return Math.max(0, maxQtyFor(bike) - inCart);
+  return Math.max(0, maxQtyFor(bike) - countOf(readItems(), bike.id));
 }
+
+const isLine = (x: CartItem, bikeId: string, color?: string) => x.bike.id === bikeId && x.color === color;
+/** How many of this bike are in the cart, in every colour. */
+export const countOf = (items: CartItem[], bikeId: string) => items.reduce((n, x) => (x.bike.id === bikeId ? n + x.quantity : n), 0);
 
 let listeners = new Set<() => void>();
 let itemsCache: CartItem[] | null = null;
@@ -44,26 +49,25 @@ function saveItems(next: CartItem[]) {
 }
 
 /** Adds up to what's available. Returns how many were actually added (0 = none left). */
-export function addToCart(bike: Bike, quantity = 1): number {
+export function addToCart(bike: Bike, quantity = 1, color?: string): number {
   const current = readItems();
-  const existing = current.find(x => x.bike.id === bike.id);
-  const max = maxQtyFor(bike);
+  const existing = current.find(x => isLine(x, bike.id, color));
   const have = existing?.quantity ?? 0;
-  const target = Math.min(max, have + Math.max(1, quantity));
+  const target = have + Math.min(canAddMore(bike), Math.max(1, quantity));
   if (target <= have) return 0;
   const next = existing
-    ? current.map(x => (x.bike.id === bike.id ? { ...x, bike, quantity: target } : x))
-    : [...current, { bike, quantity: target }];
+    ? current.map(x => (isLine(x, bike.id, color) ? { ...x, bike, quantity: target } : x))
+    : [...current, { bike, color, quantity: target }];
   saveItems(next);
   return target - have;
 }
 
-export function updateCartQty(bikeId: string, quantity: number) {
+export function updateCartQty(bikeId: string, quantity: number, color?: string) {
   const current = readItems();
   const next =
     quantity <= 0
-      ? current.filter(x => x.bike.id !== bikeId)
-      : current.map(x => (x.bike.id === bikeId ? { ...x, quantity: Math.min(maxQtyFor(x.bike), quantity) } : x));
+      ? current.filter(x => !isLine(x, bikeId, color))
+      : current.map(x => (isLine(x, bikeId, color) ? { ...x, quantity: Math.min(maxQtyFor(x.bike) - (countOf(current, bikeId) - x.quantity), quantity) } : x));
   saveItems(next.filter(x => x.quantity > 0));
 }
 
@@ -74,12 +78,14 @@ export function updateCartQty(bikeId: string, quantity: number) {
 export function syncCartWithStock(latest: Bike[]): { name: string; now: number }[] {
   const current = readItems();
   const changed: { name: string; now: number }[] = [];
+  const left = new Map<string, number>(); // per bike, shared by its colours
   const next = current.map(x => {
     const fresh = latest.find(b => b.id === x.bike.id);
     if (!fresh) return x;
-    const max = maxQtyFor(fresh);
+    const max = left.get(fresh.id) ?? maxQtyFor(fresh);
+    left.set(fresh.id, Math.max(0, max - x.quantity));
     if (x.quantity > max) {
-      changed.push({ name: fresh.name, now: max });
+      if (!changed.some(y => y.name === fresh.name)) changed.push({ name: fresh.name, now: maxQtyFor(fresh) });
       return { ...x, bike: fresh, quantity: max };
     }
     return { ...x, bike: fresh };
@@ -88,8 +94,8 @@ export function syncCartWithStock(latest: Bike[]): { name: string; now: number }
   return changed;
 }
 
-export function removeFromCart(bikeId: string) {
-  saveItems(readItems().filter(x => x.bike.id !== bikeId));
+export function removeFromCart(bikeId: string, color?: string) {
+  saveItems(readItems().filter(x => !isLine(x, bikeId, color)));
 }
 
 export function clearCart() {

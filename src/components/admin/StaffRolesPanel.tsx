@@ -12,7 +12,7 @@ const SECTION_NAMES: Record<string, string> = {
     overview: 'Dashboard', applications: 'Applications', compliance: 'Compliance', deletions: 'Account deletions', riders: 'Rider verification',
     fleet: 'Fleet map', bikes: 'Bikes', sales: 'Sales & receipts', payments: 'Payments & records', money: 'Money in & out', 'bank-accounts': 'Bank accounts (Mono)',
     reconciliation: 'Reconciliation', defaults: 'Defaults', reports: 'Reports', notifications: 'Notifications', activity: 'Audit logs',
-    'loan-settings': 'Loan settings', users: 'Users', settings: 'Settings (staff & roles)', integrations: 'Integrations',
+    'loan-settings': 'Loan & charges settings', users: 'Users', settings: 'Settings (staff & roles)', integrations: 'Integrations',
     'ops-overview': 'Operations overview', 'ops-bikes': 'Ops: bikes & devices', 'ops-batteries': 'Ops: batteries', 'ops-stations': 'Ops: swap stations',
     'ops-hazards': 'Ops: road reports', 'ops-swaps': 'Ops: swaps & payments', 'ops-incidents': 'Ops: incidents', 'ops-service': 'Ops: service', 'ops-geofences': 'Ops: geofences', 'ops-settings': 'Ops: settings',
 };

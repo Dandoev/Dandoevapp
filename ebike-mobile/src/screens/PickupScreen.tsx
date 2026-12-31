@@ -3,6 +3,7 @@ import { Alert, View } from 'react-native';
 import { CameraView, useCameraPermissions } from 'expo-camera';
 import { Bike, CircleCheck, Keyboard, QrCode, ScanLine } from 'lucide-react-native';
 import { BikeImage, Button, Card, Field, Hairline, Note, Pad, Row, Screen, StatusHeader, T, TopBar } from '../components/ui';
+import { InvoiceActions } from '../components/InvoiceActions';
 import { useTheme } from '../theme';
 import { useNav } from '../navigation';
 import { api } from '../lib/api';
@@ -69,6 +70,9 @@ export default function PickupScreen() {
           <StatusHeader icon={CircleCheck} tone="pos" title="Enjoy your new bike">
             {`You've confirmed you picked up your ${details.bike}. Your payment plan starts today: your first payment is due today, and you can see every payment on Home.`}
           </StatusHeader>
+          <T v="overline" style={{ marginTop: 28, marginBottom: 10 }}>Your invoice is ready</T>
+          <InvoiceActions loanId={details.loanId} />
+          <T v="caption" style={{ marginTop: 10 }}>You can always find it in Profile, under My invoices.</T>
         </Pad>
       </Screen>
     );

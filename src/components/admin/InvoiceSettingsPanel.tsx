@@ -174,7 +174,7 @@ export default function InvoiceSettingsPanel() {
                     <textarea className="form-input" rows={2} value={s.footer} onChange={(e) => setS({ ...s, footer: e.target.value })} /></label>
                 <label style={{ display: 'flex', gap: 8, alignItems: 'center', marginTop: '1rem', fontSize: 'var(--text-sm)', cursor: 'pointer' }}>
                     <input type="checkbox" checked={s.emailRider} onChange={(e) => setS({ ...s, emailRider: e.target.checked })} />
-                    Also email the rider their copy (needs the Resend key; riders who signed up with a phone number get it in the app only)
+                    Also email the rider their copy on the day they pick up the bike (needs the Resend key; riders who signed up with a phone number get it in the app only)
                 </label>
             </div>
 

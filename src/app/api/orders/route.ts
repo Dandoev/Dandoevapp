@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { withAuth, withIdempotency, withValidation, type ApiContext } from '@/lib/api-handler';
 import { createOrderSchema, type CreateOrderInput } from '@/lib/schemas';
 import prisma from '@/lib/prisma';
+import { colourGone, orderedColour } from '@/lib/bike-colours';
 import logger from '@/lib/logger';
 import { type TxClient } from '@/lib/prisma-types';
 import { getLoanTerms } from '@/lib/loan-settings';
@@ -47,11 +48,11 @@ export const POST = withAuth(
         const data = ctx.validatedBody;
 
         try {
-          // ---- Normalize single item or cart items (merge duplicate bikeIds) ----
+          // ---- Normalize single item or cart items ----
           const rawItems = data.items?.length
             ? data.items
             : data.bikeId
-              ? [{ bikeId: data.bikeId, quantity: data.quantity }]
+              ? [{ bikeId: data.bikeId, quantity: data.quantity, color: data.color }]
               : [];
           const qtyByBike = new Map<string, number>();
           for (const item of rawItems) {
@@ -94,11 +95,33 @@ export const POST = withAuth(
             }
           }
 
+          let planColour: string | null = null;
           if (data.loanId) {
-            const loan = await prisma.loan.findUnique({ where: { id: data.loanId }, select: { userId: true } });
+            const loan = await prisma.loan.findUnique({ where: { id: data.loanId }, select: { userId: true, bikeColor: true } });
             if (!loan || loan.userId !== ctx.user.sub) {
               return NextResponse.json({ error: 'Plan not found' }, { status: 404 });
             }
+            planColour = loan.bikeColor;
+          }
+
+          // One order per bike and colour (the same bike and colour twice is merged). Stock was
+          // checked above on each bike's total, whatever the colours.
+          const lines = new Map<string, { bikeId: string; quantity: number; bikeColor: string | null }>();
+          for (const item of rawItems) {
+            const bike = bikeMap.get(item.bikeId)!;
+            const wanted = item.color;
+            // A plan keeps the colour it was applied for, even if staff have since taken it off the list.
+            const bikeColor = planColour ?? orderedColour(bike.colors, wanted);
+            if (bikeColor === undefined) {
+              return NextResponse.json({ error: colourGone(bike.name, bike.colors, wanted!), code: 'COLOUR_GONE', bikeId: bike.id }, { status: 409 });
+            }
+            const key = JSON.stringify([item.bikeId, bikeColor]);
+            const line = lines.get(key);
+            if (line) line.quantity += item.quantity;
+            else lines.set(key, { bikeId: item.bikeId, quantity: item.quantity, bikeColor });
+          }
+          if (data.loanId && lines.size > 1) {
+            return NextResponse.json({ error: 'Choose one colour for a Buy Now, Pay Later bike' }, { status: 400 });
           }
 
           // Plan orders carry their delivery fee in the plan; outright orders (single or cart) pay it once here.
@@ -108,8 +131,8 @@ export const POST = withAuth(
           // The processing fee is charged once per checkout: on the first order of a cart.
           const feesFor = (unitPrice: number, quantity: number, first: boolean) =>
             data.loanId ? { insurance: 0, processingFee: 0 } : outrightFeesFor(unitPrice, quantity, terms, first);
-          const entries = [...qtyByBike.entries()];
-          const cartTag = entries.length > 1 ? `Cart checkout (${entries.length} products)` : null;
+          const entries = [...lines.values()];
+          const cartTag = qtyByBike.size > 1 ? `Cart checkout (${qtyByBike.size} products)` : null;
           const noteText = [cartTag, data.notes].filter(Boolean).join(' — ') || null;
 
           // ---- Create order(s) and decrement stock atomically ----
@@ -117,7 +140,7 @@ export const POST = withAuth(
           const orders = await prisma.$transaction(async (tx: TxClient) => {
             const created = [];
             for (let i = 0; i < entries.length; i++) {
-              const [bikeId, quantity] = entries[i];
+              const { bikeId, quantity, bikeColor } = entries[i];
               const bike = bikeMap.get(bikeId)!;
               const unitPrice = Number(bike.price);
               const feeForOrder = i === 0 ? deliveryFee : 0;
@@ -138,6 +161,7 @@ export const POST = withAuth(
                   userId: ctx.user.sub,
                   bikeId,
                   quantity,
+                  bikeColor,
                   unitPrice,
                   totalAmount,
                   deliveryFee: feeForOrder,
@@ -163,10 +187,10 @@ export const POST = withAuth(
 
           await broadcastStockUpdates(stockUpdates);
 
-          const subtotal = entries.reduce((sum, [bikeId, qty]) => sum + Number(bikeMap.get(bikeId)!.price) * qty, 0);
+          const subtotal = entries.reduce((sum, l) => sum + Number(bikeMap.get(l.bikeId)!.price) * l.quantity, 0);
           const fees = entries.reduce(
-            (sum, [bikeId, qty], i) => {
-              const f = feesFor(Number(bikeMap.get(bikeId)!.price), qty, i === 0);
+            (sum, l, i) => {
+              const f = feesFor(Number(bikeMap.get(l.bikeId)!.price), l.quantity, i === 0);
               return { insurance: sum.insurance + f.insurance, processingFee: sum.processingFee + f.processingFee };
             },
             { insurance: 0, processingFee: 0 }

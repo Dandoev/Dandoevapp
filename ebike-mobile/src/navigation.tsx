@@ -16,7 +16,7 @@ export type Routes = {
   /** tenure: the plan length the previous screen showed (defaults to the headline one). */
   PlanPicker: { bike: Bike; tenure?: number; fromApply?: boolean };
   /** quantity: how many, as chosen on the bike page (default 1). */
-  BuyOutright: { bike: Bike; quantity?: number };
+  BuyOutright: { bike: Bike; quantity?: number; color?: string };
   Cart: undefined;
   Apply: { bike: Bike; tenure?: number; repaymentIntervalDays?: number };
   ApplicationStatus: { loanId?: string } | undefined;
@@ -49,6 +49,7 @@ export type Routes = {
   TopUp: { amount?: number } | undefined;
   Withdraw: undefined;
   Transactions: undefined;
+  Invoices: undefined;
   SignInActivity: undefined;
 };
 export type RouteName = keyof Routes;

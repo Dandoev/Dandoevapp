@@ -17,7 +17,8 @@ import { LocationRow } from '../components/LocationRow';
 import { applicantDevice } from '../lib/device';
 import { InsuranceRow } from '../components/InsuranceRow';
 import { BNPL, allowedFrequencies, everyLabel, frequencyTitle, perLabel, quotePlan, restDayNote, recommendedTenure, usableFrequency, useLoanTerms } from '../lib/bnpl';
-import { chosenPlan, choosePlan, takeReadyForReview, type ChosenPlan } from '../lib/applyFlow';
+import { chooseColour, chosenColour, chosenPlan, choosePlan, colourOf, needsColour, takeReadyForReview, type ChosenPlan } from '../lib/applyFlow';
+import { ColourPicker } from '../components/ColourPicker';
 import { kycFrequency, kycTenure } from '../lib/kycBike';
 import { naira } from '../lib/format';
 import { Select } from '../components/Select';
@@ -50,6 +51,8 @@ export default function ApplyScreen() {
     return { tenure: t && BNPL.tenureOptions.includes(t) ? t : recommendedTenure(), repaymentIntervalDays: pickedFrequency };
   });
   const tenure = plan.tenure;
+  const [pickedColour, setPickedColour] = useState(() => chosenColour(bike.id));
+  const colour = colourOf(bike, pickedColour);
   // A frequency the admin has since switched off falls back to the default.
   const frequency = usableFrequency(plan.repaymentIntervalDays);
   const updatePlan = (p: Partial<ChosenPlan>) => { const np = { ...plan, ...p }; setPlan(np); choosePlan(bike.id, np); };
@@ -126,6 +129,7 @@ export default function ApplyScreen() {
 
   const submit = async () => {
     if (!consent) { Alert.alert('Consent needed', 'Please confirm the credit check to submit your application.'); return; }
+    if (needsColour(bike, pickedColour)) { Alert.alert('Choose a colour', `Pick the colour you want for your ${bike.name} at the top of this page.`); return; }
     if (!hasLocation) { Alert.alert('Where are you applying from?', 'Share your location, or type the address or area you are in now.'); return; }
     setSubmitting(true);
     try {
@@ -136,6 +140,7 @@ export default function ApplyScreen() {
         body: {
           bikeId: bike.id,
           bikeName: bike.name,
+          color: colour,
           bikePrice: Number(bike.price),
           downPayment: 0,
           loanAmount: Number(bike.price),
@@ -199,7 +204,7 @@ export default function ApplyScreen() {
           <StepBar total={3} current={step === 0 ? 1 : 3} />
           {step === 0 ? <Financial f={f} setF={setF} errors={errors} savedBank={savedBank} /> : null}
           {step === 1 ? (
-            <Review bike={bike} quote={quote} f={f} kyc={kyc} savedBank={savedBank} consent={consent} setConsent={setConsent}
+            <Review bike={bike} colour={colour} onColour={(x: string) => { setPickedColour(x); chooseColour(bike.id, x); }} quote={quote} f={f} kyc={kyc} savedBank={savedBank} consent={consent} setConsent={setConsent}
               location={location} setLocation={setLocation} typedLocation={typedLocation} setTypedLocation={setTypedLocation} edit={setStep}
               price={Number(bike.price)} tenure={tenure} frequency={frequency}
               onPlan={(t: number, d: number) => updatePlan({ tenure: t, repaymentIntervalDays: d })}
@@ -297,7 +302,7 @@ function Financial({ f, setF, errors, savedBank }: { f: Finance; setF: (v: Finan
   );
 }
 
-function Review({ bike, quote, price, tenure, frequency, onPlan, addGuarantors, f, kyc, savedBank, consent, setConsent, location, setLocation, typedLocation, setTypedLocation, edit }: any) {
+function Review({ bike, colour, onColour, quote, price, tenure, frequency, onPlan, addGuarantors, f, kyc, savedBank, consent, setConsent, location, setLocation, typedLocation, setTypedLocation, edit }: any) {
   const c = useTheme();
   const [changing, setChanging] = useState(false);
   const editLink = (s: number) => <Text onPress={() => edit(s)} style={{ fontFamily: font.semibold, fontSize: 14, color: c.brandOnSurface }}>Edit</Text>;
@@ -309,12 +314,13 @@ function Review({ bike, quote, price, tenure, frequency, onPlan, addGuarantors, 
         <View style={{ flexDirection: 'row', gap: 14, alignItems: 'center' }}>
           <BikeImage uri={bike.images?.[0]} height={52} radius={12} style={{ width: 64 }} />
           <View style={{ flex: 1 }}>
-            <T v="headline">{bike.name}</T>
+            <T v="headline">{colour ? `${bike.name} · ${colour}` : bike.name}</T>
             <T v="caption" tabular>{naira(quote.installmentAmount)} {everyLabel(frequency)} · {quote.tenure} months</T>
           </View>
           <Text onPress={() => setChanging(!changing)} style={{ fontFamily: font.semibold, fontSize: 14, color: c.brandOnSurface }}>{changing ? 'Done' : 'Change'}</Text>
         </View>
         {changing ? <PlanChoice price={price} tenure={tenure} frequency={frequency} onPlan={onPlan} /> : null}
+        {(bike.colors?.length ?? 0) > 1 ? <View style={{ marginTop: 14 }}><ColourPicker colours={bike.colors} value={colour} onChange={onColour} /></View> : null}
         <Hairline style={{ marginTop: 14, marginBottom: 4 }} />
         <Row label={bike.name} value={naira(Number(bike.price))} />
         <Row label="Down payment" value={naira(0)} />

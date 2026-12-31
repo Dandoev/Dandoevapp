@@ -60,6 +60,7 @@ export async function startRepayments(tx: TxClient, loanId: string, receivedAt: 
   await tx.loan.update({ where: { id: loanId }, data: { disbursedAt: receivedAt, status: 'active' } });
 
   return {
+    loanId,
     userId: loan.userId,
     firstDueDate: dates[0] ?? null,
     firstAmount: repayments[0] ? Number(repayments[0].amount) - Number(repayments[0].amountPaid) : 0,
@@ -70,6 +71,9 @@ export async function startRepayments(tx: TxClient, loanId: string, receivedAt: 
 /** Tell the customer their plan has started. Never throws. */
 export async function notifyPlanStarted(started: Awaited<ReturnType<typeof startRepayments>>) {
   if (!started) return;
+  // Picked up today: that is the invoice's date, so the rider's copy can go out.
+  const { invoiceAtPickup } = await import('./invoices');
+  void invoiceAtPickup(started.loanId);
   // The first payment is due today: take it from the wallet now if the money is there.
   const fromWallet = await collectFromWallet(started.userId);
   if (fromWallet.count > 0) {
@@ -78,7 +82,7 @@ export async function notifyPlanStarted(started: Awaited<ReturnType<typeof start
       userId: started.userId,
       type: 'plan_started',
       title: 'Your payment plan has started',
-      message: `Enjoy your new bike. Your first payment of ${naira(fromWallet.paid)} was taken from your wallet. The next ones are due ${every0}; keep money in your wallet so they're paid on time.`,
+      message: `Enjoy your new bike. Your first payment of ${naira(fromWallet.paid)} was taken from your wallet. The next ones are due ${every0}; keep money in your wallet so they're paid on time. Your invoice is ready in Profile → My invoices.`,
       channels: ['push'],
     }).catch((error) => logger.warn({ error: error.message }, 'Could not queue plan-started notice'));
     return;
@@ -91,7 +95,7 @@ export async function notifyPlanStarted(started: Awaited<ReturnType<typeof start
     userId: started.userId,
     type: 'plan_started',
     title: 'Your payment plan has started',
-    message: `Enjoy your new bike. ${first} Keep money in your wallet or bank account so it can be collected.`,
+    message: `Enjoy your new bike. ${first} Keep money in your wallet or bank account so it can be collected. Your invoice is ready in Profile → My invoices.`,
     channels: ['push'],
   }).catch((error) => logger.warn({ error: error.message }, 'Could not queue plan-started notice'));
 }

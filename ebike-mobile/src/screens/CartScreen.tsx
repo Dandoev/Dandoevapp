@@ -10,7 +10,7 @@ import { openPaystackCheckout } from '../lib/paystackCheckout';
 import { supabase } from '../lib/supabase';
 import { InsuranceRow } from '../components/InsuranceRow';
 import { BNPL, outrightDeliveryFee, outrightFees, useLoanTerms } from '../lib/bnpl';
-import { clearCart, maxQtyFor, removeFromCart, syncCartWithStock, updateCartQty, useCart } from '../lib/cart';
+import { clearCart, countOf, maxQtyFor, removeFromCart, syncCartWithStock, updateCartQty, useCart } from '../lib/cart';
 import { useCheckOnReturn } from '../lib/useCheckOnReturn';
 import { isBikeOutOfStock, useLiveBikes } from '../lib/stockStream';
 import { clearDrafts, useClearDraftsOnLeave, useDraft } from '../lib/resume';
@@ -91,7 +91,7 @@ export default function CartScreen() {
           method: 'POST',
           idempotent: true,
           body: {
-            items: items.map(x => ({ bikeId: x.bike.id, quantity: x.quantity })),
+            items: items.map(x => ({ bikeId: x.bike.id, quantity: x.quantity, color: x.color })),
             paymentMethod: 'card',
             deliveryType: delivery,
             ...(delivery === 'home' ? { deliveryAddress: form.address.trim(), deliveryCity: form.city.trim(), deliveryState: form.state } : {}),
@@ -226,16 +226,16 @@ export default function CartScreen() {
           {stockNote ? <View style={{ marginTop: 8 }}><Banner tone="warn">{stockNote}</Banner></View> : null}
           <T v="overline" style={{ marginTop: 8, marginBottom: 10 }}>Items in your cart</T>
           <View style={{ gap: 10 }}>
-            {items.map(({ bike, quantity }) => {
+            {items.map(({ bike, quantity, color }) => {
               const unit = Number(bike.price);
               const soldOut = isBikeOutOfStock(bike);
-              const maxQty = maxQtyFor(bike);
+              const maxQty = maxQtyFor(bike) - (countOf(items, bike.id) - quantity); // other colours share the stock
               const preorder = bike.availability === 'pre_order';
               return (
-                <Card key={bike.id} style={{ padding: 14, flexDirection: 'row', gap: 12, alignItems: 'center' }}>
+                <Card key={`${bike.id}-${color ?? ''}`} style={{ padding: 14, flexDirection: 'row', gap: 12, alignItems: 'center' }}>
                   <BikeImage uri={bike.images?.[0]} height={54} radius={12} style={{ width: 66 }} />
                   <View style={{ flex: 1 }}>
-                    <T v="headline">{bike.name}</T>
+                    <T v="headline">{color ? `${bike.name} · ${color}` : bike.name}</T>
                     <T v="caption" tabular>{soldOut ? 'Sold out' : `${naira(unit)} each · ${preorder ? 'Pre‑order' : typeof bike.stockQuantity === 'number' ? `${bike.stockQuantity} left` : 'In stock'}`}</T>
                     <Text style={{ fontFamily: font.semibold, fontSize: 14, color: c.brandOnSurface, marginTop: 4, fontVariant: ['tabular-nums'] }}>
                       {naira(unit * quantity)}
@@ -243,17 +243,17 @@ export default function CartScreen() {
                   </View>
                   {!locked ? (
                     <View style={{ alignItems: 'flex-end', gap: 8 }}>
-                      <Pressable onPress={() => removeFromCart(bike.id)} hitSlop={8} accessibilityLabel={`Remove ${bike.name}`}>
+                      <Pressable onPress={() => removeFromCart(bike.id, color)} hitSlop={8} accessibilityLabel={`Remove ${bike.name}`}>
                         <Trash2 size={16} color={c.ink3} strokeWidth={STROKE} />
                       </Pressable>
                       <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, backgroundColor: c.stone, borderRadius: 10, paddingHorizontal: 6, paddingVertical: 4 }}>
-                        <Pressable onPress={() => updateCartQty(bike.id, quantity - 1)} hitSlop={6} accessibilityLabel="Decrease quantity">
+                        <Pressable onPress={() => updateCartQty(bike.id, quantity - 1, color)} hitSlop={6} accessibilityLabel="Decrease quantity">
                           <Minus size={16} color={c.ink} />
                         </Pressable>
                         <Text style={{ fontFamily: font.semibold, fontSize: 14, color: c.ink, minWidth: 18, textAlign: 'center', fontVariant: ['tabular-nums'] }}>
                           {quantity}
                         </Text>
-                        <Pressable onPress={() => { if (quantity < maxQty) updateCartQty(bike.id, quantity + 1); }} hitSlop={6} accessibilityLabel="Increase quantity">
+                        <Pressable onPress={() => { if (quantity < maxQty) updateCartQty(bike.id, quantity + 1, color); }} hitSlop={6} accessibilityLabel="Increase quantity">
                           <Plus size={16} color={quantity >= maxQty ? c.ink3 : c.ink} />
                         </Pressable>
                       </View>

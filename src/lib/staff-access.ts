@@ -173,6 +173,8 @@ const API_SECTIONS: [prefix: string, sections: AdminSection[]][] = [
   ['/api/admin/audit-logs', ['activity']],
   ['/api/admin/sign-in-events', ['activity']],
   ['/api/admin/reconciliation', ['reconciliation']],
+  // The charges are set in Loan & Charges Settings (the first match wins, so before /money).
+  ['/api/admin/money/fees', ['loan-settings']],
   ['/api/admin/money', ['money']],
   ['/api/admin/compliance', ['compliance']],
   ['/api/admin/reports', ['reports', 'overview']],

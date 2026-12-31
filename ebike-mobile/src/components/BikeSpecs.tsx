@@ -56,7 +56,7 @@ export function SpecTiles({ bike }: { bike: Bike }) {
 export function SpecBullets({ bike }: { bike: Bike }) {
   const c = useTheme();
   const items = [...comesWith(bike)];
-  if (bike.colors?.length) items.push(`Colour: ${bike.colors.join(', ')}`);
+  if (bike.colors?.length) items.push(`${bike.colors.length > 1 ? 'Colours' : 'Colour'}: ${bike.colors.join(', ')}`);
   if (!items.length) return null;
   return (
     <View style={{ gap: 10 }}>

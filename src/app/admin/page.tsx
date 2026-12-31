@@ -28,10 +28,12 @@ function activityMeaning(action: string, details?: string | null): string | null
 }
 import { Activity, BatteryCharging, Fuel, TriangleAlert, Repeat, Wrench, SlidersHorizontal, Landmark, LayoutDashboard, ClipboardList, Bike, Wallet, AlertTriangle, TrendingUp, Users, Zap, X, Menu, XCircle, Mail, Scale, MessageSquare, UserCheck, Lock, Calendar, CheckCircle, Clock, BarChart2, PiggyBank, UserX, MapPin, KeyRound, Bell, LogOut, Banknote } from 'lucide-react';
 import BikeModal from '@/components/admin/BikeModal';
+import { inColourFirst, sameColour } from '@/lib/bike-colours';
 import NotificationsPanel from '@/components/admin/NotificationsPanel';
 import { CreditChecksPanel } from '@/components/admin/CreditCheckPanel';
 import LoanSettingsPanel from '@/components/admin/LoanSettingsPanel';
 import InvoiceSettingsPanel from '@/components/admin/InvoiceSettingsPanel';
+import TransactionFeesCard from '@/components/admin/TransactionFeesCard';
 import BikeBadgePanel from '@/components/admin/BikeBadgePanel';
 import MessagingHealthPanel from '@/components/admin/MessagingHealthPanel';
 import AppVersionsCard from '@/components/admin/AppVersionsCard';
@@ -700,7 +702,7 @@ export default function AdminDashboard() {
         { id: 'users', icon: <Users size={18} />, label: 'Users' },
         { id: 'notifications', icon: <Bell size={18} />, label: 'Notifications' },
         { id: 'activity', icon: <Clock size={18} />, label: 'Audit Logs' },
-        { id: 'loan-settings', icon: <Scale size={18} />, label: 'Loan Settings' },
+        { id: 'loan-settings', icon: <Scale size={18} />, label: 'Loan & Charges Settings' },
         { id: 'settings', icon: <Lock size={18} />, label: 'Settings (staff & roles)' },
         { id: 'integrations', icon: <KeyRound size={18} />, label: 'Integrations' },
     ];
@@ -798,7 +800,7 @@ export default function AdminDashboard() {
                                 {activeTab === 'activity' && 'System audit trail and security logs'}
                                 {activeTab === 'settings' && 'Staff and their roles: who sees which part of the dashboard'}
                                 {activeTab === 'integrations' && 'API keys for verification, payments and messaging providers'}
-                                {activeTab === 'loan-settings' && 'Payment frequency, interest, fees and savings for new BNPL plans'}
+                                {activeTab === 'loan-settings' && 'Payment frequency, interest, fees and savings for new BNPL plans, and what customers pay to move money'}
                                 {activeTab === 'ops-overview' && 'Bikes, batteries and swap stations right now, and what needs a person'}
                                 {activeTab === 'ops-bikes' && 'Live state of every bike’s IoT device: lock, locate, position, trips and alarms'}
                                 {activeTab === 'ops-batteries' && 'Every pack: where it is, its health, cells and custody'}
@@ -1080,7 +1082,7 @@ export default function AdminDashboard() {
 
                                     <div style={{ display: 'grid', gridTemplateColumns: 'repeat(5, 1fr)', gap: '1rem', marginBottom: '1rem' }}>
                                         {[
-                                            { label: 'Bike', value: loan.bike?.name || loan.bikeName || 'Unknown Bike' },
+                                            { label: 'Bike', value: `${loan.bike?.name || loan.bikeName || 'Unknown Bike'}${loan.bikeColor ? ` · ${loan.bikeColor}` : ''}` },
                                             { label: 'Loan Total', value: formatNaira(loan.totalAmount || loan.loanAmount || 0) },
                                             { label: 'Tenure', value: `${loan.tenure || 'N/A'} months` },
                                             { label: 'Delivery', value: loan.deliveryType === 'pickup' ? 'Pick Up' : (loan.deliveryState || 'N/A') },
@@ -1673,7 +1675,7 @@ export default function AdminDashboard() {
                                 ...pendingSales.orders.map((o: any) => ({ kind: 'order' as const, ...o })),
                                 ...pendingSales.loans.map((l: any) => ({ kind: 'loan' as const, ...l })),
                             ].map((s: any) => {
-                                const units = bikeUnits.filter((u: any) => u.status === 'in_stock' && u.bike.id === s.bike.id);
+                                const units = inColourFirst(bikeUnits.filter((u: any) => u.status === 'in_stock' && u.bike.id === s.bike.id), s.bikeColor);
                                 const a = allocation[s.id] || { unitId: '', reference: '' };
                                 return (
                                     <div key={s.id} className="card card-elevated" style={{ padding: '1rem 1.25rem', display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: '0.75rem', alignItems: 'end' }}>
@@ -1681,12 +1683,13 @@ export default function AdminDashboard() {
                                             <span className={`badge ${s.kind === 'order' ? 'badge-success' : 'badge-warning'}`}>{s.kind === 'order' ? 'Paid in full' : 'BNPL'}</span>
                                             <div style={{ fontWeight: 700, marginTop: '0.25rem' }}>{s.customer}</div>
                                             <div style={{ color: 'var(--gray-500)' }}>{s.bike.name}{s.kind === 'order' && s.quantity > 1 ? ` · ${s.receiptsIssued}/${s.quantity} receipts issued` : ''}</div>
+                                            {s.bikeColor && <div style={{ color: 'var(--gray-500)' }}>Chose <strong>{s.bikeColor}</strong></div>}
                                             <div style={{ color: 'var(--gray-500)' }}>{s.kind === 'order' ? formatNaira(s.unitPrice) : `Total repayable ${formatNaira(s.totalRepayable)}`}</div>
                                         </div>
                                         <select id={`unit-${s.id}`} className="form-input" value={a.unitId} aria-label="Chassis number"
                                             onChange={e => setAllocation(prev => ({ ...prev, [s.id]: { ...a, unitId: e.target.value } }))}>
                                             <option value="">{units.length ? 'Choose chassis…' : `No ${s.bike.name} in stock`}</option>
-                                            {units.map((u: any) => <option key={u.id} value={u.id}>{u.chassisNumber}{u.color ? ` · ${u.color}` : ''}</option>)}
+                                            {units.map((u: any) => <option key={u.id} value={u.id}>{u.chassisNumber}{u.color ? ` · ${u.color}` : ''}{sameColour(u.color, s.bikeColor) ? ' ✓' : ''}</option>)}
                                         </select>
                                         <input id={`ref-${s.id}`} className="form-input" placeholder="Payment reference (optional)" value={a.reference}
                                             onChange={e => setAllocation(prev => ({ ...prev, [s.id]: { ...a, reference: e.target.value } }))} />
@@ -1704,17 +1707,29 @@ export default function AdminDashboard() {
                         <div className="card" style={{ padding: '1.25rem', display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(170px, 1fr))', gap: '0.75rem', alignItems: 'end', marginBottom: '1rem' }}>
                             <div className="form-group">
                                 <label className="form-label" htmlFor="unit-bike">Bike model</label>
-                                <select id="unit-bike" className="form-input" value={newUnit.bikeId} onChange={e => setNewUnit({ ...newUnit, bikeId: e.target.value })}>
+                                <select id="unit-bike" className="form-input" value={newUnit.bikeId} onChange={e => setNewUnit({ ...newUnit, bikeId: e.target.value, color: '' })}>
                                     <option value="">Choose…</option>
                                     {bikes.map((b: any) => <option key={b.id} value={b.id}>{b.brand} {b.name}</option>)}
                                 </select>
                             </div>
-                            {([['chassisNumber', 'Chassis number *'], ['motorNumber', 'Motor number'], ['batterySerial', 'Battery serial'], ['color', 'Colour']] as const).map(([k, label]) => (
+                            {([['chassisNumber', 'Chassis number *'], ['motorNumber', 'Motor number'], ['batterySerial', 'Battery serial']] as const).map(([k, label]) => (
                                 <div key={k} className="form-group">
                                     <label className="form-label" htmlFor={`unit-${k}`}>{label}</label>
                                     <input id={`unit-${k}`} className="form-input" value={newUnit[k]} onChange={e => setNewUnit({ ...newUnit, [k]: e.target.value })} />
                                 </div>
                             ))}
+                            {/* This bike's colour: one of the colours its model comes in (Bikes → Edit), or typed when the model has none listed. */}
+                            <div className="form-group">
+                                <label className="form-label" htmlFor="unit-color">Colour</label>
+                                {(bikes.find((b: any) => b.id === newUnit.bikeId)?.colors ?? []).length > 0 ? (
+                                    <select id="unit-color" className="form-input" value={newUnit.color} onChange={e => setNewUnit({ ...newUnit, color: e.target.value })}>
+                                        <option value="">Choose…</option>
+                                        {bikes.find((b: any) => b.id === newUnit.bikeId).colors.map((x: string) => <option key={x} value={x}>{x}</option>)}
+                                    </select>
+                                ) : (
+                                    <input id="unit-color" className="form-input" maxLength={40} value={newUnit.color} onChange={e => setNewUnit({ ...newUnit, color: e.target.value })} />
+                                )}
+                            </div>
                             <button className="btn btn-primary" disabled={!newUnit.bikeId || newUnit.chassisNumber.trim().length < 3 || salesBusy === 'add-unit'}
                                 onClick={async () => {
                                     const body = Object.fromEntries(Object.entries(newUnit).map(([k, v]) => [k, v.trim()]).filter(([, v]) => v));
@@ -1760,6 +1775,7 @@ export default function AdminDashboard() {
                 {activeTab === 'loan-settings' && (
                     <div className="animate-fade-in">
                         <LoanSettingsPanel />
+                        <TransactionFeesCard />
                         <InvoiceSettingsPanel />
                     </div>
                 )}

@@ -62,7 +62,7 @@ function CheckoutPageContent() {
     const checkoutItems = useCartItems
         ? cartItems
         : selectedBike
-          ? [{ bike: selectedBike, quantity: 1 }]
+          ? [{ bike: selectedBike, quantity: 1, color: searchParams.get('color') ?? undefined }]
           : [];
 
     if (checkoutItems.length === 0) {
@@ -208,7 +208,7 @@ function CheckoutPageContent() {
                                                     'Authorization': `Bearer ${token}`,
                                                 },
                                                 body: JSON.stringify({
-                                                    items: checkoutItems.map(x => ({ bikeId: x.bike.id, quantity: x.quantity })),
+                                                    items: checkoutItems.map(x => ({ bikeId: x.bike.id, quantity: x.quantity, color: x.color })),
                                                     paymentMethod: paymentMethod === 'bank' ? 'bank_transfer' : paymentMethod,
                                                     deliveryType,
                                                     deliveryAddress: delivery.address,
@@ -282,14 +282,14 @@ function CheckoutPageContent() {
                         <div className="card card-elevated" style={{ padding: 'var(--space-6)', borderRadius: 'var(--radius-2xl)', position: 'sticky', top: '5rem' }}>
                             <h3 style={{ fontWeight: 700, marginBottom: '1rem' }}>Order Summary</h3>
                             <div className="flex flex-col gap-3" style={{ marginBottom: '1rem', paddingBottom: '1rem', borderBottom: '1px solid var(--gray-200)' }}>
-                                {checkoutItems.map(({ bike, quantity }) => (
-                                    <div key={bike.id} className="flex items-center gap-3">
+                                {checkoutItems.map(({ bike, quantity, color }) => (
+                                    <div key={`${bike.id}-${color ?? ''}`} className="flex items-center gap-3">
                                         <div style={{ width: '52px', height: '52px', borderRadius: 'var(--radius-lg)', background: 'var(--mint)', display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}>
                                             <Bike size={24} color="var(--primary)" />
                                         </div>
                                         <div style={{ flex: 1 }}>
                                             <div style={{ fontWeight: 600, fontSize: 'var(--text-sm)' }}>{bike.name}</div>
-                                            <div style={{ fontSize: 'var(--text-xs)', color: 'var(--gray-500)' }}>Qty: {quantity} · {formatNaira(bike.price)} each</div>
+                                            <div style={{ fontSize: 'var(--text-xs)', color: 'var(--gray-500)' }}>{color ? `${color} · ` : ''}Qty: {quantity} · {formatNaira(bike.price)} each</div>
                                         </div>
                                         <div style={{ fontWeight: 700, fontSize: 'var(--text-sm)' }}>{formatNaira(Number(bike.price) * quantity)}</div>
                                     </div>

@@ -102,7 +102,7 @@ export default function DashboardPage() {
         const w = window.open('', '_blank');
         const d = await getJson<{ data: { viewUrl: string } }>(`/api/loans/${loanId}/invoice`);
         if (d?.data?.viewUrl) { if (w) w.location.href = d.data.viewUrl; else window.location.href = d.data.viewUrl; }
-        else { w?.close(); setMessage({ ok: false, text: 'Your invoice isn’t ready yet. It’s issued when your application is approved.' }); }
+        else { w?.close(); setMessage({ ok: false, text: 'Your invoice isn’t ready yet. You can get it once you’ve picked up your bike.' }); }
     };
 
     const showFunding = async () => {
@@ -159,9 +159,9 @@ export default function DashboardPage() {
                                         )}
                                     </>
                                 )}
-                                {['approved', 'active', 'defaulted', 'completed'].includes(plan.status) && (
+                                {plan.disbursedAt && (
                                     <button className="btn btn-outline btn-sm" style={{ marginTop: '1rem', display: 'inline-flex', alignItems: 'center', gap: 6 }} onClick={() => openInvoice(plan.id)}>
-                                        <FileText size={15} /> View my invoice
+                                        <FileText size={15} /> View, download or share my invoice
                                     </button>
                                 )}
                             </>

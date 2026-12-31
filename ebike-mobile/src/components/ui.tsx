@@ -36,7 +36,7 @@ export function T({ v = 'body', color, style, children, numberOfLines, tabular }
  * Standard screen: Paper background, safe-area top, optional scroll,
  * optional sticky footer (primary action) and bottom tab bar slot.
  */
-export function Screen({ children, scroll = true, footer, tabBar, topBar, refresh, contentStyle, statusBar = 'auto', bg }: {
+export function Screen({ children, scroll = true, footer, tabBar, topBar, refresh, contentStyle, statusBar = 'auto', bg, onScrollTo }: {
   children: React.ReactNode;
   scroll?: boolean;
   footer?: React.ReactNode;
@@ -46,6 +46,8 @@ export function Screen({ children, scroll = true, footer, tabBar, topBar, refres
   contentStyle?: StyleProp<ViewStyle>;
   statusBar?: 'auto' | 'light';
   bg?: string;
+  /** Told how far down the page is as it scrolls. */
+  onScrollTo?: (y: number) => void;
 }) {
   const c = useTheme();
   const visible = useIsVisible();
@@ -56,6 +58,8 @@ export function Screen({ children, scroll = true, footer, tabBar, topBar, refres
       showsVerticalScrollIndicator={false}
       keyboardShouldPersistTaps="handled"
       refreshControl={refresh}
+      onScroll={onScrollTo ? e => onScrollTo(e.nativeEvent.contentOffset.y) : undefined}
+      scrollEventThrottle={32}
     >
       {children}
     </ScrollView>

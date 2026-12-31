@@ -279,7 +279,7 @@ export default function MonoLiveCheck({
             )}
             <div style={{ fontSize: 'var(--text-xs)', color: 'var(--gray-500)' }}>
                 {provider === 'dojah'
-                    ? 'Take a clear selfie of yourself in good light, facing the camera, alone. We match it with your NIMC record.'
+                    ? 'Take a clear selfie of yourself in good light, facing the camera, alone. We match it with your NIMC record. If you have no profile photo yet, we use this selfie; you can change it any time in the app.'
                     : 'You\u2019ll complete a quick live selfie check via Mono Prove in good light.'}
             </div>
         </div>

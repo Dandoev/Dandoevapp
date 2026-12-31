@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { withRoles, withValidation, type ApiContext } from '@/lib/api-handler';
+import { setProfilePhotoFromSelfie } from '@/lib/profile-photo';
 import prisma from '@/lib/prisma';
 import logger from '@/lib/logger';
 import { z } from 'zod';
@@ -52,6 +53,8 @@ export const PATCH = withRoles(
           details: `Document ${document.type} for user ${document.userId} ${status}. ${rejectionReason || ''}`,
         },
       });
+
+      if (status === 'verified' && document.type === 'selfie') await setProfilePhotoFromSelfie(document.userId, document.fileUrl);
 
       // Check if user should be fully verified
       if (status === 'verified') {

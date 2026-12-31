@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { z } from 'zod';
 import { withRoles, withValidation, type ApiContext } from '@/lib/api-handler';
 import { enqueueNotification } from '@/lib/queue';
+import { setProfilePhotoFromSelfie } from '@/lib/profile-photo';
 import prisma from '@/lib/prisma';
 import logger from '@/lib/logger';
 
@@ -49,6 +50,14 @@ export const PATCH = withRoles(
           },
         });
       });
+
+      if (action === 'approve') {
+        const selfie = await prisma.kycDocument.findFirst({
+          where: { userId: job.userId, type: 'selfie', fileName: `selfie_dojah_${id}`, verificationStatus: 'verified' },
+          select: { fileUrl: true },
+        });
+        if (selfie) await setProfilePhotoFromSelfie(job.userId, selfie.fileUrl);
+      }
 
       await enqueueNotification({
         userId: job.userId,

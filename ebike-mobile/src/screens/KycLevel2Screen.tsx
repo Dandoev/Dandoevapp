@@ -472,6 +472,7 @@ export default function KycLevel2Screen() {
 
           <Note icon={Lock}>
             Your NIN and live selfie are encrypted end-to-end and never shared publicly.
+            {provider === 'dojah' || !liveAvailable ? ' If you have no profile photo yet, we use this selfie. You can change or remove it any time in Profile.' : ''}
           </Note>
         </Pad>
       </Screen>

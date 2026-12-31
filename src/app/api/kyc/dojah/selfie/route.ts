@@ -12,6 +12,7 @@ import {
   checkLiveness, decideDojah, dojahConfig, DojahError, dojahRefusalReason, stripDataUri, verifyNinSelfie,
   type DojahLiveness, type DojahNinSelfie,
 } from '@/lib/dojah';
+import { setProfilePhotoFromSelfie } from '@/lib/profile-photo';
 import prisma from '@/lib/prisma';
 import logger from '@/lib/logger';
 
@@ -215,6 +216,8 @@ export const POST = withAuth(
         },
       });
     });
+
+    if (decision.status === 'clear') await setProfilePhotoFromSelfie(userId, buffer);
 
     await enqueueNotification({
       userId, type: `dojah_selfie_${decision.status}`, title: 'Identity verification update',

@@ -29,6 +29,7 @@ import {
   X,
 } from 'lucide-react-native';
 import {
+  Avatar,
   Banner,
   Button,
   Card,
@@ -46,7 +47,7 @@ import {
 import { StepDots } from '../components/kyc';
 import { font, radius, useTheme } from '../theme';
 import { useNav, useParams } from '../navigation';
-import { api } from '../lib/api';
+import { api, apiForm } from '../lib/api';
 import { advanceKyc } from '../lib/kycLimits';
 import { getPhoto } from '../lib/photo';
 import type { KycProgress } from '../lib/types';
@@ -94,12 +95,17 @@ export default function KycLevel2Screen() {
   const [consent, setConsent] = useState(false);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<{ tone: 'crit' | 'warn'; text: string } | null>(null);
+  // Mono keeps the selfie on its own page, so riders with no profile photo are asked for one after it passes.
+  const [noPhotoYet, setNoPhotoYet] = useState(false);
+  const [newPhoto, setNewPhoto] = useState<string | null>(null);
 
   const load = async () => {
-    const [s, live] = await Promise.all([
+    const [s, live, hasPhoto] = await Promise.all([
       api<{ data: KycProgress }>('/api/kyc/status').then(r => r.data),
       api<{ data: { enabled: boolean; provider?: 'mono' | 'dojah' | null } }>('/api/kyc/mono/liveness').then(r => r.data).catch(() => null),
+      api<{ data: { url: string | null } }>('/api/user/photo').then(r => !!r.data.url).catch(() => true), // unknown: don't ask
     ]);
+    setNoPhotoYet(!hasPhoto);
     setLiveAvailable(!!live?.enabled);
     setProvider(live?.provider === 'dojah' ? 'dojah' : 'mono');
     if (s.level2.state === 'verified') {
@@ -131,6 +137,7 @@ export default function KycLevel2Screen() {
       setStage('selfie');
       setMessage({ tone: 'warn', text: "You didn't finish the selfie check yet. Tap below to finish or try again." });
     } else if (outcome.status === 'clear') {
+      setMessage(null);
       setStage('done');
     } else if (outcome.status === 'attention') {
       setStage('pending_review');
@@ -155,6 +162,24 @@ export default function KycLevel2Screen() {
     } catch (e: any) {
       setStage('selfie');
       setMessage({ tone: 'crit', text: e.message || 'Could not run the face check. Please try again.' });
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  /** After Mono passes: take the profile photo. Optional, and it can be changed in Profile. */
+  const takeProfilePhoto = async () => {
+    const p = await getPhoto('camera', { front: true, crop: true });
+    if (!p) return;
+    setBusy(true);
+    setMessage(null);
+    try {
+      const form = new FormData();
+      form.append('file', { uri: p.uri, name: p.name, type: p.type } as any);
+      await apiForm('/api/user/photo', form);
+      setNewPhoto(p.uri);
+    } catch (e: any) {
+      setMessage({ tone: 'crit', text: e.message || "We couldn't save your photo. Please try again." });
     } finally {
       setBusy(false);
     }
@@ -280,20 +305,53 @@ export default function KycLevel2Screen() {
   }
 
   if (stage === 'done') {
+    // With Dojah the server uses the selfie itself, so only Mono riders are asked.
+    const askPhoto = provider === 'mono' && noPhotoYet;
+    const next = () => advanceKyc(nav.replace, bike);
     return (
       <Screen
         topBar={<TopBar />}
         footer={
-          <>
-            <Button title="Continue KYC" onPress={() => advanceKyc(nav.replace, bike)} />
-            <Button variant="text" title="Later" onPress={nav.back} />
-          </>
+          askPhoto && !newPhoto ? (
+            <>
+              <Button icon={Camera} title="Take your profile photo" loading={busy} onPress={takeProfilePhoto} />
+              <Button variant="text" title="Skip for now" disabled={busy} onPress={next} />
+            </>
+          ) : (
+            <>
+              <Button title="Continue KYC" disabled={busy} onPress={next} />
+              {newPhoto
+                ? <Button variant="text" title="Retake photo" loading={busy} onPress={takeProfilePhoto} />
+                : <Button variant="text" title="Later" onPress={nav.back} />}
+            </>
+          )
         }
       >
         <Pad style={{ paddingTop: 40 }}>
           <StatusHeader icon={CircleCheck} tone="pos" title="Selfie & NIN verified">
-            Your face matched your NIMC record. Let&apos;s finish the rest of your KYC.
+            Your face matched your NIMC record. {askPhoto && !newPhoto ? 'Now add a profile photo.' : <>Let&apos;s finish the rest of your KYC.</>}
           </StatusHeader>
+          {askPhoto ? (
+            <Card style={{ marginTop: 22, padding: 20, alignItems: 'center' }}>
+              {newPhoto ? (
+                <Avatar key={newPhoto} label="" size={112} uri={newPhoto} />
+              ) : (
+                <View style={{ width: 112, height: 112, borderRadius: 56, backgroundColor: c.tint, alignItems: 'center', justifyContent: 'center' }}>
+                  <Camera size={36} color={c.brandOnSurface} strokeWidth={STROKE} />
+                </View>
+              )}
+              <T v="body" style={{ marginTop: 14, textAlign: 'center' }}>
+                {newPhoto
+                  ? 'Your profile photo is saved. You can change it any time in Profile.'
+                  : 'It shows on your profile in the DandoEv apps and helps our staff recognise you. Only you and DandoEv staff can see it.'}
+              </T>
+            </Card>
+          ) : null}
+          {message ? (
+            <View style={{ marginTop: 18 }}>
+              <Banner tone={message.tone}>{message.text}</Banner>
+            </View>
+          ) : null}
         </Pad>
       </Screen>
     );

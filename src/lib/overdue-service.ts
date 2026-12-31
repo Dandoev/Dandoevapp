@@ -2,6 +2,7 @@ import prisma from './prisma';
 import logger from './logger';
 import { enqueueNotification } from './queue';
 import { getLateFeeDaily, getLoanTerms } from './loan-settings';
+import { restoreCaughtUpPlans } from './plan-recovery';
 
 const DAY = 86_400_000;
 
@@ -90,15 +91,18 @@ export async function runOverdueSweep(now: Date = new Date()) {
                         }
                     });
 
-                    if (overdueForLoan >= toDefault && (repayment.loanRelation.status as string) !== 'defaulted') {
-                        // Mark the entire loan as defaulted
-                        await tx.loan.update({
-                            where: { id: repayment.loanId },
+                    // Mark the entire loan as defaulted. The status is checked in the update itself: an earlier
+                    // payment in this same run may already have done it.
+                    const nowDefaulted = overdueForLoan >= toDefault
+                        ? await tx.loan.updateMany({
+                            where: { id: repayment.loanId, status: { notIn: ['defaulted', 'completed'] } },
                             data: { 
                                 status: 'defaulted' as const,
                                 adminNotes: (repayment.loanRelation.adminNotes || '') + '\nSystem: Marked as defaulted due to 3+ overdue installments.'
                             }
-                        });
+                        })
+                        : { count: 0 };
+                    if (nowDefaulted.count > 0) {
 
                         // Notify Buyer about default
                         await enqueueNotification({
@@ -139,20 +143,18 @@ export async function runOverdueSweep(now: Date = new Date()) {
                             }
                         });
 
-                        // 5. Create a Recovery Case
-                        await tx.recoveryCase.create({
-                            data: {
+                        // 5. Open a Recovery Case. A plan has one: if it was in default before, that case opens again.
+                        const opened = { create: { action: 'loan_defaulted', notes: 'System: Recovery case automatically opened due to default.' } };
+                        await tx.recoveryCase.upsert({
+                            where: { loanId: repayment.loanId },
+                            update: { status: 'active', stage: 'initial_notice', totalAtRisk: amount, openedAt: now, closedAt: null, resolution: null, activities: opened },
+                            create: {
                                 loanId: repayment.loanId,
                                 status: 'active',
                                 stage: 'initial_notice',
                                 totalAtRisk: amount, // Start with this installment's risk, or calculate full loan? 
                                 // Actually, totalAtRisk should be full outstanding.
-                                activities: {
-                                    create: {
-                                        action: 'loan_defaulted',
-                                        notes: 'System: Recovery case automatically opened due to default.'
-                                    }
-                                }
+                                activities: opened
                             }
                         });
 
@@ -200,7 +202,10 @@ export async function runOverdueSweep(now: Date = new Date()) {
             }
         }
 
-        log.info({ updatedCount, raised }, 'Overdue sweep completed');
+        // Plans that caught up go back to active.
+        const restored = await restoreCaughtUpPlans();
+
+        log.info({ updatedCount, raised, restored }, 'Overdue sweep completed');
         return updatedCount;
     } catch (error: any) {
         log.error({ error: error.message }, 'Global overdue sweep failed');

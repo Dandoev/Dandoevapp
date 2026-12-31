@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { withRoles, type ApiContext } from '@/lib/api-handler';
 import prisma from '@/lib/prisma';
 import { collectRepaymentById } from '@/lib/collection-service';
+import { restoreCaughtUpPlans } from '@/lib/plan-recovery';
 import logger from '@/lib/logger';
 
 /**
@@ -28,6 +29,7 @@ export const POST = withRoles(
       }
 
       const result = await collectRepaymentById(repayment);
+      if (result.success) await restoreCaughtUpPlans(repayment.userId);
 
       return NextResponse.json({
         success: result.success,

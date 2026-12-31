@@ -13,6 +13,7 @@ import { savingsPerRepayment } from './loan-engine';
 import { payOwedSavingsFromWallet } from './savings-owed';
 import { enqueueNotification } from './queue';
 import { naira } from './customer-notice';
+import { restoreCaughtUpPlans } from './plan-recovery';
 import { PAYSTACK_DEBIT_PREFIX } from './paystack-direct-debit';
 import type { TxClient } from './prisma-types';
 import type { Prisma } from '@prisma/client';
@@ -117,6 +118,7 @@ export async function collectFromWallet(userId: string, opts: { alsoPay?: string
         channels: ['push'],
       }).catch(() => null);
       log.info({ paid, count }, 'Paid from wallet');
+      await restoreCaughtUpPlans(userId); // out of default if nothing is overdue any more
     }
   } catch (error) {
     log.warn({ error: (error as Error).message }, 'Wallet collection skipped');

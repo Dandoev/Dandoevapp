@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { withRoles, type ApiContext } from '@/lib/api-handler';
 import prisma from '@/lib/prisma';
+import { restoreCaughtUpPlans } from '@/lib/plan-recovery';
 import logger from '@/lib/logger';
 import { creditLockedSavings } from '@/lib/wallet';
 import { savingsPerRepayment } from '@/lib/loan-engine';
@@ -71,6 +72,7 @@ export const POST = withRoles(
       });
 
       log.info({ repaymentId: id, user: ctx.user.sub }, 'Repayment manually reconciled');
+      await restoreCaughtUpPlans(repayment.userId);
 
       return NextResponse.json({
          success: true,

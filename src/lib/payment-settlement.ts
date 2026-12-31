@@ -17,6 +17,7 @@ import { OutOfStockError, reserveBikeStock } from './inventory';
 import { CUSTOMER_CANCELLED_NOTE, EXPIRED_NOTE } from './order-expiry';
 import { payerFromCharge } from './admin-money';
 import { collectFromWallet } from './wallet-collect';
+import { restoreCaughtUpPlans } from './plan-recovery';
 
 /** Compulsory savings credited per paid repayment: the loan's savings per day × days between payments. */
 async function savingsForRepayment(tx: TxClient, repaymentId: string): Promise<number> {
@@ -242,6 +243,8 @@ export async function settleSuccessfulCharge(charge: PaystackCharge): Promise<Se
     const payFor = (transaction.metadata as Record<string, unknown> | null)?.payFor;
     await collectFromWallet(transaction.userId, { alsoPay: typeof payFor === 'string' ? payFor : null });
   }
+  // An instalment paid straight from the bank or card may have been the last overdue one.
+  if (result.applied && result.kind === 'repayment') await restoreCaughtUpPlans(transaction.userId);
   return result;
 }
 

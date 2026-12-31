@@ -14,6 +14,7 @@ type Details = {
   chassisNumber: string | null; bikeSerialNumber: string | null; batteryNumber1: string | null; batteryNumber2: string | null;
   chargerNumber: string | null; imeiNumber: string | null;
 };
+const NUMBERS = ['chassisNumber', 'bikeSerialNumber', 'batteryNumber1', 'batteryNumber2', 'chargerNumber', 'imeiNumber'] as const;
 type Input = { qr?: string; code?: string };
 
 /**
@@ -55,6 +56,13 @@ export default function PickupScreen() {
       await api('/api/loans/handover', { method: 'POST', body: { action: 'confirm', ...input, ...(location ? { location } : {}) } });
       setDone(true);
     } catch (e) {
+      // Staff corrected the numbers since the scan: show the new ones to check, no need to scan again.
+      const fresh = await api<{ data: Details }>('/api/loans/handover', { method: 'POST', body: { action: 'check', ...input } }).then(r => r.data).catch(() => null);
+      if (fresh && details && NUMBERS.some(k => fresh[k] !== details[k])) {
+        setDetails(fresh);
+        Alert.alert('The bike\'s numbers were updated', 'Check the new numbers against the bike, then confirm.');
+        return;
+      }
       Alert.alert("Couldn't confirm", e instanceof Error ? e.message : 'Please try again.');
     } finally {
       setBusy(false);

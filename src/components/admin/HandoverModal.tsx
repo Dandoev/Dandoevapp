@@ -13,8 +13,9 @@ type Details = {
 type Done = { staffName: string; confirmedAt: string; method: 'qr' | 'code' | 'staff'; location: { latitude: number; longitude: number } | null };
 type Unit = { id: string; chassisNumber: string; motorNumber: string | null; batterySerial: string | null; color: string | null };
 type PickupInfo = { at: string; place: string | null; note: string | null };
-type Status = { details: Details; disbursedAt: string | null; bikeColor?: string | null; pickup?: PickupInfo | null; units?: Unit[]; open: { staffName: string; createdAt: string; expiresAt: string; qr?: string; code?: string } | null; done: Done | null };
+type Status = { details: Details; disbursedAt: string | null; bikeColor?: string | null; pickup?: PickupInfo | null; units?: Unit[]; open: { staffName: string; createdAt: string; expiresAt: string; renews?: boolean; qr?: string; code?: string } | null; done: Done | null };
 type Made = { qr: string; code: string; expiresAt: string };
+const qrPicture = (qr: string) => QRCode.toDataURL(qr, { width: 320, margin: 1, errorCorrectionLevel: 'M' });
 
 const when = (iso: string) => new Date(iso).toLocaleString('en-NG', { dateStyle: 'medium', timeStyle: 'short', timeZone: 'Africa/Lagos' });
 const esc = (s: string) => s.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]!));
@@ -30,16 +31,21 @@ function numbers(d: Details): [string, string | null][] {
 /**
  * Hand over a bike: shows the bike's numbers with a one-time QR code and 6-digit code.
  * The rider scans it (or types the code) in the app and confirms; the screen updates when they do.
+ * The code renews itself every few minutes (the server does it; each check shows the latest).
  * Print gives a handover sheet with the same QR and signature lines.
  */
 export default function HandoverModal({ loanId, onClose, onDone }: { loanId: string; onClose: () => void; onDone: () => void }) {
     const [status, setStatus] = useState<Status | null>(null);
-    const [made, setMade] = useState<Made | null>(null);
-    const [qrImage, setQrImage] = useState<string | null>(null);
+    const [qrPic, setQrPic] = useState<{ qr: string; image: string } | null>(null);
     const [busy, setBusy] = useState(false);
     const [error, setError] = useState<string | null>(null);
     const doneSeen = useRef(false);
     const [editing, setEditing] = useState<Record<string, string> | null>(null);
+    // Always the code the server has open now, so the screen never shows one that stopped working.
+    const open = status?.open;
+    const made: Made | null = open?.qr && open.code && !status?.done ? { qr: open.qr, code: open.code, expiresAt: open.expiresAt } : null;
+    const madeQr = made?.qr;
+    const qrImage = qrPic && qrPic.qr === madeQr ? qrPic.image : null;
 
     // Move the pickup appointment (the rider is told).
     const [moving, setMoving] = useState<{ date: string; time: string; place: string } | null>(null);
@@ -81,15 +87,17 @@ export default function HandoverModal({ loanId, onClose, onDone }: { loanId: str
         setBusy(false);
         if (!res.ok) { setError(body.error || 'Could not save the numbers.'); return; }
         setEditing(null);
-        // An open code was cancelled so the rider checks the new numbers.
-        if (body.changed) { setMade(null); setQrImage(null); }
         load();
     };
 
     const loadedOnce = useRef(false);
+    const latest = useRef(0);
     const load = useCallback(async () => {
+        const turn = ++latest.current;
         const res = await fetch(`/api/admin/loans/${loanId}/handover`, { credentials: 'same-origin' }).catch(() => null);
         const body = res ? await res.json().catch(() => ({})) : {};
+        // A newer check has started (e.g. after saving numbers): this answer may be out of date.
+        if (turn !== latest.current) return;
         // A failed check while waiting for the rider (slow network, a restart) is not shown:
         // the next check, 4 seconds later, picks up where it left off.
         if (!res || !res.ok) { if (!loadedOnce.current) setError(body.error || 'Could not load the handover.'); return; }
@@ -101,57 +109,73 @@ export default function HandoverModal({ loanId, onClose, onDone }: { loanId: str
 
     useEffect(() => {
         let live = true;
+        const turn = ++latest.current;
         fetch(`/api/admin/loans/${loanId}/handover`, { credentials: 'same-origin' })
             .then(async r => ({ ok: r.ok, body: await r.json().catch(() => ({})) }))
-            .then(async ({ ok, body }) => {
-                if (!live) return;
+            .then(({ ok, body }) => {
+                if (!live || turn !== latest.current) return;
                 if (!ok) { setError(body.error || 'Could not load the handover.'); return; }
                 loadedOnce.current = true;
                 setError(null);
                 setStatus(body);
-                // A code is already open: show the same QR and code again (not a new one).
-                const o = body.open as Status['open'];
-                if (o?.qr && o.code && !body.done) {
-                    setMade({ qr: o.qr, code: o.code, expiresAt: o.expiresAt });
-                    const img = await QRCode.toDataURL(o.qr, { width: 320, margin: 1, errorCorrectionLevel: 'M' });
-                    if (live) setQrImage(img);
-                }
             })
             .catch(() => {});
         return () => { live = false; };
     }, [loanId]);
 
-    // While a code is showing, check every few seconds whether the rider has confirmed.
+    // The picture of the open QR code, drawn again when the code is renewed.
     useEffect(() => {
-        if (!made || status?.done) return;
+        if (!madeQr) return;
+        let live = true;
+        qrPicture(madeQr).then(image => { if (live) setQrPic({ qr: madeQr, image }); }).catch(() => {});
+        return () => { live = false; };
+    }, [madeQr]);
+
+    // While a code is showing, check every few seconds whether the rider has confirmed (and for a renewed code).
+    const waiting = !!made;
+    useEffect(() => {
+        if (!waiting) return;
         const t = setInterval(load, 4000);
         return () => clearInterval(t);
-    }, [made, status?.done, load]);
+    }, [waiting, load]);
 
     const makeCode = async () => {
         if (status?.open && !confirm('A code is already open for this bike. Make a new one? The old QR and code stop working.')) return;
         setBusy(true); setError(null);
         const res = await fetch(`/api/admin/loans/${loanId}/handover`, { method: 'POST', credentials: 'same-origin' });
         const body = await res.json().catch(() => ({}));
+        if (!res.ok) { setBusy(false); setError(body.error || 'Could not make a code.'); return; }
+        await load();
         setBusy(false);
-        if (!res.ok) { setError(body.error || 'Could not make a code.'); return; }
-        setMade(body);
-        setQrImage(await QRCode.toDataURL(body.qr, { width: 320, margin: 1, errorCorrectionLevel: 'M' }));
-        load();
     };
 
     const cancelCode = async () => {
         if (!confirm('Cancel this code? The rider will not be able to use it.')) return;
         await fetch(`/api/admin/loans/${loanId}/handover`, { method: 'DELETE', credentials: 'same-origin' });
-        setMade(null); setQrImage(null); load();
+        load();
     };
 
-    const printSheet = () => {
-        if (!status || !made || !qrImage) return;
+    const printSheet = async () => {
+        if (!status || !made) return;
         const d = status.details;
         const rows = numbers(d).filter(([, v]) => v).map(([k, v]) => `<tr><td>${esc(k)}</td><td><b>${esc(v!)}</b></td></tr>`).join('');
         const w = window.open('', '_blank', 'width=800,height=1000');
         if (!w) { alert('Allow pop-ups to print the handover sheet.'); return; }
+        // The code on paper must not renew itself: the server keeps this one and says which it is.
+        setError(null);
+        let sheet: Made, sheetImage: string;
+        try {
+            const res = await fetch(`/api/admin/loans/${loanId}/handover?print=1`, { method: 'POST', credentials: 'same-origin' });
+            const body = await res.json().catch(() => ({}));
+            if (!res.ok) throw new Error(body.error);
+            sheet = body;
+            sheetImage = await qrPicture(sheet.qr);
+        } catch (e) {
+            w.close();
+            setError((e as Error).message || 'Could not print the handover sheet.');
+            return;
+        }
+        load();
         w.document.write(`<!doctype html><html><head><meta charset="utf-8"><title>Bike handover ${esc(d.reference)}</title>
 <style>body{font-family:Segoe UI,Helvetica,Arial,sans-serif;color:#1A1D3A;max-width:720px;margin:24px auto;padding:0 16px}
 h1{font-size:22px;margin:0 0 4px;color:#2E3192}table{width:100%;border-collapse:collapse;margin:12px 0}td{padding:7px 4px;border-bottom:1px solid #E1E3EF;font-size:14px}
@@ -162,8 +186,8 @@ h1{font-size:22px;margin:0 0 4px;color:#2E3192}table{width:100%;border-collapse:
 <h1>DandoEv bike handover</h1><small>Plan ref. ${esc(d.reference)} · made ${esc(when(new Date().toISOString()))}</small>
 <table><tr><td>Rider</td><td><b>${esc(d.customer)}</b>${d.phone ? ` · ${esc(d.phone)}` : ''}</td></tr><tr><td>Bike</td><td><b>${esc(d.bike)}</b></td></tr>${rows}</table>
 <div class="qr"><div style="font-weight:700;margin-bottom:8px">Rider: open the DandoEv app → “I’ve picked up my bike” → scan this code</div>
-<img src="${qrImage}" width="240" height="240" alt="Handover QR code"><div style="margin-top:8px">or enter the code</div><div class="code">${esc(made.code)}</div>
-<small>Works once, only in ${esc(d.customer)}’s account. Valid until ${esc(when(made.expiresAt))}.</small></div>
+<img src="${sheetImage}" width="240" height="240" alt="Handover QR code"><div style="margin-top:8px">or enter the code</div><div class="code">${esc(sheet.code)}</div>
+<small>Works once, only in ${esc(d.customer)}’s account. Valid until ${esc(when(sheet.expiresAt))}.</small></div>
 <p style="font-size:13px">By confirming in the app, the rider agrees they have received the bike with the numbers above in good condition. Payments start on the day of confirmation.</p>
 <div class="sig"><div>Handed over by (staff name &amp; signature)</div><div>Received by (rider signature)</div><div>Date</div></div>
 </body></html>`);
@@ -279,7 +303,8 @@ h1{font-size:22px;margin:0 0 4px;color:#2E3192}table{width:100%;border-collapse:
                                 <div style={{ flex: 1, minWidth: 220 }}>
                                     <div style={{ fontSize: 'var(--text-sm)', color: 'var(--gray-600)' }}>Ask the rider to open the DandoEv app, tap <strong>I&apos;ve picked up my bike</strong> and scan this code, or enter:</div>
                                     <div style={{ fontSize: 36, fontWeight: 800, letterSpacing: '0.3em', margin: '0.5rem 0', color: 'var(--primary)' }}>{made.code}</div>
-                                    <div style={{ fontSize: 'var(--text-xs)', color: 'var(--gray-500)' }}>Works once, only in {d.customer}&apos;s account. Valid until {when(made.expiresAt)}.</div>
+                                    <div style={{ fontSize: 'var(--text-xs)', color: 'var(--gray-500)' }}>Works once, only in {d.customer}&apos;s account. {open?.renews ? 'A new code appears here by itself every few minutes.' : <>Valid until {when(made.expiresAt)}.</>}</div>
+                                    <div style={{ fontSize: 'var(--text-xs)', color: 'var(--gray-500)', marginTop: 4 }}>Changed the numbers above? The rider scans again to see the new ones.{open?.renews ? '' : ' Print the sheet again if you gave them one.'}</div>
                                     <div className="flex items-center gap-2" style={{ marginTop: '0.75rem', color: 'var(--gray-600)', fontSize: 'var(--text-sm)' }}>
                                         <span className="spinner" style={{ width: 14, height: 14 }} /> Waiting for the rider to confirm…
                                     </div>

@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { withRoles, type ApiContext } from '@/lib/api-handler';
 import prisma from '@/lib/prisma';
-import { bikeDetails, cancelHandoverCode, createHandoverCode, handoverStatus, HandoverError, updateBikeNumbers } from '@/lib/handover';
+import { bikeDetails, cancelHandoverCode, createHandoverCode, handoverStatus, HandoverError, keepCodeForPrint, updateBikeNumbers } from '@/lib/handover';
 import { loanActionSchema } from '@/lib/schemas';
 import { getPickup } from '@/lib/pickup';
 
@@ -10,7 +10,7 @@ const numbersSchema = loanActionSchema.shape.hardware.unwrap();
 
 const ROLES = ['super_admin', 'finance_admin', 'operations_admin'];
 
-/** GET: the bike's numbers, any open code, and the handover record once confirmed. */
+/** GET: the bike's numbers, any open code (renewed every few minutes), and the handover record once confirmed. */
 export const GET = withRoles(ROLES, async (_req: NextRequest, ctx: ApiContext) => {
   const { id } = await ctx.params;
   const loan = await prisma.loan.findUnique({
@@ -32,10 +32,11 @@ export const GET = withRoles(ROLES, async (_req: NextRequest, ctx: ApiContext) =
   return NextResponse.json({ details: bikeDetails(loan), disbursedAt: loan.disbursedAt, bikeColor: loan.bikeColor, pickup, units, ...status });
 });
 
-/** POST: make a new one-time QR + 6-digit code (cancels any open one). */
-export const POST = withRoles(ROLES, async (_req: NextRequest, ctx: ApiContext) => {
+/** POST: make a new one-time QR + 6-digit code (cancels any open one). ?print=1 keeps the open code as it is, for the printed sheet. */
+export const POST = withRoles(ROLES, async (req: NextRequest, ctx: ApiContext) => {
   const { id } = await ctx.params;
   try {
+    if (req.nextUrl.searchParams.get('print') === '1') return NextResponse.json(await keepCodeForPrint(id));
     return NextResponse.json(await createHandoverCode(id, ctx.user.sub));
   } catch (e) {
     if (e instanceof HandoverError) return NextResponse.json({ error: e.message }, { status: e.status });

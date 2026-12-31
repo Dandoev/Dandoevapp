@@ -260,9 +260,9 @@ export default function HomePage() {
             <div>
               <h4 style={{ color: 'var(--white)', fontSize: 'var(--text-sm)', fontWeight: 600, marginBottom: '1rem', textTransform: 'uppercase', letterSpacing: '0.05em' }}>Legal</h4>
               <div className="flex flex-col gap-2">
-                <Link href="#" style={{ fontSize: 'var(--text-sm)' }}>Privacy Policy</Link>
-                <Link href="#" style={{ fontSize: 'var(--text-sm)' }}>Terms of Service</Link>
-                <Link href="#" style={{ fontSize: 'var(--text-sm)' }}>NDPR Compliance</Link>
+                <Link href="/privacy" style={{ fontSize: 'var(--text-sm)' }}>Privacy Policy</Link>
+                <Link href="/terms" style={{ fontSize: 'var(--text-sm)' }}>Terms of Service</Link>
+                <Link href="/account-deletion" style={{ fontSize: 'var(--text-sm)' }}>Delete your account</Link>
               </div>
             </div>
           </div>

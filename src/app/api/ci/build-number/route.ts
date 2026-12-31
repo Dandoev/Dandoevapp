@@ -8,9 +8,9 @@ export const dynamic = 'force-dynamic';
 
 /**
  * The last app build number already used, per platform, before this counter existed:
- * the next build gets one more. (Android: version code 54 was the last Play upload.)
+ * the next build gets one more. (Android: version code 54 was the last Play upload. DandoEv Riders is its own app and counts from 1.)
  */
-const STARTS_AFTER: Record<string, number> = { android: 54, ios: 0 };
+const STARTS_AFTER: Record<string, number> = { android: 54, ios: 0, 'rider-android': 0 };
 
 function authorised(req: NextRequest, secret: string): boolean {
   if (secret.length < 16) return false;
@@ -35,7 +35,7 @@ export async function POST(req: NextRequest) {
   if (!authorised(req, secret)) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
 
   const platform = req.nextUrl.searchParams.get('platform') ?? '';
-  if (!(platform in STARTS_AFTER)) return NextResponse.json({ error: 'platform must be android or ios' }, { status: 400 });
+  if (!(platform in STARTS_AFTER)) return NextResponse.json({ error: 'platform must be android, ios or rider-android' }, { status: 400 });
   const key = `app_build_number:${platform}`;
 
   const lastParam = req.nextUrl.searchParams.get('last');

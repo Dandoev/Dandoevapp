@@ -6,6 +6,8 @@
 //   phone, and opens the bike the rider got most recently.
 // - Unknown, unassigned, retired or mismatched chassis numbers get one generic
 //   answer, so nobody learns whose bike a chassis belongs to.
+// - App store reviewers can't get the SMS: the one test bike set in Admin → Integrations →
+//   App store review signs in with a fixed code instead. Off unless both keys are set.
 // - One active phone per rider: a new sign-in ends the old session.
 // - If the finance app reassigns the bike, the next request finds the rider no
 //   longer on the latest receipt and ends the session (REG-05).
@@ -16,6 +18,7 @@ import { sendSms } from '../termii';
 import logger from '../logger';
 import { currentRiderOf, loanByChassis, normalizeChassis, sha256 } from './common';
 import { normalizeNigerianPhone } from '../phone-verification';
+import { getSetting } from '../integration-settings';
 
 /**
  * The allocated bike unit for a chassis number. Bikes handed over on a loan often aren't
@@ -53,6 +56,12 @@ const mask = (phone: string) => {
   return `+234 ••• ••• ${d.slice(-4)}`;
 };
 
+/** The fixed sign-in code of the store reviewers' test bike, or null for every other bike. */
+async function reviewCode(chassis: string): Promise<string | null> {
+  const [bike, code] = await Promise.all([getSetting('RIDER_REVIEW_CHASSIS'), getSetting('RIDER_REVIEW_CODE')]);
+  return bike && code && /^\d{6}$/.test(code) && normalizeChassis(bike) === chassis ? code : null;
+}
+
 /** Step 1: find the bike and its rider, text them a code. */
 export async function startRiderSignIn(chassisRaw: string) {
   const chassis = normalizeChassis(chassisRaw);
@@ -67,7 +76,7 @@ export async function startRiderSignIn(chassisRaw: string) {
     throw new RiderAuthError('There is no phone number on your DandoEv account. Call DandoEv to add one.', 409, 'no_phone');
   }
 
-  return sendCode(user.id, user.phone, unit.id);
+  return sendCode(user.id, user.phone, unit.id, await reviewCode(chassis));
 }
 
 /** The bike unit a customer rides now: their newest receipt or loan that still stands. */
@@ -97,14 +106,15 @@ export async function startRiderSignInByPhone(phoneRaw: string) {
   return sendCode(user.id, user.phone, unitId);
 }
 
-async function sendCode(userId: string, phone: string, bikeUnitId: string) {
-  const code = String(crypto.randomInt(0, 1_000_000)).padStart(6, '0');
+/** Text a new code, or with [fixed] (the reviewers' test bike) save that one and text nobody. */
+async function sendCode(userId: string, phone: string, bikeUnitId: string, fixed: string | null = null) {
+  const code = fixed ?? String(crypto.randomInt(0, 1_000_000)).padStart(6, '0');
   const otp = await prisma.opsRiderOtp.create({
     data: { userId, bikeUnitId, codeHash: sha256(`${code}:${userId}`), expiresAt: new Date(Date.now() + CODE_TTL_MS) },
   });
 
   const devCode = process.env.NODE_ENV !== 'production' ? process.env.RIDER_OTP_DEV_CODE : undefined;
-  if (!devCode) {
+  if (!devCode && !fixed) {
     try {
       await sendSms(phone, `Your DandoEv Riders code is ${code}. It expires in 10 minutes. Don't share it.`, 'otp');
     } catch (e) {

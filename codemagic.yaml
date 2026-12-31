@@ -350,6 +350,61 @@ workflows:
     artifacts:
       - build/app/outputs/flutter-apk/*.apk
 
+  # Google Play takes an App Bundle, not an APK. Download the .aab from the build's Artifacts and
+  # upload it in Play Console (the first upload of a new app must be done by hand).
+  # The version code comes from the DandoEv server, which counts 1, 2, … for this app: CRON_SECRET
+  # must be in the "prod" group, as for the DandoEv app. After uploading a build with a number the
+  # server didn't give out, tell it the last one used:
+  #   curl -X POST -H "Authorization: Bearer <CRON_SECRET>" \
+  #     "https://api.dandoev.com/api/ci/build-number?platform=rider-android&last=<number>"
+  rider-android-playstore:
+    name: Rider app → Play Store (.aab)
+    max_build_duration: 45
+    instance_type: mac_mini_m2
+    working_directory: rider-app
+    environment:
+      groups:
+        - prod
+      android_signing:
+        - dandoev_upload
+      flutter: stable
+      java: 17
+    scripts:
+      - name: Settings and next version code
+        # First, so a problem stops the build within a minute.
+        script: |
+          RIDER_API_URL="${RIDER_API_URL:-${EXPO_PUBLIC_API_URL:-$NEXT_PUBLIC_APP_URL}}"
+          [ -n "$RIDER_API_URL" ] || { echo "Missing RIDER_API_URL: add it to the prod group."; exit 1; }
+          [ -n "$MAPS_API_KEY" ] || { echo "Missing MAPS_API_KEY: the map would be blank in the store build."; exit 1; }
+          [ -n "$CRON_SECRET" ] || { echo "Can't number this build: add CRON_SECRET (the same value as on the server) to the prod group."; exit 1; }
+          [ -n "$CM_KEYSTORE_PATH" ] || { echo "No keystore: upload it under Code signing identities > Android keystores with the reference name dandoev_upload."; exit 1; }
+          NEXT=$(curl -fsS --retry 3 --retry-delay 10 --retry-all-errors --max-time 60 -X POST \
+            -H "Authorization: Bearer $CRON_SECRET" "$RIDER_API_URL/api/ci/build-number?platform=rider-android" 2>/tmp/bn.err)
+          case "$NEXT" in ''|*[!0-9]*)
+            echo "Couldn't get the next version code from $RIDER_API_URL:"
+            head -c 600 /tmp/bn.err; echo " $NEXT" | head -c 300; echo
+            exit 1 ;;
+          esac
+          echo "This build's version code: $NEXT"
+          echo "BUILD_NUMBER=$NEXT" >> "$CM_ENV"
+          echo "RIDER_API_URL=$RIDER_API_URL" >> "$CM_ENV"
+      - name: Get packages
+        script: flutter pub get
+      - name: Analyze and test
+        script: |
+          flutter analyze
+          flutter test
+      - name: Build the App Bundle
+        # A store build always uses the real backend, never sample data.
+        script: |
+          flutter build appbundle --release \
+            --build-number="$BUILD_NUMBER" \
+            --dart-define=API_BASE_URL="$RIDER_API_URL" \
+            --dart-define=USE_MOCK=false \
+            --dart-define=SUPPORT_PHONE="${SUPPORT_PHONE:-}"
+    artifacts:
+      - build/app/outputs/bundle/release/*.aab
+
   rider-ios-testflight:
     name: Rider app → iOS TestFlight
     max_build_duration: 60

@@ -1,7 +1,9 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+import 'package:url_launcher/url_launcher.dart';
 
+import '../../../core/config/env.dart';
 import '../../../core/settings/app_prefs.dart';
 import '../../../core/support/support_contact.dart';
 import '../../../core/theme/app_colors.dart';
@@ -57,6 +59,17 @@ class _Appearance extends ConsumerWidget {
 
 /// Account: the bound bike, support, sign out and delete account. Moving the account to another
 /// bike or phone is done by DandoEv staff only (BRD REG-05).
+/// Apple asks for the privacy policy inside the app too. It lives on the website, so it's always the current one.
+Future<void> _openPrivacy(BuildContext context) async {
+  var opened = false;
+  try {
+    opened = await launchUrl(Uri.parse('${Env.apiBaseUrl}/privacy'), mode: LaunchMode.inAppBrowserView);
+  } catch (_) {}
+  if (!opened && context.mounted) {
+    ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text("We couldn't open the privacy policy. Please try again.")));
+  }
+}
+
 class AccountScreen extends ConsumerWidget {
   const AccountScreen({super.key});
 
@@ -112,6 +125,7 @@ class AccountScreen extends ConsumerWidget {
               onTap: support.hasPhone ? () => ref.read(supportContactProvider.notifier).call() : null,
             ),
             IconRow(divider: true, icon: Icons.phone_android_rounded, title: 'New phone or lost phone?', subtitle: 'Support moves your account after checking it\'s you'),
+            IconRow(divider: true, icon: Icons.privacy_tip_outlined, title: 'Privacy policy', subtitle: 'What we collect and why', onTap: () => _openPrivacy(context)),
           ]),
         ),
         const SizedBox(height: 24),

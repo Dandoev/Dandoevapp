@@ -143,6 +143,14 @@ export const INTEGRATIONS: IntegrationDef[] = [
     keys: [{ key: 'IPINFO_TOKEN', label: 'Access token', secret: true }],
   },
   {
+    provider: 'App store review',
+    purpose: 'Lets Apple and Google reviewers sign in to DandoEv Riders without an SMS: one test bike with a fixed code. Off unless both are set. Use a test customer, never a real one, and remove the code once the app is approved',
+    keys: [
+      { key: 'RIDER_REVIEW_CHASSIS', label: 'Test bike chassis number', secret: false, pattern: /^[A-Za-z0-9 -]{6,40}$/ },
+      { key: 'RIDER_REVIEW_CODE', label: 'Fixed 6-digit code', secret: true, pattern: /^\d{6}$/, description: 'Anyone with this code can sign in to the test bike. Give it only to the stores.' },
+    ],
+  },
+  {
     provider: 'Scheduled collection',
     purpose: 'Starts the daily payment collection at the time set in Loan & Charges Settings',
     keys: [{

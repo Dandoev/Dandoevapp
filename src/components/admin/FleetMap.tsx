@@ -40,7 +40,7 @@ export type FleetPoint = {
   accuracyMeters: number | null;
   source: 'loan_application' | 'delivery' | 'tracker' | 'home_address';
   recordedAt: string;
-  paymentState: 'current' | 'overdue' | 'defaulted';
+  paymentState: 'current' | 'overdue' | 'defaulted' | 'none';
   overdueInstallments: number;
   customer: { id: string; name: string; phone: string | null };
   loan: { id: string; status: string } | null;
@@ -52,6 +52,7 @@ export const PAYMENT_STATE_COLORS: Record<FleetPoint['paymentState'], string> = 
   current: '#10B981',
   overdue: '#F59E0B',
   defaulted: '#EF4444',
+  none: '#6B7280',
 };
 
 const SOURCE_LABELS: Record<FleetPoint['source'], string> = {

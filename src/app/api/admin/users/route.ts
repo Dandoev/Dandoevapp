@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { withRoles, type ApiContext } from '@/lib/api-handler';
 import prisma from '@/lib/prisma';
 import logger from '@/lib/logger';
+import { customerStatusNow } from '@/lib/admin-figures';
 import { UserRole, CustomerStatus, KycStatus } from '@prisma/client';
 
 /**
@@ -52,6 +53,7 @@ export const GET = withRoles(
             kycStatus: true,
             createdAt: true,
             monoStatus: true,
+            loans: { where: { status: { in: ['active', 'defaulted'] } }, select: { status: true } },
           },
         }),
         prisma.user.count({ where }),
@@ -62,13 +64,13 @@ export const GET = withRoles(
       const [customers, staff, bnplActive, suspended] = await Promise.all([
         prisma.user.count({ where: { ...live, role: 'customer' } }),
         prisma.user.count({ where: { ...live, role: { not: 'customer' } } }),
-        prisma.user.count({ where: { ...live, role: 'customer', loans: { some: { status: { in: ['approved', 'active'] } } } } }),
+        prisma.user.count({ where: { ...live, role: 'customer', loans: { some: { status: { in: ['approved', 'active', 'defaulted'] } } } } }),
         prisma.user.count({ where: { ...live, customerStatus: 'suspended' } }),
       ]);
 
       return NextResponse.json({
         success: true,
-        data: users.map((u) => ({ ...u, email: /@phone\.dandoev\./.test(u.email) ? null : u.email })),
+        data: users.map(({ loans, ...u }) => ({ ...u, customerStatus: customerStatusNow(u.customerStatus, loans), email: /@phone\.dandoev\./.test(u.email) ? null : u.email })),
         summary: { customers, staff, bnplActive, suspended },
         pagination: {
           total,

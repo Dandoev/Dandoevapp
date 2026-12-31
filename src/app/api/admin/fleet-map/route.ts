@@ -2,10 +2,12 @@ import { NextRequest, NextResponse } from 'next/server';
 import { withRoles, getClientIp, type ApiContext } from '@/lib/api-handler';
 import prisma from '@/lib/prisma';
 import logger from '@/lib/logger';
+import { LIVE_USER, startOfLagosToday } from '@/lib/admin-figures';
 
 const MAP_ROLES = ['super_admin', 'operations_admin', 'compliance_officer'];
 
-type PaymentState = 'current' | 'overdue' | 'defaulted';
+/** none: no plan running (an applicant, an outright order or a home address), so nothing to be up to date with. */
+type PaymentState = 'current' | 'overdue' | 'defaulted' | 'none';
 
 /**
  * GET /api/admin/fleet-map
@@ -17,6 +19,7 @@ type PaymentState = 'current' | 'overdue' | 'defaulted';
 export const GET = withRoles(MAP_ROLES, async (req: NextRequest, ctx: ApiContext) => {
   try {
     const checkpoints = await prisma.locationCheckpoint.findMany({
+      where: { user: LIVE_USER },
       orderBy: { recordedAt: 'desc' },
       take: 2000,
       include: {
@@ -37,7 +40,7 @@ export const GET = withRoles(MAP_ROLES, async (req: NextRequest, ctx: ApiContext
     const overdue = loanIds.length
       ? await prisma.repayment.groupBy({
           by: ['loanId'],
-          where: { loanId: { in: loanIds }, status: { in: ['overdue', 'failed'] } },
+          where: { loanId: { in: loanIds }, status: { not: 'paid' }, dueDate: { lt: startOfLagosToday() }, loanRelation: { disbursedAt: { not: null } } },
           _count: { _all: true },
         })
       : [];
@@ -46,7 +49,7 @@ export const GET = withRoles(MAP_ROLES, async (req: NextRequest, ctx: ApiContext
     const points = [...latest.values()].map((c) => {
       const overdueInstallments = c.loanId ? overdueByLoan.get(c.loanId) ?? 0 : 0;
       const paymentState: PaymentState =
-        c.loan?.status === 'defaulted' ? 'defaulted' : overdueInstallments > 0 ? 'overdue' : 'current';
+        c.loan?.status === 'defaulted' ? 'defaulted' : c.loan?.status !== 'active' ? 'none' : overdueInstallments > 0 ? 'overdue' : 'current';
       return {
         id: c.id,
         latitude: c.latitude,

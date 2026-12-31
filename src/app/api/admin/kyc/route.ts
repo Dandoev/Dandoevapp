@@ -20,6 +20,7 @@ export const GET = withRoles(
         where: {
           ...(status && { verificationStatus: status }),
           ...(userId && { userId }),
+          user: { NOT: { email: { endsWith: '@deleted.invalid' } } }, // nothing to review on a deleted account
         },
         include: {
           user: {

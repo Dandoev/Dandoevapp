@@ -18,7 +18,7 @@ export const GET = withRoles(['super_admin', 'compliance_officer'], async (req: 
 
   try {
     const jobs = await prisma.smileIdJob.findMany({
-      where: { status, ...(status === 'attention' ? { reviewOutcome: null } : {}) },
+      where: { status, ...(status === 'attention' ? { reviewOutcome: null } : {}), user: { NOT: { email: { endsWith: '@deleted.invalid' } } } },
       orderBy: { completedAt: 'desc' },
       take: 100,
       include: {

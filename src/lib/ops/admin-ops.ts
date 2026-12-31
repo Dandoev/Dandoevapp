@@ -29,7 +29,7 @@ export async function overview() {
   const now = Date.now();
   const since = new Date(now - 5 * 60_000);
   const dayStart = new Date(new Date(now + 3600_000).setUTCHours(0, 0, 0, 0) - 3600_000);
-  const [bikes, online, locked, batteryGroups, swapsToday, swapsToFix, incidents, hazards, cabinets, waiting] = await Promise.all([
+  const [bikes, online, locked, batteryGroups, swapsToday, swapsToFix, incidents, hazards, cabinets, waiting, openIncidents, hazardsToReview] = await Promise.all([
     prisma.opsDevice.count(),
     prisma.opsDevice.count({ where: { lastSeenAt: { gte: since } } }),
     prisma.opsDevice.count({ where: { locked: true } }),
@@ -40,6 +40,9 @@ export async function overview() {
     prisma.opsHazard.findMany({ where: { status: 'review' }, orderBy: { createdAt: 'desc' }, take: 5 }),
     prisma.opsCabinet.findMany({ include: { doorList: true }, orderBy: { name: 'asc' } }),
     prisma.opsDeviceCommand.findMany({ where: { status: 'waiting_to_stop' }, include: { device: { include: { bikeUnit: true } } }, take: 5 }),
+    // The lists above only hold the first few.
+    prisma.opsIncident.count({ where: { status: { not: 'closed' } } }),
+    prisma.opsHazard.count({ where: { status: 'review' } }),
   ]);
   const devices = await prisma.opsDevice.findMany({ where: { lat: { not: null } }, select: { lat: true, lng: true, lastSeenAt: true, bikeUnitId: true, locked: true, chargePercent: true, bikeUnit: { select: { chassisNumber: true } } } });
   const zones = await prisma.opsGeofence.findMany({ where: { active: true }, select: { name: true, lat: true, lng: true, radiusM: true, kind: true } });
@@ -48,7 +51,7 @@ export async function overview() {
     kpis: {
       bikes, online, offline: bikes - online, locked,
       batteriesReady: b.ready ?? 0, batteriesCharging: b.charging ?? 0, batteriesQuarantined: b.quarantined ?? 0,
-      swapsToday, swapsToFix, openIncidents: incidents.length, hazardsToReview: hazards.length,
+      swapsToday, swapsToFix, openIncidents, hazardsToReview,
     },
     attention: [
       ...hazards.map((h) => ({ kind: 'hazard', id: h.id, severity: 'medium', title: `Road report: ${h.type.replace('_', ' ')}`, details: h.note ?? 'No note', at: h.createdAt })),

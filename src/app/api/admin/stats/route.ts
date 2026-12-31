@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { withRoles, type ApiContext } from '@/lib/api-handler';
 import prisma from '@/lib/prisma';
 import logger from '@/lib/logger';
+import { isMoneyIn, lagosMonth, lastMonths, LIVE_USER, monoPassRate, RUNNING_LOANS, startOfLagosToday } from '@/lib/admin-figures';
 
 /**
  * GET /api/admin/stats — Dashboard statistics
@@ -13,23 +14,31 @@ export const GET = withRoles(
     try {
       const [
         totalUsers,
+        staffUsers,
         activeLoans,
+        loansInDefault,
+        awaitingPickup,
         pendingApplications,
         totalOrders,
         loansByStatus,
         recentUsers,
       ] = await Promise.all([
         // Deleted accounts stay as anonymised rows; they are not users any more.
-        prisma.user.count({ where: { NOT: { email: { endsWith: '@deleted.invalid' } } } }),
-        prisma.loan.count({ where: { status: 'active' } }),
-        prisma.loan.count({ where: { status: { in: ['pending', 'under_review'] } } }),
+        prisma.user.count({ where: LIVE_USER }),
+        prisma.user.count({ where: { ...LIVE_USER, role: { not: 'customer' } } }),
+        // The same loans as Applications: not those of deleted accounts.
+        prisma.loan.count({ where: { status: { in: [...RUNNING_LOANS] }, user: LIVE_USER } }),
+        prisma.loan.count({ where: { status: 'defaulted', user: LIVE_USER } }),
+        prisma.loan.count({ where: { status: 'approved', user: LIVE_USER } }),
+        prisma.loan.count({ where: { status: { in: ['pending', 'under_review'] }, user: LIVE_USER } }),
         prisma.order.count(),
         prisma.loan.groupBy({
           by: ['status'],
+          where: { user: LIVE_USER },
           _count: { status: true },
         }),
         prisma.user.findMany({
-          where: { NOT: { email: { endsWith: '@deleted.invalid' } } },
+          where: LIVE_USER,
           select: { id: true, firstName: true, lastName: true, email: true, createdAt: true },
           orderBy: { createdAt: 'desc' },
           take: 10,
@@ -38,40 +47,33 @@ export const GET = withRoles(
 
       // Calculate revenue from successful transactions
       // (Withdrawals and refunds paid out to customers are payment records too: not money in.)
-      const isPayout = (m: unknown) => (m as { kind?: string } | null)?.kind === 'payout';
-      const received = await prisma.paymentTransaction.findMany({ where: { status: 'success' }, select: { amount: true, metadata: true } });
-      const totalRevenue = received.filter((t) => !isPayout(t.metadata)).reduce((s, t) => s + Number(t.amount), 0);
+      const received = await prisma.paymentTransaction.findMany({ where: { status: 'success' }, select: { amount: true, metadata: true, provider: true } });
+      const totalRevenue = received.filter(isMoneyIn).reduce((s, t) => s + Number(t.amount), 0);
 
-      // Default rate
-      const totalLoans = await prisma.loan.count({ where: { status: { not: 'pending' } } });
-      const defaulted = await prisma.loan.count({ where: { status: 'defaulted' } });
-      const defaultRate = totalLoans > 0 ? (defaulted / totalLoans) * 100 : 0;
+      // Default rate: of the bikes handed over on a plan, how many are in default now.
+      const [plansStarted, plansDefaulted] = await Promise.all([
+        prisma.loan.count({ where: { disbursedAt: { not: null }, status: { in: ['active', 'completed', 'defaulted'] } } }),
+        prisma.loan.count({ where: { disbursedAt: { not: null }, status: 'defaulted' } }),
+      ]);
+      const defaultRate = plansStarted > 0 ? (plansDefaulted / plansStarted) * 100 : 0;
 
       // Last 6 months: money received and new applications per month.
-      const since = new Date();
-      since.setDate(1);
-      since.setHours(0, 0, 0, 0);
-      since.setMonth(since.getMonth() - 5);
+      const { since, months } = lastMonths(6);
       const [paidTx, newLoans, orderBikes, loanBikes, bikesInStock, bikeModels] = await Promise.all([
-        prisma.paymentTransaction.findMany({ where: { status: 'success', createdAt: { gte: since } }, select: { amount: true, createdAt: true, metadata: true } }).then((r) => r.filter((t) => !isPayout(t.metadata))),
-        prisma.loan.findMany({ where: { createdAt: { gte: since } }, select: { createdAt: true } }),
-        // Top bikes: paid orders plus approved / running plans.
-        prisma.order.groupBy({ by: ['bikeId'], where: { status: { notIn: ['pending', 'cancelled'] } }, _count: { bikeId: true } }),
-        prisma.loan.groupBy({ by: ['bikeId'], where: { status: { in: ['approved', 'active', 'completed'] } }, _count: { bikeId: true } }),
+        prisma.paymentTransaction.findMany({ where: { status: 'success', createdAt: { gte: since } }, select: { amount: true, createdAt: true, metadata: true, provider: true } }).then((r) => r.filter(isMoneyIn)),
+        prisma.loan.findMany({ where: { createdAt: { gte: since }, user: LIVE_USER }, select: { createdAt: true } }),
+        // Top bikes: every bike on a paid order, plus approved, running and finished plans (in default too: the bike went out).
+        prisma.order.groupBy({ by: ['bikeId'], where: { status: { notIn: ['pending', 'cancelled'] }, loanId: null }, _sum: { quantity: true } }),
+        prisma.loan.groupBy({ by: ['bikeId'], where: { status: { in: ['approved', 'active', 'completed', 'defaulted'] } }, _count: { bikeId: true } }),
         prisma.bike.aggregate({ _sum: { stockQuantity: true } }).then((r) => Number(r._sum.stockQuantity ?? 0)).catch(() => 0),
         prisma.bike.count().catch(() => 0),
       ]);
-      const monthKey = (d: Date) => `${d.getFullYear()}-${d.getMonth()}`;
-      const monthlyRevenue = Array.from({ length: 6 }, (_, i) => {
-        const d = new Date(since);
-        d.setMonth(since.getMonth() + i);
-        return { key: monthKey(d), month: d.toLocaleString('en-NG', { month: 'short' }), revenue: 0, loans: 0 };
-      });
-      for (const t of paidTx) { const m = monthlyRevenue.find((x) => x.key === monthKey(t.createdAt)); if (m) m.revenue += Number(t.amount); }
-      for (const l of newLoans) { const m = monthlyRevenue.find((x) => x.key === monthKey(l.createdAt)); if (m) m.loans += 1; }
+      const monthlyRevenue = months.map((m) => ({ ...m, revenue: 0, loans: 0 }));
+      for (const t of paidTx) { const m = monthlyRevenue.find((x) => x.key === lagosMonth(t.createdAt)); if (m) m.revenue += Number(t.amount); }
+      for (const l of newLoans) { const m = monthlyRevenue.find((x) => x.key === lagosMonth(l.createdAt)); if (m) m.loans += 1; }
 
       const sales = new Map<string, number>();
-      for (const o of orderBikes) if (o.bikeId) sales.set(o.bikeId, (sales.get(o.bikeId) ?? 0) + o._count.bikeId);
+      for (const o of orderBikes) if (o.bikeId) sales.set(o.bikeId, (sales.get(o.bikeId) ?? 0) + (o._sum.quantity ?? 0));
       for (const l of loanBikes) if (l.bikeId) sales.set(l.bikeId, (sales.get(l.bikeId) ?? 0) + l._count.bikeId);
       const topIds = [...sales.entries()].sort((a, b) => b[1] - a[1]).slice(0, 5);
       const names = await prisma.bike.findMany({ where: { id: { in: topIds.map(([id]) => id) } }, select: { id: true, name: true } });
@@ -79,34 +81,37 @@ export const GET = withRoles(
 
       // ---- Key metrics: all worked out from the records, nothing typed in ----
       const DECIDED_OK = ['approved', 'active', 'completed', 'defaulted'] as const;
-      const now = new Date();
-      const [granted, rejectedCount, riskAgg, dueReps, savingsRows, lockedAgg, savers] = await Promise.all([
+      const [granted, rejectedCount, monoChecks, dueReps, savingsRows, walletSavers, goals] = await Promise.all([
         prisma.loan.aggregate({ where: { status: { in: [...DECIDED_OK] } }, _avg: { loanAmount: true, tenure: true }, _count: { _all: true } }),
-        prisma.loan.count({ where: { status: 'rejected' } }),
-        prisma.loan.aggregate({ where: { riskScore: { not: null } }, _avg: { riskScore: true }, _count: { riskScore: true } }),
+        prisma.loan.count({ where: { status: 'rejected', user: LIVE_USER } }),
+        // Mono's affordability answers, for the risk score. Checks that failed to run have no answer.
+        prisma.creditCheck.findMany({ where: { status: 'completed', canAfford: { not: null }, loan: { user: LIVE_USER } }, select: { loanId: true, canAfford: true } }),
+        // Only plans whose bike was picked up: nothing is due before that.
         // Payments that were due by now (or already paid): were they paid on or before the due date?
-        prisma.repayment.findMany({ where: { OR: [{ status: 'paid' }, { dueDate: { lt: now } }] }, select: { status: true, dueDate: true, paidDate: true } }),
+        prisma.repayment.findMany({ where: { loanRelation: { disbursedAt: { not: null } }, OR: [{ status: 'paid' }, { dueDate: { lt: startOfLagosToday() } }] }, select: { status: true, dueDate: true, paidDate: true } }),
         // Optional savings plans chosen on applications (saved with the application).
         prisma.systemConfig.findMany({ where: { key: { startsWith: 'loan_savings_plan:' } }, select: { key: true, value: true } }),
-        prisma.wallet.aggregate({ _sum: { lockedSaving: true } }),
-        prisma.wallet.count({ where: { lockedSaving: { gt: 0 } } }),
+        // Savings held: locked with a bike plan, and customers' own savings plans.
+        prisma.wallet.findMany({ where: { lockedSaving: { gt: 0 } }, select: { userId: true, lockedSaving: true } }),
+        prisma.savingsGoal.findMany({ where: { status: { in: ['active', 'stopped'] }, savedAmount: { gt: 0 } }, select: { userId: true, savedAmount: true } }),
       ]);
-      const allApplications = await prisma.loan.count();
+      const allApplications = await prisma.loan.count({ where: { user: LIVE_USER } });
       const decided = granted._count._all + rejectedCount;
       const paidOnTime = dueReps.filter((r) => r.status === 'paid' && r.paidDate && r.paidDate <= new Date(r.dueDate.getTime() + 86_400_000)).length;
 
-      // Savings plans on applications that are still open or running (not rejected / cancelled).
+      // Savings plans on applications; the monthly figure only counts those still open or running.
       const planLoanIds = savingsRows.map((r) => r.key.slice('loan_savings_plan:'.length));
       const liveLoans = planLoanIds.length
-        ? await prisma.loan.findMany({ where: { id: { in: planLoanIds }, status: { in: ['pending', 'under_review', 'approved', 'active'] } }, select: { id: true } })
+        ? await prisma.loan.findMany({ where: { id: { in: planLoanIds }, user: LIVE_USER }, select: { id: true, status: true } })
         : [];
-      const live = new Set(liveLoans.map((l) => l.id));
+      const known = new Set(liveLoans.map((l) => l.id));
+      const live = new Set(liveLoans.filter((l) => !['rejected', 'completed'].includes(l.status)).map((l) => l.id));
       let plannedMonthly = 0;
       const byType: Record<string, number> = {};
       for (const r of savingsRows) {
         try {
           const q = JSON.parse(r.value) as { type?: string; monthlyContribution?: number };
-          if (!q.type || q.type === 'none') continue;
+          if (!q.type || q.type === 'none' || !known.has(r.key.slice('loan_savings_plan:'.length))) continue;
           byType[q.type] = (byType[q.type] ?? 0) + 1;
           if (live.has(r.key.slice('loan_savings_plan:'.length))) plannedMonthly += Number(q.monthlyContribution) || 0;
         } catch { /* unreadable entry: skipped */ }
@@ -120,15 +125,16 @@ export const GET = withRoles(
         decidedApplications: decided,
         onTimePaymentPercent: dueReps.length ? Math.round((paidOnTime / dueReps.length) * 1000) / 10 : null,
         paymentsDue: dueReps.length,
-        averageRiskScore: riskAgg._count.riskScore ? Math.round(Number(riskAgg._avg.riskScore ?? 0)) : null,
+        // Shown to staff as the risk score: the share of applications Mono checked that passed.
+        riskScore: monoPassRate(monoChecks),
         savings: {
           applicationsWithPlan: withSavings,
           applications: allApplications,
           percentOfApplications: allApplications ? Math.round((withSavings / allApplications) * 1000) / 10 : null,
           byType,
           plannedMonthly,
-          lockedTotal: Number(lockedAgg._sum.lockedSaving ?? 0),
-          customersSaving: savers,
+          lockedTotal: [...walletSavers.map((w) => Number(w.lockedSaving)), ...goals.map((g) => Number(g.savedAmount))].reduce((a, b) => a + b, 0),
+          customersSaving: new Set([...walletSavers, ...goals].map((x) => x.userId)).size,
         },
       };
 
@@ -137,7 +143,12 @@ export const GET = withRoles(
         data: {
           metrics,
           totalUsers,
+          staffUsers,
           activeLoans,
+          loansInDefault,
+          awaitingPickup,
+          plansStarted,
+          plansDefaulted,
           pendingApplications,
           totalOrders,
           totalRevenue,

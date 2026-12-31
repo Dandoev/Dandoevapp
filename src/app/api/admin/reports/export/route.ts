@@ -3,6 +3,7 @@ import { withRoles, type ApiContext } from '@/lib/api-handler';
 import prisma from '@/lib/prisma';
 import logger from '@/lib/logger';
 import { generateCSV } from '@/lib/reporting';
+import { customerStatusNow, LIVE_USER, stillOwed } from '@/lib/admin-figures';
 
 /**
  * GET /api/admin/reports/export — Export CSV reports
@@ -21,6 +22,8 @@ export const GET = withRoles(
       switch (type) {
         case 'loans':
           const loans = await prisma.loan.findMany({
+            where: { user: LIVE_USER },
+            orderBy: { createdAt: 'desc' },
             include: { user: { select: { firstName: true, lastName: true, email: true } } },
           });
           data = loans.map(l => ({
@@ -36,16 +39,22 @@ export const GET = withRoles(
 
         case 'users':
           const users = await prisma.user.findMany({
-            select: { id: true, firstName: true, lastName: true, email: true, phone: true, customerStatus: true, kycStatus: true, createdAt: true },
+            where: { ...LIVE_USER, role: 'customer' },
+            orderBy: { createdAt: 'desc' },
+            select: { loans: { where: { status: { in: ['active', 'defaulted'] } }, select: { status: true } }, id: true, firstName: true, lastName: true, email: true, phone: true, customerStatus: true, kycStatus: true, createdAt: true },
           });
-          data = users.map(u => ({
+          data = users.map(({ loans: running, ...u }) => ({
             ...u,
+            customerStatus: customerStatusNow(u.customerStatus, running),
             createdAt: u.createdAt.toISOString(),
           }));
           break;
 
         case 'repayments':
           const repayments = await prisma.repayment.findMany({
+            // Plans whose bike was picked up: a rejected plan's old schedule was never due.
+            where: { loanRelation: { disbursedAt: { not: null } } },
+            orderBy: [{ loanId: 'asc' }, { installmentNumber: 'asc' }],
             include: { loanRelation: { include: { user: true } } },
           });
           data = repayments.map(r => ({
@@ -53,7 +62,9 @@ export const GET = withRoles(
             userName: `${r.loanRelation.user.firstName} ${r.loanRelation.user.lastName}`,
             loanId: r.loanId,
             amount: Number(r.amount),
+            lateFee: Number(r.lateFee),
             amountPaid: Number(r.amountPaid),
+            stillOwed: stillOwed(r),
             status: r.status,
             dueDate: r.dueDate.toISOString(),
           }));

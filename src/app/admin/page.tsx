@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useEffect, Fragment } from 'react';
+import { useState, useEffect, useRef, Fragment } from 'react';
 import type { ReactNode } from 'react';
 import Link from 'next/link';
 import { formatNaira, formatDate, capitalize, getStatusColor, timeAgo } from '@/lib/utils';
@@ -83,9 +83,11 @@ const APP_FILTERS = [
     { label: 'Waiting', statuses: ['pending', 'under_review'] },
     // Waiting, and the customer accepted a plan staff offered: ready to approve.
     { label: 'Offer accepted', statuses: ['pending', 'under_review'], accepted: true },
-    { label: 'Approved', statuses: ['approved', 'active'] },
+    { label: 'Approved & running', statuses: ['approved', 'active'] },
+    // Still running: the customer has the bike and owes payments.
+    { label: 'In default', statuses: ['defaulted'] },
     { label: 'Rejected', statuses: ['rejected'] },
-    { label: 'Closed', statuses: ['completed', 'defaulted'] },
+    { label: 'Completed', statuses: ['completed'] },
 ] as const satisfies readonly { label: string; statuses: readonly string[] | null; accepted?: boolean }[];
 
 /** How long since a month, in plain words: "2 years 3 months", "5 months", "under a month". */
@@ -139,7 +141,6 @@ export default function AdminDashboard() {
         const byStatus = f?.statuses ? loans.filter(l => (f.statuses as readonly string[]).includes(l.status)) : loans;
         return f && 'accepted' in f && f.accepted ? byStatus.filter(l => !!l.offerAccepted) : byStatus;
     })();
-    const [orders, setOrders] = useState<any[]>([]);
     const [bikes, setBikes] = useState<any[]>([]);
     const [loadingBikes, setLoadingBikes] = useState(false);
 
@@ -148,7 +149,7 @@ export default function AdminDashboard() {
     const [selectedBike, setSelectedBike] = useState<any | null>(null);
 
     // Live Data Extensions (Phase 4)
-    const [delinquentData, setDelinquentData] = useState<{ totalAtRisk: number; repayments: any[] }>({ totalAtRisk: 0, repayments: [] });
+    const [delinquentData, setDelinquentData] = useState<{ totalAtRisk: number; repayments: any[]; remindersSent?: number; inDefault?: number; legalCases?: number }>({ totalAtRisk: 0, repayments: [] });
     const [systemConfig, setSystemConfig] = useState<Record<string, string>>({});
     const [configLoading, setConfigLoading] = useState(false);
 
@@ -179,6 +180,11 @@ export default function AdminDashboard() {
                 setAdminStats(d.data);
             }
         } catch (e) {} finally { setStatsLoading(false); }
+    };
+
+    const fetchLoans = async () => {
+        const l = await fetch('/api/loans?scope=all').then(r => r.json()).catch(() => null);
+        if (Array.isArray(l?.data)) setLoans(l.data);
     };
 
     const fetchUserList = async () => {
@@ -622,6 +628,7 @@ export default function AdminDashboard() {
                 const lRes = await fetch('/api/loans?scope=all');
                 const lData = await lRes.json();
                 setLoans(Array.isArray(lData.data) ? lData.data : []);
+                fetchAdminStats();
             } else {
                 const err = await res.json();
                 alert(`Error: ${err.error || 'Failed to process action'}`);
@@ -632,13 +639,7 @@ export default function AdminDashboard() {
     };
 
     useEffect(() => {
-        Promise.all([
-            fetch('/api/loans?scope=all').then(r => r.json()),
-            fetch('/api/orders?scope=all').then(r => r.json())
-        ]).then(([l, o]) => {
-            setLoans(Array.isArray(l?.data) ? l.data : []);
-            setOrders(Array.isArray(o?.data) ? o.data : []);
-        }).catch(e => console.error(e));
+        fetchLoans();
 
         fetchBikes();
         fetchDelinquent();
@@ -655,9 +656,17 @@ export default function AdminDashboard() {
         fetchAuditLogs();
     }, []);
 
-    const totalRev = orders.reduce((acc: number, o: any) => acc + (o.totalAmount || 0), 0) + loans.reduce((acc: number, l: any) => acc + (l.totalAmount || 0), 0);
-    const pendingApps = loans.filter(l => l.status === 'under_review' || l.status === 'pending').length;
-    const activeLoansCount = loans.filter(l => l.status === 'active' || l.status === 'approved').length;
+    // Figures again each time a section is opened, so they follow what was just approved or paid.
+    const firstOpen = useRef(true);
+    useEffect(() => {
+        if (firstOpen.current) { firstOpen.current = false; return; }
+        if (activeTab === 'overview' || activeTab === 'reports') fetchAdminStats();
+        if (activeTab === 'overview') fetchAuditLogs();
+        if (activeTab === 'applications') { fetchLoans(); fetchAdminStats(); }
+        if (activeTab === 'defaults') fetchDelinquent();
+        if (activeTab === 'users') fetchUserList();
+        if (activeTab === 'bikes') fetchBikes();
+    }, [activeTab]);
 
     // Real figures only (from /api/admin/stats): nothing is filled in with sample data.
     const stats = {
@@ -669,6 +678,11 @@ export default function AdminDashboard() {
         pendingApplications: adminStats?.pendingApplications || 0,
         activeLoans: adminStats?.activeLoans || 0,
         totalUsers: adminStats?.totalUsers || 0,
+        staffUsers: adminStats?.staffUsers || 0,
+        loansInDefault: adminStats?.loansInDefault || 0,
+        awaitingPickup: adminStats?.awaitingPickup || 0,
+        plansStarted: adminStats?.plansStarted || 0,
+        plansDefaulted: adminStats?.plansDefaulted || 0,
         defaultRate: adminStats?.defaultRate || 0,
         loansByStatus: adminStats?.loansByStatus || [],
         recentUsers: adminStats?.recentUsers || [],
@@ -837,10 +851,10 @@ export default function AdminDashboard() {
                         {/* Stats Cards */}
                         <div className="grid grid-4" style={{ gap: 'var(--space-4)', marginBottom: '2rem' }}>
                             {[
-                                { icon: <Users size={22} />, label: 'Total Users', value: stats.totalUsers.toLocaleString(), note: `${stats.bikesInStock} ${stats.bikesInStock === 1 ? 'unit' : 'units'} across ${stats.bikeModels} ${stats.bikeModels === 1 ? 'model' : 'models'}`, bg: '#F0EBFF' },
-                                { icon: <ClipboardList size={22} />, label: 'Active Loans', value: stats.activeLoans.toString(), note: `${stats.pendingApplications} application${stats.pendingApplications === 1 ? '' : 's'} waiting`, bg: 'var(--info-bg)' },
-                                { icon: <Wallet size={22} />, label: 'Total Revenue', value: formatNaira(stats.totalRevenue), note: staff && allowed(staff, 'money') ? 'Payments received · see the breakdown →' : 'Payments received', bg: 'var(--success-bg)', go: 'money' as Tab },
-                                { icon: <AlertTriangle size={22} />, label: 'Default Rate', value: `${stats.defaultRate}%`, note: 'Of decided plans', bg: 'var(--danger-bg)' },
+                                { icon: <Users size={22} />, label: 'Total Users', value: adminStats ? stats.totalUsers.toLocaleString() : '…', note: `${stats.totalUsers - stats.staffUsers} customers, ${stats.staffUsers} staff · ${stats.bikesInStock} ${stats.bikesInStock === 1 ? 'bike' : 'bikes'} in stock`, bg: '#F0EBFF' },
+                                { icon: <ClipboardList size={22} />, label: 'Active Loans', value: adminStats ? stats.activeLoans.toString() : '…', note: `${stats.loansInDefault ? `${stats.loansInDefault} in default · ` : ''}${stats.awaitingPickup ? `${stats.awaitingPickup} waiting for pickup · ` : ''}${stats.pendingApplications} application${stats.pendingApplications === 1 ? '' : 's'} waiting`, bg: 'var(--info-bg)' },
+                                { icon: <Wallet size={22} />, label: 'Total Revenue', value: adminStats ? formatNaira(stats.totalRevenue) : '…', note: staff && allowed(staff, 'money') ? 'Payments received · see the breakdown →' : 'Payments received', bg: 'var(--success-bg)', go: 'money' as Tab },
+                                { icon: <AlertTriangle size={22} />, label: 'Default Rate', value: adminStats ? `${stats.defaultRate}%` : '…', note: `${stats.plansDefaulted} of ${stats.plansStarted} plans with a bike`, bg: 'var(--danger-bg)' },
                             ].map((s: { icon: ReactNode; label: string; value: string; note: string; bg: string; go?: Tab }) => {
                                 const open = s.go && staff && allowed(staff, s.go) ? () => setActiveTab(s.go!) : undefined;
                                 return (
@@ -888,11 +902,11 @@ export default function AdminDashboard() {
                                     {stats.loansByStatus.map((l: any) => {
                                         const total = stats.loansByStatus.reduce((a: number, b: any) => a + b.count, 0);
                                         const pct = (l.count / total) * 100;
-                                        const color = l.status === 'Active' ? 'var(--success)' : l.status === 'Pending' ? 'var(--warning)' : l.status === 'Completed' ? 'var(--info)' : l.status === 'Defaulted' ? 'var(--danger)' : 'var(--gray-400)';
+                                        const color = l.status === 'active' || l.status === 'approved' ? 'var(--success)' : l.status === 'pending' || l.status === 'under_review' ? 'var(--warning)' : l.status === 'completed' ? 'var(--info)' : l.status === 'defaulted' ? 'var(--danger)' : 'var(--gray-400)';
                                         return (
                                             <div key={l.status}>
                                                 <div className="flex justify-between" style={{ fontSize: 'var(--text-sm)', marginBottom: '0.25rem' }}>
-                                                    <span>{l.status}</span>
+                                                    <span>{l.status === 'defaulted' ? 'In default' : capitalize(l.status)}</span>
                                                     <span style={{ fontWeight: 600 }}>{l.count}</span>
                                                 </div>
                                                 <div style={{ height: '6px', background: 'var(--gray-200)', borderRadius: 'var(--radius-full)' }}>
@@ -999,7 +1013,8 @@ export default function AdminDashboard() {
                             setDetailsLoanId(null);
                             fetchUserList();
                             const l = await fetch('/api/loans?scope=all').then(r => r.json()).catch(() => null);
-                            setLoans(Array.isArray(l?.data) ? l.data : []);
+                            if (Array.isArray(l?.data)) setLoans(l.data);
+                            fetchAdminStats();
                         }} />
                 )}
                 {approveLoanId && (
@@ -1009,7 +1024,8 @@ export default function AdminDashboard() {
                         onApproved={async () => {
                             setApproveLoanId(null);
                             const l = await fetch('/api/loans?scope=all').then(r => r.json()).catch(() => null);
-                            setLoans(Array.isArray(l?.data) ? l.data : []);
+                            if (Array.isArray(l?.data)) setLoans(l.data);
+                            fetchAdminStats();
                         }}
                     />
                 )}
@@ -1304,10 +1320,10 @@ export default function AdminDashboard() {
                     <div className="animate-fade-in">
                         <div className="grid grid-4" style={{ gap: 'var(--space-4)', marginBottom: '2rem' }}>
                             {[
-                                { icon: <AlertTriangle size={18} />, label: 'Overdue Total', value: delinquentData.repayments.length.toString(), bg: 'var(--warning-bg)' },
-                                { icon: <Wallet size={18} />, label: 'Value At Risk', value: formatNaira(delinquentData.totalAtRisk), bg: 'var(--danger-bg)' },
-                                { icon: <Mail size={18} />, label: 'Reminders Sent', value: '28', bg: 'var(--info-bg)' },
-                                { icon: <Scale size={18} />, label: 'Legal Cases', value: '1', bg: '#F0EBFF' },
+                                { icon: <AlertTriangle size={18} />, label: 'Late Payments', value: delinquentData.repayments.length.toString(), bg: 'var(--warning-bg)' },
+                                { icon: <Wallet size={18} />, label: 'Amount Late', value: formatNaira(delinquentData.totalAtRisk), bg: 'var(--danger-bg)' },
+                                { icon: <Mail size={18} />, label: 'Reminders Sent (30 days)', value: String(delinquentData.remindersSent ?? '…'), bg: 'var(--info-bg)' },
+                                { icon: <Scale size={18} />, label: `Plans in Default${delinquentData.legalCases ? ` · ${delinquentData.legalCases} legal` : ''}`, value: String(delinquentData.inDefault ?? '…'), bg: '#F0EBFF' },
                             ].map(s => (
                                 <div key={s.label} className="stat-card">
                                     <div className="stat-icon" style={{ background: s.bg }}>{s.icon}</div>
@@ -1328,8 +1344,8 @@ export default function AdminDashboard() {
                                             <tr key={r.repaymentId}>
                                                 <td style={{ fontWeight: 600 }}><div className="flex items-center" style={{ gap: 8 }}><UserAvatar userId={r.userId ?? r.user?.id} name={`${r.user.firstName} ${r.user.lastName}`} size={32} />{r.user.firstName} {r.user.lastName}</div></td>
                                                 <td>{r.bike.name}</td>
-                                                <td style={{ fontWeight: 700, color: 'var(--danger)' }}>{formatNaira(r.amount - r.amountPaid)}</td>
-                                                <td><span className="badge badge-warning">{r.daysOverdue} days</span></td>
+                                                <td style={{ fontWeight: 700, color: 'var(--danger)' }}>{formatNaira(r.owed)}</td>
+                                                <td><span className="badge badge-warning">{r.daysOverdue} {r.daysOverdue === 1 ? 'day' : 'days'}</span></td>
                                                 <td>
                                                     <div className="flex gap-2">
                                                         <button 
@@ -1430,7 +1446,7 @@ export default function AdminDashboard() {
                                             { label: 'Average Tenure', value: m?.averageTenureMonths != null ? `${m.averageTenureMonths} months` : dash, icon: <Calendar size={16} /> },
                                             { label: 'Approval Rate', value: m?.approvalRatePercent != null ? `${m.approvalRatePercent}%` : dash, hint: m ? `Of ${m.decidedApplications} decided applications` : undefined, icon: <CheckCircle size={16} /> },
                                             { label: 'On-Time Payment Rate', value: m?.onTimePaymentPercent != null ? `${m.onTimePaymentPercent}%` : dash, hint: m ? `Of ${m.paymentsDue} payments due so far` : undefined, icon: <Clock size={16} /> },
-                                            { label: 'Average Risk Score', value: m?.averageRiskScore != null ? `${m.averageRiskScore}/100` : dash, icon: <BarChart2 size={16} /> },
+                                            { label: 'Average Risk Score', value: m?.riskScore?.percent != null ? `${m.riskScore.percent}%` : dash, hint: m?.riskScore?.checked ? `${m.riskScore.passed} of ${m.riskScore.checked} applications passed Mono's check. Higher is safer.` : 'No Mono checks finished yet', icon: <BarChart2 size={16} /> },
                                             { label: 'Optional Savings Plans', value: m?.savings ? `${m.savings.applicationsWithPlan} of ${m.savings.applications}${m.savings.percentOfApplications != null ? ` (${m.savings.percentOfApplications}%)` : ''}` : dash, hint: types ? `Applications that chose one: ${types}` : 'Applications that chose a savings plan', icon: <PiggyBank size={16} /> },
                                             { label: 'Planned Savings / Month', value: m?.savings ? formatNaira(m.savings.plannedMonthly) : dash, hint: 'On open and running plans', icon: <PiggyBank size={16} /> },
                                             { label: 'Savings Held (locked)', value: m?.savings ? formatNaira(m.savings.lockedTotal) : dash, hint: m?.savings ? `${m.savings.customersSaving} customers saving` : undefined, icon: <Lock size={16} /> },
@@ -1453,7 +1469,7 @@ export default function AdminDashboard() {
                         <div className="card card-elevated" style={{ padding: 'var(--space-6)', borderRadius: 'var(--radius-2xl)' }}>
                             <h3 style={{ fontWeight: 700, marginBottom: '1rem' }}>Export Reports</h3>
                             <div className="flex gap-3 flex-wrap">
-                                <button onClick={() => window.open('/api/admin/reports/export?type=loans')} className="btn btn-outline btn-sm flex items-center justify-center gap-1"><BarChart2 size={14} /> Active Loans (CSV)</button>
+                                <button onClick={() => window.open('/api/admin/reports/export?type=loans')} className="btn btn-outline btn-sm flex items-center justify-center gap-1"><BarChart2 size={14} /> Loans (CSV)</button>
                                 <button onClick={() => window.open('/api/admin/reports/export?type=repayments')} className="btn btn-outline btn-sm flex items-center justify-center gap-1"><TrendingUp size={14} /> Repayments (CSV)</button>
                                 <button onClick={() => window.open('/api/admin/reports/export?type=users')} className="btn btn-outline btn-sm flex items-center justify-center gap-1"><Users size={14} /> Customer Data (CSV)</button>
                             </div>
@@ -2012,7 +2028,7 @@ export default function AdminDashboard() {
                     <div className="animate-fade-in">
                         <div className="flex justify-between items-center" style={{ marginBottom: '1rem', gap: '1rem', flexWrap: 'wrap' }}>
                             <div className="flex gap-4" style={{ flexWrap: 'wrap', fontSize: 'var(--text-sm)' }}>
-                                {([['current', 'Up to date'], ['overdue', 'Overdue'], ['defaulted', 'Defaulted']] as const).map(([state, label]) => (
+                                {([['current', 'Up to date'], ['overdue', 'Overdue'], ['defaulted', 'In default'], ['none', 'No plan running']] as const).map(([state, label]) => (
                                     <span key={state} className="flex items-center gap-2">
                                         <span style={{ width: 10, height: 10, borderRadius: '50%', background: PAYMENT_STATE_COLORS[state], display: 'inline-block' }} />
                                         {label} ({fleetPoints.filter(p => p.paymentState === state).length})

@@ -14,6 +14,7 @@ import logger from './logger';
 import { postLedgerEntries } from './ledger';
 import { verifyPaystackTransaction } from './paystack';
 import { walletPosition } from './wallet-owed';
+import { isMoneyIn } from './admin-figures';
 
 export type Payer = { name: string | null; bank: string | null; account: string | null; narration: string | null; method: string };
 
@@ -21,6 +22,7 @@ export const PURPOSE_LABEL = {
   wallet_topup: 'Wallet top-up',
   instalment: 'BNPL instalment',
   order: 'Bike purchase (outright / order)',
+  savings: 'Savings plan payment',
   other: 'Other payment',
 } as const;
 export type Purpose = keyof typeof PURPOSE_LABEL;
@@ -94,6 +96,7 @@ function purposeOf(t: { repaymentId: string | null; orderId: string | null; meta
   const m = (t.metadata ?? {}) as Meta;
   if (m.purpose === 'wallet_topup') return 'wallet_topup';
   if (t.repaymentId || m.purpose === 'loan_repayment') return 'instalment';
+  if (m.purpose === 'savings_contribution') return 'savings';
   if (t.orderId || (Array.isArray(m.orderIds) && m.orderIds.length)) return 'order';
   return 'other';
 }
@@ -176,9 +179,9 @@ export async function moneyOverview(from?: string | null, to?: string | null) {
       user: { select: { firstName: true, lastName: true, email: true, phone: true } },
     },
   });
-  // Money in: successful payments that aren't payouts. Money out: payouts that went (or are going) out.
+  // Money in: successful payments that aren't payouts (or paid from a wallet, already counted when it was topped up). Money out: payouts that went (or are going) out.
   const isPayout = (t: { metadata: unknown }) => ((t.metadata ?? {}) as Meta).kind === 'payout';
-  const received = tx.filter((t) => t.status === 'success' && !isPayout(t));
+  const received = tx.filter((t) => t.status === 'success' && isMoneyIn(t));
   const payouts = tx.filter((t) => isPayout(t));
   const extra = await enrich(received);
 
@@ -212,6 +215,8 @@ export async function moneyOverview(from?: string | null, to?: string | null) {
     select: { userId: true, mainBalance: true, lockedSaving: true, user: { select: { firstName: true, lastName: true, email: true, phone: true } } },
     orderBy: { mainBalance: 'desc' },
   });
+  // Customers' own savings plans keep their money apart from the wallet.
+  const savingsPlans = await prisma.savingsGoal.aggregate({ where: { status: { in: ['active', 'stopped'] } }, _sum: { savedAmount: true } });
   // Paid from wallets towards instalments (in the period).
   const fromWallets = await prisma.ledgerEntry.aggregate({ where: { account: 'platform_revenue:loan_repayment', ...(createdAt ? { createdAt } : {}) }, _sum: { credit: true } });
 
@@ -232,7 +237,7 @@ export async function moneyOverview(from?: string | null, to?: string | null) {
       received: totalReceived, paystackFees: fees, feesUnknown, paidOut, pendingOut, expenses: totalExpenses,
       net: round2(totalReceived - fees - paidOut - totalExpenses),
       givenToCustomers: round2(Number(given._sum.debit ?? 0)),
-      walletMain, walletLocked, paidFromWallets: round2(Number(fromWallets._sum.credit ?? 0)),
+      walletMain, walletLocked, savingsPlans: round2(Number(savingsPlans._sum.savedAmount ?? 0)), paidFromWallets: round2(Number(fromWallets._sum.credit ?? 0)),
       bikeMoney: round2(byPurpose.filter((p) => p.purpose === 'instalment' || p.purpose === 'order').reduce((s, p) => s + p.amount, 0)),
     },
     byPurpose,

@@ -1,6 +1,7 @@
 // Admin records (Payments & Records): BNPL payments statement, outright purchases, BNPL plans.
 import { formatInvoiceNumber } from './invoices';
 import prisma from './prisma';
+import { stillOwed } from './admin-figures';
 
 export type Kind = 'bnpl_payments' | 'outright' | 'bnpl';
 export type Col = { key: string; label: string; money?: boolean };
@@ -128,16 +129,18 @@ export async function rowsFor(kind: Kind, p: URLSearchParams): Promise<{ rows: R
     select: {
       id: true, approvedAt: true, createdAt: true, tenure: true, monthlyRepayment: true, totalRepayable: true, chassisNumber: true, status: true,
       bike: { select: { name: true } }, user: { select: { firstName: true, lastName: true, phone: true } },
-      invoice: { select: { number: true } }, repayments: { select: { amountPaid: true } },
+      invoice: { select: { number: true } }, repayments: { select: { amount: true, amountPaid: true, lateFee: true } },
     },
   });
   const rows = loans.map((l): Row => {
     const paid = l.repayments.reduce((s, r) => s + Number(r.amountPaid), 0);
     const total = Number(l.totalRepayable ?? 0);
+    // From the schedule, late fees included: what they paid may include fees that aren't in the total.
+    const balance = l.repayments.length ? l.repayments.reduce((s, r) => s + stillOwed(r), 0) : total - paid;
     return {
       approvedOn: day(l.approvedAt ?? l.createdAt), plan: ref(l.id), invoice: l.invoice ? formatInvoiceNumber(l.invoice.number) : null,
       rider: name(l.user), phone: l.user.phone, bike: l.bike?.name ?? null, chassis: l.chassisNumber, tenure: l.tenure,
-      instalment: Number(l.monthlyRepayment ?? 0), total, paid, balance: Math.max(0, Math.round((total - paid) * 100) / 100), status: l.status,
+      instalment: Number(l.monthlyRepayment ?? 0), total, paid, balance: Math.max(0, Math.round(balance * 100) / 100), status: l.status,
     };
   }).filter(match);
   return {

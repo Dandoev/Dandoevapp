@@ -11,7 +11,7 @@ type Payer = { name: string | null; bank: string | null; account: string | null;
 type Data = {
     totals: {
         received: number; paystackFees: number; feesUnknown: number; paidOut: number; pendingOut: number; expenses: number; net: number;
-        walletMain: number; walletLocked: number; paidFromWallets: number; givenToCustomers?: number; bikeMoney: number;
+        walletMain: number; walletLocked: number; savingsPlans?: number; paidFromWallets: number; givenToCustomers?: number; bikeMoney: number;
     };
     byPurpose: { purpose: string; label: string; count: number; amount: number }[];
     payments: { id: string; date: string; customerId: string; customer: string; phone: string | null; purposeLabel: string; amount: number; fee: number | null; payer: Payer; reference: string }[];
@@ -151,6 +151,7 @@ export default function MoneyPanel({ onOpenWallet }: { onOpenWallet: (userId: st
                             </p>
                             {line('In customer wallets now', t.walletMain)}
                             {line('Locked savings now', t.walletLocked, { hint: 'The customer\'s; released when their plan is finished' })}
+                            {line('Own savings plans now', t.savingsPlans ?? 0, { hint: 'The customer\'s; released on the date they chose' })}
                             {line('Given by DandoEv (bonuses, refunds…)', t.givenToCustomers ?? 0, { hint: 'In this period; now part of the wallets above' })}
                             {line('Paid from wallets towards instalments', t.paidFromWallets, { hint: 'In this period' })}
                             {line('Paid for bikes directly (instalments and purchases)', t.bikeMoney, { hint: 'In this period' })}

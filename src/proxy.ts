@@ -121,7 +121,7 @@ export async function proxy(request: NextRequest) {
       "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; " +
       "img-src 'self' data: blob: https:; " +
       "font-src 'self' data: https://fonts.gstatic.com; " +
-      "media-src 'self' blob: mediastream:; " +
+      "media-src 'self' blob: mediastream: https://*.supabase.co; " +
       "frame-src 'self' https://prove.mono.co https://connect.mono.co; " +
       "connect-src 'self' https://api.paystack.co https://api.withmono.com https://maps.googleapis.com https://*.googleapis.com https://*.gstatic.com; " +
       "worker-src 'self' blob:"

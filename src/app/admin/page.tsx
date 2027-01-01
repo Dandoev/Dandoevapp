@@ -692,8 +692,8 @@ export default function AdminDashboard() {
         { id: 'overview', icon: <LayoutDashboard size={18} />, label: 'Dashboard' },
         { id: 'applications', icon: <ClipboardList size={18} />, label: 'Applications' },
         { id: 'compliance', icon: <UserCheck size={18} />, label: 'Compliance' },
-        { id: 'deletions', icon: <UserX size={18} />, label: 'Account Deletions' },
         { id: 'riders', icon: <Bike size={18} />, label: 'Rider Verification' },
+        { id: 'users', icon: <Users size={18} />, label: 'Users' },
         { id: 'fleet', icon: <MapPin size={18} />, label: 'Fleet Map' },
         { id: 'bikes', icon: <Bike size={18} />, label: 'Bikes' },
         { id: 'sales', icon: <ClipboardList size={18} />, label: 'Sales & Receipts' },
@@ -713,12 +713,12 @@ export default function AdminDashboard() {
         { id: 'reconciliation', icon: <Scale size={18} />, label: 'Reconciliation' },
         { id: 'defaults', icon: <AlertTriangle size={18} />, label: 'Defaults' },
         { id: 'reports', icon: <TrendingUp size={18} />, label: 'Reports' },
-        { id: 'users', icon: <Users size={18} />, label: 'Users' },
         { id: 'notifications', icon: <Bell size={18} />, label: 'Notifications' },
         { id: 'activity', icon: <Clock size={18} />, label: 'Audit Logs' },
         { id: 'loan-settings', icon: <Scale size={18} />, label: 'Loan & Charges Settings' },
         { id: 'settings', icon: <Lock size={18} />, label: 'Settings (staff & roles)' },
         { id: 'integrations', icon: <KeyRound size={18} />, label: 'Integrations' },
+        { id: 'deletions', icon: <UserX size={18} />, label: 'Account Deletions' },
     ];
 
     const [sidebarOpen, setSidebarOpen] = useState(false);
@@ -1951,7 +1951,7 @@ export default function AdminDashboard() {
                                             )}
                                         </div>
                                         <p style={{ marginTop: '0.75rem', fontSize: 'var(--text-xs)', color: 'var(--gray-500)' }}>
-                                            Check: name matches the BVN, photo matches the selfie, activity is from the last 30 days, and screenshots don&apos;t look edited. Links expire after 10 minutes — refresh to view again.
+                                            Check: name matches the BVN, photo matches the selfie, activity is from the last 30 days, and screenshots don&apos;t look edited.
                                         </p>
                                     </div>
                                 );

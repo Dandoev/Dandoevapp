@@ -48,7 +48,7 @@ export const GET = withRoles(['super_admin', 'finance_admin', 'compliance_office
   ]);
   // Compulsory savings: part of each payment goes to the customer's locked savings vault.
   const savingsEach = savingsPerRepayment(loan);
-  const link = (stored: string | null | undefined) => viewableUrl(stored).catch(() => null);
+  const link = (stored: string | null | undefined) => viewableUrl(stored, 3600).catch(() => null); // an hour: staff keep an application open while they review it
 
   const u = loan.user;
   return NextResponse.json({

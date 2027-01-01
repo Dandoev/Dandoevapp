@@ -1,6 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { withRoles, getClientIp, type ApiContext } from '@/lib/api-handler';
-import { viewableUrl } from '@/lib/storage';
 import prisma from '@/lib/prisma';
 import logger from '@/lib/logger';
 import type { RiderVerificationStatus } from '@prisma/client';
@@ -10,7 +9,7 @@ const STATUSES: RiderVerificationStatus[] = ['pending', 'needs_info', 'verified'
 
 /**
  * GET /api/admin/rider-verifications?status=pending
- * Rider verifications with short-lived links to the evidence, shown next to the
+ * Rider verifications with links to the evidence (each opens through ./[id]/files), shown next to the
  * customer's BVN name and selfie so staff can compare them. Each view is audit-logged.
  */
 export const GET = withRoles(REVIEWER_ROLES, async (req: NextRequest, ctx: ApiContext) => {
@@ -51,30 +50,29 @@ export const GET = withRoles(REVIEWER_ROLES, async (req: NextRequest, ctx: ApiCo
       },
     });
 
-    const data = await Promise.all(
-      items.map(async (v) => {
-        const { user, profileScreenshotPath, activityScreenshotPath, recordingPath, ...rest } = v;
-        return {
-          ...rest,
-          customer: {
-            id: user.id,
-            name: `${user.firstName} ${user.lastName}`.trim(),
-            email: user.email,
-            phone: user.phone,
-            workType: user.employmentStatus,
-            workAreas: user.workAreas,
-            bvnVerified: user.bvnVerified,
-            bvnName: user.bvnVerifications[0]?.bvnFullName ?? null,
-            selfieUrl: await viewableUrl(user.kycDocuments[0]?.fileUrl),
-          },
-          evidence: {
-            profileScreenshotUrl: await viewableUrl(profileScreenshotPath),
-            activityScreenshotUrl: await viewableUrl(activityScreenshotPath),
-            recordingUrl: await viewableUrl(recordingPath),
-          },
-        };
-      })
-    );
+    const data = items.map((v) => {
+      const fileUrl = (kind: string, stored?: string | null) => (stored ? `/api/admin/rider-verifications/${v.id}/files/${kind}` : null);
+      const { user, profileScreenshotPath, activityScreenshotPath, recordingPath, ...rest } = v;
+      return {
+        ...rest,
+        customer: {
+          id: user.id,
+          name: `${user.firstName} ${user.lastName}`.trim(),
+          email: user.email,
+          phone: user.phone,
+          workType: user.employmentStatus,
+          workAreas: user.workAreas,
+          bvnVerified: user.bvnVerified,
+          bvnName: user.bvnVerifications[0]?.bvnFullName ?? null,
+          selfieUrl: fileUrl('selfie', user.kycDocuments[0]?.fileUrl),
+        },
+        evidence: {
+          profileScreenshotUrl: fileUrl('profile', profileScreenshotPath),
+          activityScreenshotUrl: fileUrl('activity', activityScreenshotPath),
+          recordingUrl: fileUrl('recording', recordingPath),
+        },
+      };
+    });
 
     if (data.length > 0) {
       await prisma.auditLog.create({

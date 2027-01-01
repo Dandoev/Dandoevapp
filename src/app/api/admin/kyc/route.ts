@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { withRoles, type ApiContext } from '@/lib/api-handler';
 import prisma from '@/lib/prisma';
-import { viewableUrl } from '@/lib/storage';
+import { evidenceUrl } from '@/lib/evidence-file';
 import logger from '@/lib/logger';
 import { VerificationStatus } from '@prisma/client';
 
@@ -31,10 +31,8 @@ export const GET = withRoles(
         take: 100,
       });
 
-      // Private documents get short-lived links; older public URLs pass through unchanged.
-      const data = await Promise.all(
-        documents.map(async (d) => ({ ...d, fileUrl: (await viewableUrl(d.fileUrl)) ?? '' }))
-      );
+      // Private documents open through ./[id]/file; older public URLs pass through unchanged.
+      const data = documents.map((d) => ({ ...d, fileUrl: evidenceUrl(d.fileUrl, `/api/admin/kyc/${d.id}/file`) ?? '' }));
 
       return NextResponse.json({ success: true, data });
     } catch (error) {

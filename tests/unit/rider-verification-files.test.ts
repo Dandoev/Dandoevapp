@@ -3,7 +3,7 @@ import { NextRequest } from 'next/server';
 
 const m = vi.hoisted(() => ({ find: vi.fn(), view: vi.fn(), roles: [] as string[] }));
 vi.mock('@/lib/prisma', () => ({ default: { riderVerification: { findUnique: m.find } } }));
-vi.mock('@/lib/storage', () => ({ viewableUrl: m.view }));
+vi.mock('@/lib/storage', () => ({ viewableUrl: m.view, isPrivateFile: (s: string) => s.startsWith('private:') }));
 vi.mock('@/lib/api-handler', () => ({
   withRoles: (roles: string[], h: any) => { m.roles = roles; return (req: any, c: any) => h(req, { params: c.params }); },
 }));

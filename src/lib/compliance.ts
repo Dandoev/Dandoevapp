@@ -5,7 +5,7 @@
 //    newest first, so staff can see what happened and not only what is waiting.
 // ============================================================
 import prisma from './prisma';
-import { viewableUrl } from './storage';
+import { evidenceUrl } from './evidence-file';
 
 const userSelect = { id: true, firstName: true, lastName: true, email: true, phone: true } as const;
 const NOT_DELETED = { NOT: { email: { endsWith: '@deleted.invalid' } } };
@@ -29,11 +29,11 @@ export async function guarantorProofsWaiting() {
   // Decisions go through an application: use a copy that is on one (the newest such).
   const onApplication = rows.filter((r) => r.loanId);
   const pick = (g: (typeof rows)[number]) => onApplication.find((r) => r.addressProofUrl === g.addressProofUrl) ?? g;
-  return Promise.all(onePerDocument(rows).reverse().map(pick).map(async (g) => ({
+  return onePerDocument(rows).reverse().map(pick).map((g) => ({
     id: g.id, loanId: g.loanId, fullName: g.fullName, address: g.address, phone: g.phone, relationship: g.relationship,
     respondedAt: g.respondedAt, userId: g.applicant.id, user: g.applicant,
-    addressProof: await viewableUrl(g.addressProofUrl).catch(() => null),
-  })));
+    addressProof: evidenceUrl(g.addressProofUrl, `/api/admin/compliance/guarantor-proofs/${g.id}/file`),
+  }));
 }
 
 export type HistoryItem = {

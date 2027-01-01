@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { withRoles, type ApiContext } from '@/lib/api-handler';
-import { viewableUrl } from '@/lib/storage';
+import { evidenceUrl } from '@/lib/evidence-file';
 import prisma from '@/lib/prisma';
 import logger from '@/lib/logger';
 import type { SmileIdJobStatus } from '@prisma/client';
@@ -40,19 +40,17 @@ export const GET = withRoles(['super_admin', 'compliance_officer'], async (req: 
       },
     });
 
-    const data = await Promise.all(
-      jobs.map(async ({ user, idPhotoUrl, ...job }) => ({
-        ...job,
-        idPhotoUrl: await viewableUrl(idPhotoUrl),
-        customer: {
-          name: `${user.firstName} ${user.lastName}`.trim(),
-          email: user.email,
-          bvnName: user.bvnVerifications[0]?.bvnFullName ?? null,
-          bvnDob: user.bvnVerifications[0]?.bvnDob ?? null,
-          selfieUrl: await viewableUrl(user.kycDocuments[0]?.fileUrl),
-        },
-      }))
-    );
+    const data = jobs.map(({ user, idPhotoUrl, ...job }) => ({
+      ...job,
+      idPhotoUrl: evidenceUrl(idPhotoUrl, `/api/admin/smile-id-jobs/${job.id}/files/id-photo`),
+      customer: {
+        name: `${user.firstName} ${user.lastName}`.trim(),
+        email: user.email,
+        bvnName: user.bvnVerifications[0]?.bvnFullName ?? null,
+        bvnDob: user.bvnVerifications[0]?.bvnDob ?? null,
+        selfieUrl: evidenceUrl(user.kycDocuments[0]?.fileUrl, `/api/admin/smile-id-jobs/${job.id}/files/selfie`),
+      },
+    }));
     return NextResponse.json({ success: true, data });
   } catch (error: any) {
     logger.error({ error: error.message, requestId: ctx.requestId }, 'Failed to list Smile ID jobs');

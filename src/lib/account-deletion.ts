@@ -176,6 +176,7 @@ export async function performAccountDeletion(
     await tx.kycDocument.deleteMany({ where: { userId, loanId: null } });
     await tx.guarantor.updateMany({ where: { userId }, data: { userId: null } });
     await tx.auditLog.updateMany({ where: { userId, action: 'loan_location_typed' }, data: { details: null } }); // an address they typed
+    await tx.auditLog.updateMany({ where: { resourceId: userId, action: 'customer_details_edited' }, data: { details: null } }); // their old and new address and date of birth
 
     await tx.user.update({
       where: { id: userId },

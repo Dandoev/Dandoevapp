@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { z } from 'zod';
 import { withAuth, withValidation, type ApiContext } from '@/lib/api-handler';
+import { readBirthday } from '@/lib/birthday';
 import { NIGERIAN_STATES } from '@/lib/constants';
 import prisma from '@/lib/prisma';
 
@@ -16,14 +17,6 @@ const schema = z
   .refine((b) => b.dateOfBirth !== undefined || b.address !== undefined, 'Nothing to save');
 type Context = ApiContext & { validatedBody: z.infer<typeof schema> };
 
-/** Age from a YYYY-MM-DD birthday, on today's date. */
-function age(dob: Date): number {
-  const now = new Date();
-  let a = now.getUTCFullYear() - dob.getUTCFullYear();
-  if (now.getUTCMonth() < dob.getUTCMonth() || (now.getUTCMonth() === dob.getUTCMonth() && now.getUTCDate() < dob.getUTCDate())) a--;
-  return a;
-}
-
 /**
  * PATCH /api/user/profile   { dateOfBirth (YYYY-MM-DD), address, city, state }
  * The "About you" step right after sign-up. These details are asked once, here,
@@ -34,13 +27,9 @@ export const PATCH = withAuth(
     const { dateOfBirth, address, city, state } = ctx.validatedBody;
     let dob: Date | undefined;
     if (dateOfBirth) {
-      dob = new Date(`${dateOfBirth}T00:00:00Z`);
-      if (Number.isNaN(dob.getTime()) || dob.toISOString().slice(0, 10) !== dateOfBirth) {
-        return NextResponse.json({ error: 'Check your date of birth.' }, { status: 400 });
-      }
-      const years = age(dob);
-      if (years < 18) return NextResponse.json({ error: 'You must be 18 or older to use DandoEv.' }, { status: 400 });
-      if (years > 100) return NextResponse.json({ error: 'Check your date of birth.' }, { status: 400 });
+      const b = readBirthday(dateOfBirth);
+      if (!b.date) return NextResponse.json({ error: b.error }, { status: 400 });
+      dob = b.date;
     }
 
     await prisma.user.update({

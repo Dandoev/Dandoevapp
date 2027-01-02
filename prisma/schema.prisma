@@ -1816,3 +1816,28 @@ model OpsEmergency {
   @@index([status, createdAt])
   @@map("ops_emergencies")
 }
+
+/// A lookup run by staff in Admin → Lookup (src/lib/mono-lookups.ts). Numbers and results are encrypted.
+model IdentityLookup {
+  id              String    @id @default(uuid())
+  type            String // cac | bvn | account | nin | drivers_licence | passport | tin | watchlist
+  status          String // processing | awaiting_code | successful | not_found | failed
+  name            String?
+  numberLast4     String?
+  numberHash      String? // keyed one-way fingerprint, to search by the full number
+  summary         String?
+  inputEncrypted  String
+  resultEncrypted String? // without photos or signatures
+  message         String? // why Mono refused
+  providerRef     String? // encrypted: BVN session or watchlist screening id
+  reason          String?
+  createdBy       String
+  createdByName   String?
+  createdAt       DateTime  @default(now())
+  completedAt     DateTime?
+
+  @@index([createdAt])
+  @@index([type, createdAt])
+  @@index([numberHash])
+  @@map("identity_lookups")
+}

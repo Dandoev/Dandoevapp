@@ -189,6 +189,7 @@ const API_SECTIONS: [prefix: string, sections: AdminSection[]][] = [
   ['/api/admin/notifications', ['notifications']],
   ['/api/admin/integrations', ['integrations']],
   ['/api/admin/staff', ['settings']],
+  ['/api/admin/lookups', ['lookup']],
   ['/api/admin/loan-settings', ['loan-settings', 'applications']],
   ['/api/admin/system', ['loan-settings']],
   ['/api/admin/receipts', ['sales', 'payments']],

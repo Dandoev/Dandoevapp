@@ -53,6 +53,8 @@ export const SECTION_ACCESS = {
   'ops-settings': ['super_admin', 'finance_admin'],
   settings: SUPER,
   integrations: SUPER,
+  // Identity and company checks with Mono: charged, and show personal details.
+  lookup: SUPER,
 } as const satisfies Record<string, readonly StaffRole[]>;
 
 export type AdminSection = keyof typeof SECTION_ACCESS;

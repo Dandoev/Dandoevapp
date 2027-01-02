@@ -26,7 +26,7 @@ function activityMeaning(action: string, details?: string | null): string | null
     if (action === 'rider_verification_failed') return 'The rider’s delivery-company check failed. See Rider Verification for the reason.';
     return null;
 }
-import { Activity, BatteryCharging, Fuel, TriangleAlert, Repeat, Wrench, SlidersHorizontal, Landmark, LayoutDashboard, ClipboardList, Bike, Wallet, AlertTriangle, TrendingUp, Users, Zap, X, Menu, XCircle, Mail, Scale, MessageSquare, UserCheck, Lock, Calendar, CheckCircle, Clock, BarChart2, PiggyBank, UserX, MapPin, KeyRound, Bell, LogOut, Banknote } from 'lucide-react';
+import { Search, Activity, BatteryCharging, Fuel, TriangleAlert, Repeat, Wrench, SlidersHorizontal, Landmark, LayoutDashboard, ClipboardList, Bike, Wallet, AlertTriangle, TrendingUp, Users, Zap, X, Menu, XCircle, Mail, Scale, MessageSquare, UserCheck, Lock, Calendar, CheckCircle, Clock, BarChart2, PiggyBank, UserX, MapPin, KeyRound, Bell, LogOut, Banknote } from 'lucide-react';
 import BikeModal from '@/components/admin/BikeModal';
 import { inColourFirst, sameColour } from '@/lib/bike-colours';
 import NotificationsPanel from '@/components/admin/NotificationsPanel';
@@ -50,6 +50,7 @@ import AccountActionModal from '@/components/admin/AccountActionModal';
 import EditDetailsModal from '@/components/admin/EditDetailsModal';
 import StaffRolesPanel from '@/components/admin/StaffRolesPanel';
 import CompliancePanel from '@/components/admin/CompliancePanel';
+import LookupPanel from '@/components/admin/LookupPanel';
 import DeletedAccountsPanel from '@/components/admin/DeletedAccountsPanel';
 import LoanPlanPanel from '@/components/admin/LoanPlanPanel';
 import GuarantorReview from '@/components/admin/GuarantorReview';
@@ -74,7 +75,7 @@ const FleetMap = dynamic(() => import('@/components/admin/FleetMap'), {
     loading: () => <div className="text-center py-10 text-gray-400">Loading map…</div>,
 });
 
-type Tab = 'bank-accounts' | 'overview' | 'applications' | 'bikes' | 'payments' | 'money' | 'defaults' | 'reports' | 'users' | 'settings' | 'reconciliation' | 'compliance' | 'riders' | 'sales' | 'integrations' | 'deletions' | 'fleet' | 'activity' | 'notifications' | 'loan-settings'
+type Tab = 'lookup' | 'bank-accounts' | 'overview' | 'applications' | 'bikes' | 'payments' | 'money' | 'defaults' | 'reports' | 'users' | 'settings' | 'reconciliation' | 'compliance' | 'riders' | 'sales' | 'integrations' | 'deletions' | 'fleet' | 'activity' | 'notifications' | 'loan-settings'
     | 'ops-overview' | 'ops-bikes' | 'ops-batteries' | 'ops-stations' | 'ops-hazards' | 'ops-swaps' | 'ops-incidents' | 'ops-service' | 'ops-geofences' | 'ops-settings';
 
 /** Applications list filters (loan statuses each one shows). */
@@ -692,6 +693,7 @@ export default function AdminDashboard() {
         { id: 'overview', icon: <LayoutDashboard size={18} />, label: 'Dashboard' },
         { id: 'applications', icon: <ClipboardList size={18} />, label: 'Applications' },
         { id: 'compliance', icon: <UserCheck size={18} />, label: 'Compliance' },
+        { id: 'lookup', icon: <Search size={18} />, label: 'Lookup' },
         { id: 'riders', icon: <Bike size={18} />, label: 'Rider Verification' },
         { id: 'users', icon: <Users size={18} />, label: 'Users' },
         { id: 'fleet', icon: <MapPin size={18} />, label: 'Fleet Map' },
@@ -808,6 +810,7 @@ export default function AdminDashboard() {
                                 {activeTab === 'reconciliation' && 'Monitor payment settlements and matching'}
                                 {activeTab === 'compliance' && 'Checks waiting for a person, grouped by customer: BVN, face, address and documents'}
                                 {activeTab === 'deletions' && 'Review deletion requests, and see accounts already deleted'}
+                                {activeTab === 'lookup' && 'Check a company, person, bank account or ID with Mono, and see past checks'}
                                 {activeTab === 'fleet' && 'Last known location of financed bikes'}
                                 {activeTab === 'riders' && 'Confirm customers ride for a delivery or ride-hailing platform'}
                                 {activeTab === 'notifications' && 'Send messages to customers in the app, by push, email or SMS'}
@@ -2128,6 +2131,7 @@ export default function AdminDashboard() {
                     </div>
                 )}
 
+                {activeTab === 'lookup' && <LookupPanel />}
                 {/* ========== ACTIVITY LOGS TAB ========== */}
                 {activeTab === 'notifications' && <NotificationsPanel />}
 

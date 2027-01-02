@@ -467,7 +467,7 @@ export async function monoEnabled(): Promise<boolean> {
   return Boolean(lookup || prove);
 }
 
-async function monoV1V3Fetch<T>(
+export async function monoV1V3Fetch<T>(
   scope: MonoScope,
   url: string,
   options: RequestInit = {}
